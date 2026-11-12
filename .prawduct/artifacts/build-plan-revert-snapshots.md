@@ -73,14 +73,14 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
   own document is focused, and nearly every revert reverts the bridge's document. The canvas switch
   unloads that bridge and the snapshot's copy starts a new server on the same port. Whether the
   revert's own reply survives is unverified live (VRF-023 step 7 and VRF-025 are pending); this plan
-  does not change that path, which behaved the same before it. It is filed as its own backlog item
-  to be settled by the live check, because fixing it blind means changing the bridge's lifecycle
+  does not change that path, which behaved the same before it. It is filed as #121, to be settled by the
+  live check, because fixing it blind means changing the bridge's lifecycle
   (handing the running server to the new component) with nothing able to verify it here.
 
 ## Status
 
-- [ ] Chunk 01: snapshots per document
-- [ ] Chunk 02: revert through the document server
+- [x] Chunk 01: snapshots per document
+- [x] Chunk 02: revert through the document server
 
 ### Chunk 01: snapshots per document
 
