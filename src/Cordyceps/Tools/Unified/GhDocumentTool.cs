@@ -556,10 +556,8 @@ namespace Cordyceps.Tools.Unified
                     if (evictedAll.Count > 0)
                         DebugLog.WriteLine($"Snapshot cap ({_snapshots.MaxSnapshots}) reached: evicted {string.Join(", ", evictedAll.Select(e => $"{e.Name} ({e.DocumentName})"))}", "INFO", 0);
 
-                    // `evicted` keeps meaning "names this document lost"; the cap spans documents,
-                    // so a loss elsewhere is reported apart, and only when there is one.
-                    var evicted = evictedAll.Where(e => e.DocumentId == doc.DocumentID).Select(e => e.Name).ToList();
-                    var elsewhere = evictedAll.Where(e => e.DocumentId != doc.DocumentID)
+                    var split = SnapshotStore.SplitEvictions(evictedAll, doc.DocumentID);
+                    var elsewhere = split.FromOtherDocuments
                         .Select(e => new JObject { ["name"] = e.Name, ["document"] = e.DocumentName })
                         .ToList();
 
@@ -571,7 +569,7 @@ namespace Cordyceps.Tools.Unified
                         ["sizeBytes"] = data.Length,
                         ["totalSnapshots"] = _snapshots.Count,
                         ["maxSnapshots"] = _snapshots.MaxSnapshots,
-                        ["evicted"] = new JArray(evicted),
+                        ["evicted"] = new JArray(split.FromThisDocument),
                     };
                     if (elsewhere.Count > 0)
                         reply["evictedFromOtherDocuments"] = new JArray(elsewhere);
@@ -587,6 +585,7 @@ namespace Cordyceps.Tools.Unified
         private string ActionRevert(string name, int timeoutSeconds)
         {
             SolveScheduling scheduling = null;
+            var warnings = new List<string>();
             var early = _context.ExecuteOnUiThread(() =>
             {
                 if (string.IsNullOrEmpty(name))
@@ -637,19 +636,56 @@ namespace Cordyceps.Tools.Unified
                 // refuses a second document with the same path).
                 var canvas = Instances.ActiveCanvas;
                 var filePath = current.FilePath;
+                var oldName = SnapshotDocumentName(current);
+                DebugLog.WriteLine($"Revert '{name}': replacing '{oldName}' ({current.DocumentID}) through the document server", "INFO", 1);
 
-                // AddDocument reports nothing (newer Rhino builds skip a document whose path is
-                // already registered), so membership is checked rather than assumed. The new
-                // document has no path yet, so only a fault would leave it out.
-                server.AddDocument(newDoc);
-                if (!server.Contains(newDoc))
+                // Each step runs other code (the server's and canvas's event subscribers, every
+                // object's context change, a solve), so each is guarded and logged. Up to the canvas
+                // switch a failure is undone and refused; after it the revert has happened, and a
+                // later failure is reported beside it as a warning instead of being lost.
+                try
                 {
-                    newDoc.Dispose();
-                    return ToolHelpers.ErrorResponse("Revert failed: Grasshopper's document server refused the reverted document");
+                    // AddDocument reports nothing (newer Rhino builds skip a document whose path
+                    // is already registered), so membership is checked rather than assumed. The
+                    // new document has no path yet, so only a fault would leave it out.
+                    server.AddDocument(newDoc);
+                    if (!server.Contains(newDoc))
+                    {
+                        newDoc.Dispose();
+                        return ToolHelpers.ErrorResponse("Revert failed: Grasshopper's document server refused the reverted document; nothing was changed");
+                    }
+                }
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- host boundary: DocumentAdded runs every subscriber's handler, any of which can throw; nothing is on the canvas yet, so the add is undone and refused
+                {
+                    DebugLog.Error($"Revert '{name}': adding the reverted document failed: {ex}");
+                    TryRemove(server, newDoc);
+                    return ToolHelpers.ErrorResponse($"Revert failed while registering the reverted document; nothing was changed: {ex.Message}");
                 }
 
-                canvas.Document = newDoc;
-                server.RemoveDocument(current);
+                try
+                {
+                    canvas.Document = newDoc;
+                }
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- host boundary: the canvas switch fires context events on every object in both documents and starts a solve; whether it took is read back from the canvas, not inferred from the throw
+                {
+                    DebugLog.Error($"Revert '{name}': switching the canvas threw: {ex}");
+                    if (!ReferenceEquals(canvas.Document, newDoc))
+                    {
+                        TryRemove(server, newDoc);
+                        return ToolHelpers.ErrorResponse($"Revert failed while switching the canvas; '{oldName}' was not replaced: {ex.Message}");
+                    }
+                    warnings.Add($"The canvas switch reported an error after the reverted document was installed: {ex.Message}");
+                }
+
+                try
+                {
+                    server.RemoveDocument(current);
+                }
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- host boundary: RemoveDocument raises DocumentRemoved to every subscriber and disposes the document; the revert has already happened, so a failure is reported, not thrown
+                {
+                    DebugLog.Error($"Revert '{name}': closing the replaced document failed: {ex}");
+                    warnings.Add($"The replaced document could not be closed and may still be listed beside the reverted one (both with id {current.DocumentID}): {ex.Message}");
+                }
 
                 // The tab keeps the file it was opened from, so save writes it; and the revert is
                 // a change relative to that file, so closing Rhino still asks to save it.
@@ -666,8 +702,24 @@ namespace Cordyceps.Tools.Unified
 
             // Waits like recompute, so a caller that reads results after reverting reads the
             // reverted definition solved.
-            return SolvePolicy.WaitedReply(AwaitSolve(scheduling, timeoutSeconds),
-                new JObject { ["revertedTo"] = name });
+            var extra = new JObject { ["revertedTo"] = name };
+            if (warnings.Count > 0)
+                extra["warning"] = string.Join(" ", warnings);
+            return SolvePolicy.WaitedReply(AwaitSolve(scheduling, timeoutSeconds), extra);
+        }
+
+        /// <summary>Undo an AddDocument during a failed revert, logging rather than throwing.</summary>
+        private static void TryRemove(GH_DocumentServer server, GH_Document document)
+        {
+            try
+            {
+                if (server.Contains(document))
+                    server.RemoveDocument(document);
+            }
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- cleanup after a failure already being reported: a second failure is logged so it cannot replace the first error
+            {
+                DebugLog.Error($"Revert cleanup: removing the reverted document failed: {ex}");
+            }
         }
 
         private string ActionListSnapshots()
@@ -680,11 +732,13 @@ namespace Cordyceps.Tools.Unified
                     ? doc.DocumentID
                     : (Guid?)null;
 
-                var snapshots = _snapshots.List().Select(s => new
+                var snapshots = _snapshots.ListFor(focusedId).Select(s => new
                 {
                     name = s.Name,
                     document = s.DocumentName,
-                    focused = focusedId == s.DocumentId,
+                    // Display names are not unique; the id tells two same-named documents apart.
+                    documentId = s.DocumentId,
+                    focused = s.Focused,
                     sizeBytes = s.SizeBytes,
                     createdAtUtc = s.CreatedAtUtc
                 }).ToList();
@@ -699,12 +753,7 @@ namespace Cordyceps.Tools.Unified
             });
         }
 
-        /// <summary>
-        /// The name a snapshot records for its document: Grasshopper's display name without the
-        /// trailing "*" it adds while the document is modified, which would otherwise make the same
-        /// document read as two in an error or a listing.
-        /// </summary>
-        private static string SnapshotDocumentName(GH_Document doc) => doc.DisplayName?.TrimEnd('*');
+        private static string SnapshotDocumentName(GH_Document doc) => SnapshotStore.NormalizeDocumentName(doc.DisplayName);
 
         /// <summary>
         /// Why snapshot and revert refuse inside a cluster editor. The edited document is owned by

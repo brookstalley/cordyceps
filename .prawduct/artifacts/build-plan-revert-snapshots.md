@@ -20,7 +20,8 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
 
 - **Response taken:** proceed, citing #120 and #113 and the owner's ruling of 2026-11-11 ("Yes
   file and fix", `.prawduct/owner-rulings.md`). Both are bugs with a repro, so each defines its own success.
-- **Product:** `revert` can never put one definition's content into another definition's tab, and
+- **Product:** `revert` puts a snapshot back only into the document it was taken of (by
+  Grasshopper's document id; see Inference 1 for the one way two tabs share an id), and
   a reverted definition behaves like any other open one. It stays registered with Grasshopper's
   document server, it keeps the file it was opened from, and closing Rhino still asks to save it.
 - **Facts this plan rests on** (read in the decompiled Grasshopper SDK shipped with the installed
@@ -66,11 +67,15 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
      opening it beside the original. A snapshot of one can then be reverted into the other. Both
      are the same definition's lineage, so this is accepted and documented, not guarded against.
   2. Snapshots are not migrated. They are in memory only, so a plugin update starts with none.
-- **Not in scope, flagged:** when the Cordyceps component lives in the reverted document, the canvas
-  switch unloads it, which stops its MCP server, and the snapshot's copy of the component starts a new
-  one. Whether the revert's own reply survives that is unverified live (VRF-023 step 7 is pending).
-  This plan does not change that path. The new VRF entry checks it, and a failure becomes its own
-  backlog item.
+- **Not in scope, flagged — and the common case, not an edge** (corrected after the cumulative
+  review): a tab switch unloads the document holding the Cordyceps component, which stops its
+  server (`CordycepsComponent.DocumentContextChanged`), so an agent can only work while the bridge's
+  own document is focused, and nearly every revert reverts the bridge's document. The canvas switch
+  unloads that bridge and the snapshot's copy starts a new server on the same port. Whether the
+  revert's own reply survives is unverified live (VRF-023 step 7 and VRF-025 are pending); this plan
+  does not change that path, which behaved the same before it. It is filed as its own backlog item
+  to be settled by the live check, because fixing it blind means changing the bridge's lifecycle
+  (handing the running server to the new component) with nothing able to verify it here.
 
 ## Status
 

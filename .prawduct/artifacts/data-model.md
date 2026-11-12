@@ -100,7 +100,7 @@ Only two entities grow:
 
 | Entity | Volume | Read | Found by |
 |---|---|---|---|
-| Snapshot | ≤ 20 per process; each is a whole document (can be MBs) | `revert`, `snapshots` | Dictionary by (document id, name); listing returns metadata only (`name`, `document`, `focused`, `sizeBytes`, `createdAtUtc`), never `data` |
+| Snapshot | ≤ 20 per process; each is a whole document (can be MBs) | `revert`, `snapshots` | Dictionary by (document id, name); listing returns metadata only (`name`, `document`, `documentId`, `focused`, `sizeBytes`, `createdAtUtc`), never `data` |
 | Log entry | ≤ 500 | `gh_inspect(action='log')` | Ring buffer scan, newest last |
 
 Heavy field: `Snapshot.data`. The store has a count cap, not a byte cap, so 20 snapshots of a large

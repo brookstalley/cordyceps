@@ -247,6 +247,84 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void Find_TwoOwnersWithOneDisplayName_AreReportedTwice()
+        {
+            // Unsaved tabs share Grasshopper's default name; collapsing owners by name would hide
+            // that two documents hold the snapshot.
+            var store = new SnapshotStore(5);
+            store.Save(DocA, "unnamed", "v", Payload());
+            store.Save(DocC, "unnamed", "v", Payload());
+
+            Assert.Equal(SnapshotStore.LookupKind.HeldByOtherDocuments, store.Find(DocB, "v", out var others));
+            Assert.Equal(new[] { "unnamed", "unnamed" }, others);
+        }
+
+        [Fact]
+        public void DescribeMiss_OwnerNamedLikeTheFocusedDocument_IsCalledAnotherDocument()
+        {
+            // Without this the message would read "taken of 'unnamed', not of 'unnamed'", asking the
+            // human to focus the tab that already has focus.
+            var store = new SnapshotStore(5);
+            store.Save(DocA, "unnamed", "v", Payload());
+
+            var message = store.DescribeMiss(DocB, "unnamed", "v");
+
+            Assert.Contains("another open document also named 'unnamed'", message);
+            Assert.DoesNotContain("taken of 'unnamed'", message);
+        }
+
+        [Fact]
+        public void ListFor_MarksOnlyTheFocusedDocumentsSnapshots()
+        {
+            var store = new SnapshotStore(5);
+            store.Save(DocA, "A", "a1", Payload());
+            store.Save(DocB, "B", "b1", Payload());
+            store.Save(DocA, "A", "a2", Payload());
+
+            var list = store.ListFor(DocA);
+
+            Assert.Equal(new[] { "a1", "b1", "a2" }, list.Select(s => s.Name));
+            Assert.Equal(new[] { true, false, true }, list.Select(s => s.Focused));
+            Assert.All(store.ListFor(null), s => Assert.False(s.Focused));
+            Assert.All(store.ListFor(DocC), s => Assert.False(s.Focused));
+        }
+
+        [Fact]
+        public void SplitEvictions_SeparatesThisDocumentsNamesFromOtherDocuments()
+        {
+            var store = new SnapshotStore(3);
+            store.Save(DocA, "A", "a1", Payload());
+            store.Save(DocB, "B", "b1", Payload());
+            store.Save(DocA, "A", "a2", Payload());
+
+            // Shrink by saving into a full store twice from B: evicts a1 (A's), then b1 (B's own).
+            var first = SnapshotStore.SplitEvictions(store.Save(DocB, "B", "b2", Payload()), DocB);
+            Assert.Empty(first.FromThisDocument);
+            var lost = Assert.Single(first.FromOtherDocuments);
+            Assert.Equal("a1", lost.Name);
+            Assert.Equal("A", lost.DocumentName);
+
+            var second = SnapshotStore.SplitEvictions(store.Save(DocB, "B", "b3", Payload()), DocB);
+            Assert.Equal(new[] { "b1" }, second.FromThisDocument);
+            Assert.Empty(second.FromOtherDocuments);
+
+            var none = SnapshotStore.SplitEvictions(null, DocB);
+            Assert.Empty(none.FromThisDocument);
+            Assert.Empty(none.FromOtherDocuments);
+        }
+
+        [Theory]
+        [InlineData("A*", "A")]
+        [InlineData("A", "A")]
+        [InlineData("unnamed*", "unnamed")]
+        [InlineData(null, null)]
+        public void NormalizeDocumentName_DropsTheModifiedStar(string displayName, string expected)
+        {
+            // One document must not read as two because it was modified between two snapshots.
+            Assert.Equal(expected, SnapshotStore.NormalizeDocumentName(displayName));
+        }
+
+        [Fact]
         public async Task ConcurrentSavesAndLists_StayWithinBoundAndDontTear()
         {
             // The tool writes on the UI thread and lists from HTTP worker threads; hammer the

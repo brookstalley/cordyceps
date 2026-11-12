@@ -36,6 +36,17 @@ namespace Cordyceps.Core
             public string DocumentName { get; set; }
             public int SizeBytes { get; set; }
             public DateTime CreatedAtUtc { get; set; }
+            /// <summary>Set only by <see cref="ListFor"/>: whether this is the focused document's.</summary>
+            public bool Focused { get; set; }
+        }
+
+        /// <summary>A save's evictions, split the way the snapshot reply reports them.</summary>
+        public sealed class EvictionReport
+        {
+            /// <summary>Names the saving document lost.</summary>
+            public IReadOnlyList<string> FromThisDocument { get; set; }
+            /// <summary>Snapshots other documents lost, because the cap spans documents.</summary>
+            public IReadOnlyList<SnapshotInfo> FromOtherDocuments { get; set; }
         }
 
         /// <summary>How a (document, name) lookup came out.</summary>
@@ -171,10 +182,11 @@ namespace Cordyceps.Core
                 if (name == null) return LookupKind.Missing;
                 if (_entries.ContainsKey(new Key(documentId, name))) return LookupKind.Found;
 
+                // One entry per owning document (by id), not per display name: two documents can
+                // share a name, and collapsing them would hide that two tabs hold the snapshot.
                 var others = _order
                     .Where(k => k.DocumentId != documentId && string.Equals(k.Name, name, StringComparison.Ordinal))
                     .Select(k => _entries[k].DocumentName ?? k.DocumentId.ToString())
-                    .Distinct(StringComparer.Ordinal)
                     .ToList();
                 if (others.Count == 0) return LookupKind.Missing;
 
@@ -227,15 +239,56 @@ namespace Cordyceps.Core
 
             if (kind == LookupKind.HeldByOtherDocuments)
             {
-                var owners = string.Join(", ", others.Select(o => $"'{o}'"));
+                // A display name is not unique (unsaved tabs share Grasshopper's default name), so
+                // an owner named like the focused document is called out as a different one;
+                // otherwise the message would ask the human to focus the tab already focused.
+                var owners = string.Join(", ", others.Select(o =>
+                    string.Equals(o, documentName, StringComparison.Ordinal)
+                        ? $"another open document also named '{o}'"
+                        : $"'{o}'"));
                 return $"Snapshot '{name}' was taken of {owners}, not of {here}. Snapshots belong to the "
-                    + $"document they were taken of: focus {owners} in Grasshopper to use it.";
+                    + $"document they were taken of: focus that document in Grasshopper to use it.";
             }
 
             var available = NamesFor(documentId);
             return $"Snapshot not found: {name}. Snapshots of {here}: "
                 + (available.Count == 0 ? "none" : string.Join(", ", available));
         }
+
+        /// <summary>
+        /// Every snapshot, oldest first, each marked <see cref="SnapshotInfo.Focused"/> when it
+        /// belongs to <paramref name="focusedDocumentId"/> — the only ones revert can use. A null
+        /// id (no document open) marks none.
+        /// </summary>
+        public IReadOnlyList<SnapshotInfo> ListFor(Guid? focusedDocumentId)
+        {
+            var list = List();
+            foreach (var info in list)
+                info.Focused = focusedDocumentId.HasValue && info.DocumentId == focusedDocumentId.Value;
+            return list;
+        }
+
+        /// <summary>
+        /// Split a save's evictions into the names the saving document lost and the snapshots
+        /// other documents lost. The reply's <c>evicted</c> keeps meaning "names this document
+        /// lost"; a loss elsewhere is reported apart.
+        /// </summary>
+        public static EvictionReport SplitEvictions(IReadOnlyList<SnapshotInfo> evicted, Guid savingDocumentId)
+        {
+            evicted = evicted ?? Array.Empty<SnapshotInfo>();
+            return new EvictionReport
+            {
+                FromThisDocument = evicted.Where(e => e.DocumentId == savingDocumentId).Select(e => e.Name).ToList(),
+                FromOtherDocuments = evicted.Where(e => e.DocumentId != savingDocumentId).ToList(),
+            };
+        }
+
+        /// <summary>
+        /// The name a snapshot records for its document: Grasshopper's display name without the
+        /// trailing "*" it adds while the document is modified, which would otherwise make one
+        /// document read as two in an error or a listing.
+        /// </summary>
+        public static string NormalizeDocumentName(string displayName) => displayName?.TrimEnd('*');
 
         private static SnapshotInfo Describe(Key key, Entry entry) => new SnapshotInfo
         {

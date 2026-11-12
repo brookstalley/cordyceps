@@ -995,33 +995,39 @@ plugin object; name it in the result).
 **Status:** pending
 **Added:** 2026-11-11 (revert-snapshots)
 **Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use two definitions saved to
-disk (A.gh and B.gh), each with a slider and a panel. Put the Cordyceps component in a third
-definition (C.gh) for steps 1–7, so reverting A or B never unloads the bridge.
+disk (A.gh and B.gh), each with a slider, a panel and **its own Cordyceps component on the same
+port**. A tab switch unloads the focused document's Cordyceps component and stops its server, and the
+newly focused document's component starts one; the client reconnects on its next call. So every step
+below runs against the focused document's own bridge, which is also how agents use revert.
 
 **Why this needs a human:** the store's keying is unit-tested host-free (`Core/SnapshotStore`), but
 revert's document swap is host behaviour read from the decompiled SDK, not run: that
 `GH_DocumentServer.AddDocument`/`RemoveDocument` around the canvas switch leave the server holding
-only the reverted document, that the restored `DocumentID` keeps solve state continuous, and that
-`FilePath`/`IsModified` set after the swap behave as Grasshopper's own open does.
+only the reverted document, that the restored `DocumentID` keeps solve state continuous, that
+`FilePath`/`IsModified` set after the swap behave as Grasshopper's own open does, and whether the
+revert's reply survives its own bridge being unloaded.
 
 **Verify:**
 
 1. **Snapshots per document:** focus A, `snapshot name='v'`; focus B, `snapshot name='v'`. Both
-   replies succeed with their own `document`; `snapshots` lists two entries named `v`, and only B's
-   has `focused: true`.
+   replies succeed with their own `document`; `snapshots` lists two entries named `v` with different
+   `documentId`s, and only B's has `focused: true`.
 2. **Refused across documents:** in B, `snapshot_delete name='v'`, then `revert name='v'`: the
    revert is refused with an error naming 'A' and saying to focus it. B's canvas is unchanged.
-3. **Revert in place:** focus A, move its slider, `revert name='v'`. The reply has
-   `solve.state: "completed"`; the slider is back; the tab is still titled A, with the modified `*`.
+3. **Revert in place, and the reply:** focus A, move its slider, `revert name='v'`. Record whether
+   the reply arrives. If it does: `solve.state: "completed"`, no `warning`. If it does not (a
+   transport error), record the error, then call `gh_document(action='info')`: it should answer from
+   the new server. Either way the slider is back, the tab is still titled A with the modified `*`,
+   and the Cordyceps component on A shows no port error.
 4. **Registered with the server:** after step 3, the document tabs (or `Instances.DocumentServer`
-   from a C# script) list A once and still list B and C, not a stale copy of A.
+   from a C# script) list A once and still list B, not a stale copy of A.
 5. **File kept:** Ctrl+S (Cmd+S) in A saves to A.gh without a Save As dialog; then closing A does
    not ask to save. Before saving, closing A does ask.
-6. **Revert twice:** `revert name='v'` twice more in A; each reply completes, and the tab list
-   still holds A once.
+6. **Revert twice:** `revert name='v'` twice more in A; each time, record the reply as in step 3;
+   the tab list still holds A once.
 7. **Cluster editor:** open a cluster in A for editing; `snapshot` and `revert` each answer the
    cluster-editor error, and the editor is unchanged.
-8. **Bridge in the reverted document:** in C (which holds the Cordyceps component),
-   `snapshot name='c'`, then `revert name='c'`. Record whether the reply arrives, whether
-   `/health` answers afterwards, and whether the component on the reverted canvas shows a port
-   error. A lost reply or a dead server is a backlog item, not a failure of this entry.
+8. **Log trail:** `gh_inspect(action='log')` after step 3 shows `Revert 'v': replacing 'A' (…)`.
+
+A lost reply in step 3 or 6 is the backlog item filed for it, not a failure of this entry; record what
+the client saw.

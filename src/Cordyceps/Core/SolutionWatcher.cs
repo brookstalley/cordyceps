@@ -95,10 +95,10 @@ namespace Cordyceps.Core
         /// <summary>
         /// Make sure <paramref name="document"/>'s solves are recorded, starting the watcher if it
         /// is not running. A document can reach the canvas without passing through the document
-        /// server (any code that assigns <c>GH_Canvas.Document</c> directly; snapshot revert now
-        /// registers its document first), and a solve scheduled on an unwatched document never
-        /// reports its end, so a waiter on it would always run out its budget. Returns false when the watcher cannot run yet
-        /// (no document server), in which case the solve's end will not be seen.
+        /// server (any code that assigns <c>GH_Canvas.Document</c> directly), and a solve
+        /// scheduled on an unwatched document never reports its end, so a waiter on it would
+        /// always run out its budget. Returns false when the watcher cannot run yet (no document
+        /// server), in which case the solve's end will not be seen.
         ///
         /// <para>A document the server does not know is "adopted". Each call releases every other
         /// adopted document that is no longer the active canvas document (<see cref="WatchAdoption"/>),

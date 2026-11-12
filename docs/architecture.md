@@ -71,7 +71,8 @@ thread on a ticket (document id + solve generation) through host-free `Core/Solv
 host-free `Core/SolvePolicy.cs` maps the solver switches and the wait outcome to the reported
 `solve.state` and its remedy. Per-document solve state (solving, last finished solve, aborted) is
 kept by `Core/SolverState.cs`, fed from Grasshopper's solution events by `Core/SolutionWatcher.cs`, which also watches a scheduled
-document the document server does not know (a reverted snapshot), bounded by host-free
+document the document server does not know (one put on the canvas directly rather than through
+the server; snapshot revert registers its document, so it is not one), bounded by host-free
 `Core/WatchAdoption.cs`.
 
 **Core/DebugLog.cs** - Centralized logging with Info, Warn, Error, Debug levels. Logs are
