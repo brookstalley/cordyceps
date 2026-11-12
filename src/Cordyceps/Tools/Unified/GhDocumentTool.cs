@@ -119,32 +119,33 @@ namespace Cordyceps.Tools.Unified
                 ["snapshot"] = new ActionInfo
                 {
                     Name = "snapshot",
-                    Description = "Create a named snapshot of current state. At most 20 snapshots are kept: saving a new name beyond that evicts the oldest (evicted names are returned in `evicted`); re-using a name replaces that snapshot",
+                    Description = "Create a named snapshot of the focused document. A snapshot belongs to the document it was taken of: revert and snapshot_delete see only the focused document's snapshots, and the same name in two documents is two snapshots. At most 20 snapshots are kept across all documents: saving a new one beyond that evicts the oldest (names evicted from this document are returned in `evicted`, any from other documents in `evictedFromOtherDocuments` as {name, document}); re-using a name in the same document replaces that snapshot",
                     Optional = new[] { "name" },
                     Example = "action='snapshot', name='before_changes'"
                 },
                 ["revert"] = new ActionInfo
                 {
                     Name = "revert",
-                    Description = "Revert to a named snapshot, then solve the reverted document and wait for it like recompute, reporting how the solve ended",
+                    Description = "Revert the focused document to one of its named snapshots, then solve the reverted document and wait for it like recompute, reporting how the solve ended",
                     Required = new[] { "name" },
                     Optional = new[] { "timeout" },
                     Example = "action='revert', name='before_changes'",
                     Tips = new[] {
                         "Waits up to timeout seconds (1-300, default 30) and replies with revertedTo and the same solve object and states as recompute; success is true only when solve.state is completed. The revert itself has happened whatever the solve did",
-                        "Not undoable with Ctrl+Z: revert installs a new document, whose undo history starts empty, so edits made before the revert can no longer be undone either"
+                        "Not undoable with Ctrl+Z: revert installs a new document, whose undo history starts empty, so edits made before the revert can no longer be undone either",
+                        "Only the focused document's snapshots: a name taken of another document is refused with an error naming that document; focus it in Grasshopper to revert it"
                     }
                 },
                 ["snapshots"] = new ActionInfo
                 {
                     Name = "snapshots",
-                    Description = "List all available snapshots (oldest first, max 20 kept)",
+                    Description = "List every snapshot (oldest first, max 20 kept across documents), each with the document it was taken of and focused=true when that is the focused document, the only ones revert and snapshot_delete can use",
                     Example = "action='snapshots'"
                 },
                 ["snapshot_delete"] = new ActionInfo
                 {
                     Name = "snapshot_delete",
-                    Description = "Delete a named snapshot to free memory / make room under the 20-snapshot cap",
+                    Description = "Delete one of the focused document's named snapshots to free memory / make room under the 20-snapshot cap",
                     Required = new[] { "name" },
                     Example = "action='snapshot_delete', name='before_changes'"
                 },
@@ -311,7 +312,8 @@ namespace Cordyceps.Tools.Unified
                     componentCount = userObjects.Count(o => o is IGH_Component),
                     parameterCount = userObjects.Count(o => o is IGH_Param && !(o is IGH_Component)),
                     groupCount = userObjects.Count(o => o is Grasshopper.Kernel.Special.GH_Group),
-                    snapshotCount = _snapshots.Count
+                    // This document's snapshots: the only ones revert can use here.
+                    snapshotCount = _snapshots.NamesFor(doc.DocumentID).Count
                 });
             });
         }
@@ -539,23 +541,34 @@ namespace Cordyceps.Tools.Unified
                     if (data == null || data.Length == 0)
                         return ToolHelpers.ErrorResponse("Failed to serialize document to binary");
 
-                    var evicted = _snapshots.Save(snapshotName, data);
+                    var evictedAll = _snapshots.Save(doc.DocumentID, SnapshotDocumentName(doc), snapshotName, data);
 
                     // Eviction destroys a full document backup; the agent sees it in the
-                    // response's `evicted` field, but log it too so an operator debugging a
-                    // later "Snapshot not found" has a trail via gh_inspect(action='log').
-                    if (evicted.Count > 0)
-                        DebugLog.WriteLine($"Snapshot cap ({_snapshots.MaxSnapshots}) reached: evicted {string.Join(", ", evicted)}", "INFO", 0);
+                    // response, but log it too so an operator debugging a later "Snapshot not
+                    // found" has a trail via gh_inspect(action='log').
+                    if (evictedAll.Count > 0)
+                        DebugLog.WriteLine($"Snapshot cap ({_snapshots.MaxSnapshots}) reached: evicted {string.Join(", ", evictedAll.Select(e => $"{e.Name} ({e.DocumentName})"))}", "INFO", 0);
 
-                    return JsonConvert.SerializeObject(new
+                    // `evicted` keeps meaning "names this document lost"; the cap spans documents,
+                    // so a loss elsewhere is reported apart, and only when there is one.
+                    var evicted = evictedAll.Where(e => e.DocumentId == doc.DocumentID).Select(e => e.Name).ToList();
+                    var elsewhere = evictedAll.Where(e => e.DocumentId != doc.DocumentID)
+                        .Select(e => new JObject { ["name"] = e.Name, ["document"] = e.DocumentName })
+                        .ToList();
+
+                    var reply = new JObject
                     {
-                        success = true,
-                        name = snapshotName,
-                        sizeBytes = data.Length,
-                        totalSnapshots = _snapshots.Count,
-                        maxSnapshots = _snapshots.MaxSnapshots,
-                        evicted
-                    });
+                        ["success"] = true,
+                        ["name"] = snapshotName,
+                        ["document"] = SnapshotDocumentName(doc),
+                        ["sizeBytes"] = data.Length,
+                        ["totalSnapshots"] = _snapshots.Count,
+                        ["maxSnapshots"] = _snapshots.MaxSnapshots,
+                        ["evicted"] = new JArray(evicted),
+                    };
+                    if (elsewhere.Count > 0)
+                        reply["evictedFromOtherDocuments"] = new JArray(elsewhere);
+                    return reply.ToString(Formatting.None);
                 }
                 catch (Exception ex)
                 {
@@ -572,13 +585,17 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(name))
                     return ToolHelpers.ErrorResponse("Snapshot name is required");
 
-                if (!_snapshots.TryGet(name, out var data))
-                    return ToolHelpers.ErrorResponse($"Snapshot not found: {name}. Available: {string.Join(", ", _snapshots.List().Select(s => s.Name))}");
-
                 // Without a canvas there is nothing to install the reverted document into —
                 // fail up front instead of deserializing and silently reporting success.
                 if (Instances.ActiveCanvas == null)
                     return ToolHelpers.ErrorResponse("No active Grasshopper canvas");
+
+                // Revert replaces the focused tab, so only a snapshot taken of that document may
+                // go into it; another document's snapshot would overwrite this one's work.
+                if (!ToolHelpers.TryGetActiveDocument(_context, out var current, out var docError))
+                    return ToolHelpers.ErrorResponse(docError);
+                if (!_snapshots.TryGet(current.DocumentID, name, out var data))
+                    return ToolHelpers.ErrorResponse(_snapshots.DescribeMiss(current.DocumentID, SnapshotDocumentName(current), name));
 
                 try
                 {
@@ -613,21 +630,39 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionListSnapshots()
         {
-            var snapshots = _snapshots.List().Select(s => new
+            // The focused document decides which snapshots revert can use, so it is read on the
+            // UI thread; with no document open every snapshot is listed as not focused.
+            return _context.ExecuteOnUiThread(() =>
             {
-                name = s.Name,
-                sizeBytes = s.SizeBytes,
-                createdAtUtc = s.CreatedAtUtc
-            }).ToList();
+                Guid? focusedId = ToolHelpers.TryGetActiveDocument(_context, out var doc, out _)
+                    ? doc.DocumentID
+                    : (Guid?)null;
 
-            return JsonConvert.SerializeObject(new
-            {
-                success = true,
-                count = snapshots.Count,
-                maxSnapshots = _snapshots.MaxSnapshots,
-                snapshots
+                var snapshots = _snapshots.List().Select(s => new
+                {
+                    name = s.Name,
+                    document = s.DocumentName,
+                    focused = focusedId == s.DocumentId,
+                    sizeBytes = s.SizeBytes,
+                    createdAtUtc = s.CreatedAtUtc
+                }).ToList();
+
+                return JsonConvert.SerializeObject(new
+                {
+                    success = true,
+                    count = snapshots.Count,
+                    maxSnapshots = _snapshots.MaxSnapshots,
+                    snapshots
+                });
             });
         }
+
+        /// <summary>
+        /// The name a snapshot records for its document: Grasshopper's display name without the
+        /// trailing "*" it adds while the document is modified, which would otherwise make the same
+        /// document read as two in an error or a listing.
+        /// </summary>
+        private static string SnapshotDocumentName(GH_Document doc) => doc.DisplayName?.TrimEnd('*');
 
         private string ActionSnapshotDelete(string name)
         {
@@ -636,10 +671,14 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(name))
                     return ToolHelpers.ErrorResponse("Snapshot name is required");
 
+                if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var docError))
+                    return ToolHelpers.ErrorResponse(docError);
+
                 // A missing name is an error, never silent success — the caller's mental model
-                // of the store would otherwise drift.
-                if (!_snapshots.Remove(name))
-                    return ToolHelpers.ErrorResponse($"Snapshot not found: {name}. Available: {string.Join(", ", _snapshots.List().Select(s => s.Name))}");
+                // of the store would otherwise drift. Only the focused document's snapshots can
+                // be deleted, matching revert.
+                if (!_snapshots.Remove(doc.DocumentID, name))
+                    return ToolHelpers.ErrorResponse(_snapshots.DescribeMiss(doc.DocumentID, SnapshotDocumentName(doc), name));
 
                 return JsonConvert.SerializeObject(new
                 {

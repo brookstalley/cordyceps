@@ -83,7 +83,7 @@ Closes #120.
   and an unchanged same-name refresh.
 - `src/Cordyceps/Tools/Unified/GhDocumentTool.cs`: `snapshot`, `revert`, `snapshot_delete` and
   `snapshots` use the focused document. Errors name the document that holds the name.
-- Docs: `ActionInfo` for the four actions, `Knowledge/` guides that teach snapshots,
+- Docs: `ActionInfo` for the four actions, the `src/Cordyceps/Knowledge/` guides that teach snapshots,
   `CHANGELOG.md`, `.prawduct/artifacts/data-model.md` and `.prawduct/artifacts/api-contract.md`
   (snapshot identity), and the "global snapshots" gap in `.prawduct/artifacts/operational-spec.md`
   and `.prawduct/artifacts/nonfunctional-requirements.md`.
