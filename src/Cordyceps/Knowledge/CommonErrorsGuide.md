@@ -152,6 +152,7 @@ reading results after a `clear`.
 |-------|-------|-----|
 | All cluster inputs null after recompute | Native F5/recompute destroys input hooks | Use `gh_document(action='recompute')` instead — it is cluster-safe |
 | Cluster inputs lost after re-enabling solver | `NewSolution(true)` expires input hooks | Use `gh_document(action='solver', enabled=true)` — it is cluster-safe |
+| "snapshot is not available inside a cluster editor" / "revert is not available inside a cluster editor" | The edited document belongs to its cluster; a reverted document would stop updating it | Return to the parent definition and snapshot or revert there |
 
 **CRITICAL:** When working inside a cluster editor, NEVER use Grasshopper's native F5/recompute button — it will destroy all cluster input data (all inputs become null). This is a Grasshopper architectural limitation. Always use `gh_document(action='recompute')` which is cluster-safe. If inputs are lost, close and reopen the cluster editor to recover.
 
