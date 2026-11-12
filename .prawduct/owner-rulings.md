@@ -28,6 +28,11 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-11-11 (later still).** On filing the global-snapshot defect and fixing it together with #113:
+"Yes file and fix". Landed in `.prawduct/artifacts/build-plan-revert-snapshots.md` § Goals. On
+refreshing the CI `claude-review` token (`CLAUDE_CODE_OAUTH_TOKEN`): "Yes but I can't today" —
+owner's to do; the failing check is known and not required.
+
 **2026-11-11 (later).** On landing `docs/strategy-artifacts`: "yes commit, but I think we can
 include preferences? PR and merge." The owner's pre-existing "Stats contribution" line in
 `project-preferences.md` rides this branch. On `operational-spec.md` and
