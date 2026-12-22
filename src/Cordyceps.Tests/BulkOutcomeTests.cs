@@ -197,6 +197,37 @@ public class BulkOutcomeTests
     }
 
     [Fact]
+    public void LightSet_NoPropertyApplies_DoesNotBlameTheLightTable()
+    {
+        var outcome = Outcome(BulkAction.LightSet, A);
+        outcome.Inapplicable(B);
+
+        Assert.Equal(
+            "{\"success\":false,\"error\":\"No lights were modified: none of the requested properties apply to the matching lights' types (see failed)\","
+                + "\"modifiedCount\":0,\"notFound\":[" + IdA + "],"
+                + "\"failed\":[\"22222222-2222-2222-2222-222222222222: none of the requested properties apply to this light type\"]}",
+            outcome.Reply(requested: 2, done: 0, detail: new List<string>()));
+    }
+
+    [Fact]
+    public void LightSet_SomeInapplicableAndSomeRejected_SaysBoth()
+    {
+        var outcome = Outcome(BulkAction.LightSet);
+        outcome.Inapplicable(B);
+        outcome.Refused(A.ToString());
+
+        Assert.Contains(
+            "\"error\":\"No lights were modified: the light table rejected some changes, and none of the requested properties apply to the other lights (see failed)\"",
+            outcome.Reply(requested: 2, done: 0, detail: new List<string>()));
+    }
+
+    [Fact]
+    public void Inapplicable_InAnActionWhosePropertiesAlwaysApply_Throws()
+    {
+        Assert.Throws<InvalidOperationException>(() => new BulkOutcome(BulkAction.LightDelete).Inapplicable(A));
+    }
+
+    [Fact]
     public void LightSet_AnEmptyModifiedList_IsWrittenAsAnArray()
     {
         Assert.Equal(

@@ -42,14 +42,17 @@ namespace Cordyceps.Core
 
         public static readonly BulkAction LightSet = new BulkAction(
             "modifiedCount", "No lights were modified", NoSuchLights,
-            "the light table rejected every change", detailField: "modified", refusedField: "failed");
+            "the light table rejected every change", detailField: "modified", refusedField: "failed",
+            noneApply: "none of the requested properties apply to the matching lights' types (see failed)",
+            someDoNotApply: "the light table rejected some changes, and none of the requested properties apply to the other lights (see failed)");
 
         public static readonly BulkAction LightDelete = new BulkAction(
             "deletedCount", "No lights were deleted", NoSuchLights,
             "the light table rejected every delete");
 
         private BulkAction(string countField, string nothingDone, string noneExist, string otherwise,
-            string detailField = null, string alreadyField = null, string refusedField = null)
+            string detailField = null, string alreadyField = null, string refusedField = null,
+            string noneApply = null, string someDoNotApply = null)
         {
             CountField = countField;
             NothingDone = nothingDone;
@@ -58,6 +61,8 @@ namespace Cordyceps.Core
             DetailField = detailField;
             AlreadyField = alreadyField;
             RefusedField = refusedField;
+            NoneApply = noneApply;
+            SomeDoNotApply = someDoNotApply;
         }
 
         /// <summary>The field holding how many objects were acted on.</summary>
@@ -80,6 +85,15 @@ namespace Cordyceps.Core
 
         /// <summary>The list of objects the host refused; null when the action keeps none.</summary>
         public string RefusedField { get; }
+
+        /// <summary>
+        /// The reason given when nothing was done because no requested property applies to any object
+        /// found; null when the action's properties apply to every object.
+        /// </summary>
+        public string NoneApply { get; }
+
+        /// <summary>The reason given when nothing was done, partly for that and partly because the host refused.</summary>
+        public string SomeDoNotApply { get; }
     }
 
     /// <summary>
@@ -92,6 +106,7 @@ namespace Cordyceps.Core
         private readonly BulkAction _action;
         private readonly List<string> _notFound = new List<string>();
         private readonly List<string> _refused = new List<string>();
+        private int _inapplicable;
 
         public BulkOutcome(BulkAction action)
         {
@@ -110,6 +125,18 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Record an object no requested property applies to. The host was never asked to change it,
+        /// so it is listed with the refused ones under its own reason.
+        /// </summary>
+        public void Inapplicable(Guid id)
+        {
+            if (_action.NoneApply == null)
+                throw new InvalidOperationException($"every property of a '{_action.CountField}' action applies to every object");
+            _inapplicable++;
+            _refused.Add($"{id}: none of the requested properties apply to this light type");
+        }
+
+        /// <summary>
         /// The reply. The call failed when it was asked to act on something and no object was
         /// acted on or already as requested.
         /// </summary>
@@ -124,7 +151,10 @@ namespace Cordyceps.Core
             var reply = new JObject { ["success"] = !failed };
             if (failed)
             {
-                var reason = _notFound.Count == requested ? _action.NoneExist : _action.Otherwise;
+                var reason = _notFound.Count == requested ? _action.NoneExist
+                    : _inapplicable == 0 ? _action.Otherwise
+                    : _inapplicable == _refused.Count ? _action.NoneApply
+                    : _action.SomeDoNotApply;
                 reply["error"] = $"{_action.NothingDone}: {reason}";
             }
             reply[_action.CountField] = done;

@@ -274,7 +274,7 @@ namespace Cordyceps.Tools.Unified
                     // non-spot light) is a per-light failure, not a no-op Modify "success".
                     if (!anyApplied)
                     {
-                        outcome.Refused($"{guid}: none of the requested properties apply to this light type");
+                        outcome.Inapplicable(guid);
                         continue;
                     }
 
