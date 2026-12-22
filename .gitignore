@@ -89,3 +89,9 @@ releases/
 
 # Prawduct session files
 .prawduct/.pr-body.md
+
+# Prawduct session files
+.prawduct/.native-reviews/
+.prawduct/**/*.prawduct.tmp
+.prawduct/.session-activity.json
+.prawduct/.turn-anchor.json
