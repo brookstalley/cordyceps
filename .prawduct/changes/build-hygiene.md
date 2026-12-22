@@ -11,8 +11,8 @@ and no caller, two wrong or unfounded csproj comments, an SDK pin with its reaso
 and a test stack several versions behind.
 
 **What changed:** `Core/RequestValidator` is deleted with `RequestValidatorTests.cs`, the test
-project's link to it and its mention in the tests learnings file. Every removed test exercised only
-the removed class. The plugin csproj comments now name net8.0 and drop the MCP SDK reason (there is
+project's link to it and its mention in the tests learnings file. The 45 removed
+tests, all of that file, exercised only the removed class. The plugin csproj comments now name net8.0 and drop the MCP SDK reason (there is
 no such dependency); the Rhino 8.21+ claim stays as the runtime floor. The pin's reason is written
 beside the pin and under README Requirements. Test packages: `Microsoft.NET.Test.Sdk` 17.8.0 to
 17.14.2, `xunit` 2.6.6 to 2.9.3, `xunit.runner.visualstudio` 2.5.6 to 2.8.2. Test parallelization
