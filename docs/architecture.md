@@ -52,7 +52,8 @@ type, and runs `search`.
 **Core/Canvas/** - The host-free canvas model. `CanvasReader.cs` is the only Grasshopper adapter:
 it reads the document once into a `CanvasSnapshot` that outline and the id lookups read.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
-case-sensitive nickname; group names in the Groups scope). `Core/DataTrees/` holds the
+case-sensitive nickname; group names in the Groups scope). `WireRules.cs` decides whether a wire
+would close a loop, for `gh_wire` `connect` and `validate`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries.
 
 **Core/UnifiedToolHelpers.cs** - Shared utilities for the unified tool architecture including
@@ -73,7 +74,8 @@ host-free `Core/SolvePolicy.cs` maps the solver switches and the wait outcome to
 kept by `Core/SolverState.cs`, fed from Grasshopper's solution events by `Core/SolutionWatcher.cs`, which also watches a scheduled
 document the document server does not know (one put on the canvas directly rather than through
 the server; snapshot revert registers its document, so it is not one), bounded by host-free
-`Core/WatchAdoption.cs`.
+`Core/WatchAdoption.cs`. A request also names
+the server handling it to `Core/SolverState.cs`, so with two bridges on two ports each reply reports its own.
 
 **Core/DebugLog.cs** - Centralized logging with Info, Warn, Error, Debug levels. Logs are
 retrievable via `gh_inspect(action='log')`.

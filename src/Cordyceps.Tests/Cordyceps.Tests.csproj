@@ -31,7 +31,9 @@
     <Compile Include="..\Cordyceps\Core\ScriptSourceWriter.cs" Link="ScriptSourceWriter.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptProgram.cs" Link="ScriptProgram.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptConfigurePlan.cs" Link="ScriptConfigurePlan.cs" />
+    <Compile Include="..\Cordyceps\Core\ScriptPortPlan.cs" Link="ScriptPortPlan.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptSignature.cs" Link="ScriptSignature.cs" />
+    <Compile Include="..\Cordyceps\Core\RunScriptCheck.cs" Link="RunScriptCheck.cs" />
     <Compile Include="..\Cordyceps\Core\PortRemoval.cs" Link="PortRemoval.cs" />
     <Compile Include="..\Cordyceps\Core\NoChange.cs" Link="NoChange.cs" />
     <Compile Include="..\Cordyceps\Core\BuildVersion.cs" Link="BuildVersion.cs" />
@@ -45,6 +47,7 @@
     <Compile Include="..\Cordyceps\Core\Canvas\GuidPrefixIndex.cs" Link="Canvas\GuidPrefixIndex.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\ObjectResolver.cs" Link="Canvas\ObjectResolver.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\ObjectHealth.cs" Link="Canvas\ObjectHealth.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\WireRules.cs" Link="Canvas\WireRules.cs" />
     <Compile Include="..\Cordyceps\Core\ParamSpecLookup.cs" Link="ParamSpecLookup.cs" />
     <Compile Include="..\Cordyceps\Core\Naming\NameSuggestions.cs" Link="Naming\NameSuggestions.cs" />
     <Compile Include="..\Cordyceps\Core\Naming\TypeNameRule.cs" Link="Naming\TypeNameRule.cs" />
@@ -62,6 +65,7 @@
     <Compile Include="..\Cordyceps\Core\PromptTemplate.cs" Link="PromptTemplate.cs" />
     <Compile Include="..\Cordyceps\Core\LogBuffer.cs" Link="LogBuffer.cs" />
     <Compile Include="..\Cordyceps\Core\JsonRpcEnvelope.cs" Link="JsonRpcEnvelope.cs" />
+    <Compile Include="..\Cordyceps\Core\JsonRpcRequest.cs" Link="JsonRpcRequest.cs" />
     <Compile Include="..\Cordyceps\Core\ServerState.cs" Link="ServerState.cs" />
     <Compile Include="..\Cordyceps\Core\SnapshotStore.cs" Link="SnapshotStore.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeSummary.cs" Link="DataTrees\TreeSummary.cs" />

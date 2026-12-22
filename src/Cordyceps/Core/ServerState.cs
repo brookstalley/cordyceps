@@ -14,7 +14,10 @@ namespace Cordyceps.Core
     /// </summary>
     public enum ServerState
     {
-        /// <summary>Initial state, and the terminal state after a clean teardown.</summary>
+        /// <summary>
+        /// Initial state, and the state after a clean teardown. A disposed server ends here too;
+        /// <see cref="ServerStateTransitions.CanStart"/> is what tells the two apart.
+        /// </summary>
         Stopped,
 
         /// <summary>Start() is in progress (tool discovery, listener bind).</summary>
@@ -39,9 +42,18 @@ namespace Cordyceps.Core
     /// </summary>
     public static class ServerStateTransitions
     {
-        /// <summary>A server can (re)start only from a fully torn-down or failed state.</summary>
-        public static bool CanStart(ServerState state)
-            => state == ServerState.Stopped || state == ServerState.Failed;
+        /// <summary>
+        /// A server can (re)start only from a fully torn-down or failed state, and never once it
+        /// has been disposed.
+        ///
+        /// <para>Disposal is a separate argument, not a <see cref="ServerState"/>, because it does
+        /// not end the lifecycle: disposing a running server begins a teardown whose last step
+        /// writes <see cref="ServerState.Stopped"/> from a background task after Dispose has
+        /// returned, which would overwrite a disposed state and make the server startable again.
+        /// It has no default value, so a caller cannot forget to say.</para>
+        /// </summary>
+        public static bool CanStart(ServerState state, bool disposed)
+            => !disposed && (state == ServerState.Stopped || state == ServerState.Failed);
 
         /// <summary>Only a running server can begin teardown; Stop() elsewhere is a no-op.</summary>
         public static bool CanStop(ServerState state)

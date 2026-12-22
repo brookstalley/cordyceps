@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Cordyceps.Core;
 using Cordyceps.Core.Edits;
 using Grasshopper.Kernel;
@@ -43,7 +42,7 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var obj, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var target = ResolveModifierParam(obj, param, isInput, out var resolveError);
+                var target = ToolHelpers.ResolveParamOnObject(obj, param, isInput, "modify", "param", out var resolveError);
                 if (target == null)
                     return ToolHelpers.ErrorResponse(resolveError);
 
@@ -95,46 +94,6 @@ namespace Cordyceps.Tools.Unified
                     return JsonConvert.SerializeObject(response);
                 });
             });
-        }
-
-        /// <summary>
-        /// Resolve the parameter a modifier call targets: a free-floating param is itself the
-        /// target, while a component port is named or given as a 0-based index.
-        /// </summary>
-        /// <remarks>
-        /// The spec itself is read by <see cref="ParamSpecLookup"/>, shared with
-        /// <c>GhWireTool</c> so both tools refuse an out-of-range index identically rather than
-        /// each carrying its own rule. What stays here is the part that needs Grasshopper types:
-        /// an object that is not a component has no side to search.
-        /// </remarks>
-        private static IGH_Param ResolveModifierParam(IGH_DocumentObject obj, string paramSpec,
-            bool isInput, out string error)
-        {
-            error = null;
-
-            if (obj is IGH_Param floating)
-                return floating;
-
-            if (!(obj is IGH_Component comp))
-            {
-                error = $"Object '{obj.NickName}' has no parameters to modify";
-                return null;
-            }
-
-            var list = isInput ? comp.Params.Input : comp.Params.Output;
-            var lookup = ParamSpecLookup.Resolve(
-                paramSpec,
-                list.Select(p => new ParamIdentity(p.Name, p.NickName)).ToList(),
-                isInput,
-                comp.NickName);
-
-            if (!lookup.IsResolved)
-            {
-                error = lookup.Error;
-                return null;
-            }
-
-            return list[lookup.Index];
         }
 
         #endregion
