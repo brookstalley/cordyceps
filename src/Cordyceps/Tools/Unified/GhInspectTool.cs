@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Cordyceps.Core.DataTrees;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -16,7 +17,6 @@ namespace Cordyceps.Tools.Unified
     [McpServerToolType]
     public partial class GhInspectTool
     {
-        private const int MAX_TRACE_DEPTH = 50;
         private readonly GrasshopperContext _context;
 
         private static readonly UnifiedToolInfo ToolInfo = new UnifiedToolInfo
@@ -66,7 +66,12 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "id" },
                     Optional = new[] { "direction" },
                     Example = "action='trace', id='abc', direction='upstream'",
-                    Tips = new[] { "direction: 'upstream' (default) or 'downstream'" }
+                    Tips = new[]
+                    {
+                        "direction: 'upstream' (default) or 'downstream'",
+                        "Each object is listed once, for the first path that reached it: depth and via describe that path, and a shorter one may exist. The start itself is listed only when a wiring loop leads back to it.",
+                        "unread appears only when some wires on the canvas could not be read, so the list may be missing objects."
+                    }
                 },
                 ["disconnected"] = new ActionInfo
                 {
@@ -226,57 +231,7 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                // Entries stay under "components" (the key callers read), but they cover every
-                // object outline reads: components and parameter objects (sliders, toggles, value
-                // lists, panels, free parameters). The same enumeration as CanvasReader (infrastructure
-                // and phantoms left out), filtered by the one population rule outline uses.
-                var components = new List<object>();
-                int ok = 0, errors = 0, warnings = 0, disconnected = 0;
-
-                foreach (var obj in ToolHelpers.GetActiveObjects(doc, infraIds))
-                {
-                    if (!Core.Canvas.ObjectHealth.IsSubject(obj is Grasshopper.Kernel.Special.GH_Group, obj is IGH_ActiveObject)) continue;
-                    var active = (IGH_ActiveObject)obj;
-
-                    if (!string.IsNullOrEmpty(category))
-                    {
-                        // The ribbon tab the object comes from; parameter objects are "Params".
-                        var proxy = Instances.ComponentServer.ObjectProxies.FirstOrDefault(p => p.Guid == obj.ComponentGuid);
-                        var objCat = proxy?.Desc.Category ?? obj.Category;
-                        if (!string.Equals(objCat, category, StringComparison.OrdinalIgnoreCase)) continue;
-                    }
-
-                    // The one health rule outline shares (ObjectHealth); the strings and joins are status's own.
-                    // A parameter object is ERROR or WARNING by its message level, else OK: it has no
-                    // inputs to be DISCONNECTED.
-                    var health = Core.Canvas.CanvasReader.Health(active);
-                    string status = health.StatusText;
-                    string message = health.Message;
-                    switch (health.Status)
-                    {
-                        case Core.Canvas.HealthStatus.Error: errors++; break;
-                        case Core.Canvas.HealthStatus.Warning: warnings++; break;
-                        case Core.Canvas.HealthStatus.Disconnected: disconnected++; break;
-                        default: ok++; break;
-                    }
-
-                    components.Add(new
-                    {
-                        id = obj.InstanceGuid.ToString(),
-                        name = Core.Canvas.ObjectHealth.LabelFor(obj.NickName, obj.Name),
-                        type = obj.Name,
-                        status,
-                        message
-                    });
-                }
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    summary = new { total = components.Count, ok, error = errors, warning = warnings, disconnected },
-                    components
-                });
+                return StatusView.Reply(CanvasReader.Read(doc, CanvasDetail.Full), category).ToString(Formatting.None);
             });
         }
 
@@ -308,25 +263,7 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var traced = new List<object>();
-                var visited = new HashSet<Guid>();
-                // Infrastructure stays invisible in trace results, like everywhere else.
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                var effectiveDirection = direction?.ToLowerInvariant() ?? "upstream";
-
-                if (effectiveDirection == "downstream")
-                    TraceDownstream(component, traced, visited, 0, infraIds);
-                else
-                    TraceUpstream(component, traced, visited, 0, infraIds);
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    start = new { id = component.InstanceGuid.ToString(), name = component.Name },
-                    direction = effectiveDirection,
-                    count = traced.Count,
-                    trace = traced
-                });
+                return TraceView.Reply(CanvasReader.Read(doc, CanvasDetail.Full), component.InstanceGuid, direction).ToString(Formatting.None);
             });
         }
 
@@ -352,10 +289,10 @@ namespace Cordyceps.Tools.Unified
 
                     // The missing-input rule is ObjectHealth's, the one status and outline use. It is
                     // applied per input whatever the component's message level, as this action always has.
-                    var inputs = Core.Canvas.CanvasReader.HealthInputs(comp);
+                    var inputs = CanvasReader.HealthInputs(comp);
                     for (int i = 0; i < inputs.Count; i++)
                     {
-                        if (Core.Canvas.ObjectHealth.IsMissing(inputs[i]))
+                        if (ObjectHealth.IsMissing(inputs[i]))
                         {
                             var input = comp.Params.Input[i];
                             disconnected.Add(new
@@ -549,52 +486,6 @@ namespace Cordyceps.Tools.Unified
                 return new { type = "Brep", faces = brep.Faces.Count, edges = brep.Edges.Count, solid = brep.IsSolid };
 
             return new { type = val.GetType().Name, value = val.ToString() };
-        }
-
-        private void TraceUpstream(IGH_DocumentObject obj, List<object> traced, HashSet<Guid> visited, int depth, HashSet<Guid> infraIds)
-        {
-            if (visited.Contains(obj.InstanceGuid) || depth > MAX_TRACE_DEPTH) return;
-            visited.Add(obj.InstanceGuid);
-
-            IEnumerable<IGH_Param> inputs = obj is IGH_Component c ? c.Params.Input : obj is IGH_Param p ? new[] { p } : null;
-            if (inputs == null) return;
-
-            foreach (var input in inputs)
-            {
-                foreach (var source in input.Sources)
-                {
-                    // Null-safe like ToolHelpers.GetActiveObjects: phantom params can lack
-                    // attributes/owner. Infrastructure stays invisible to callers.
-                    var src = source.Attributes?.GetTopLevel?.DocObject;
-                    if (src == null) continue;
-                    if (infraIds.Contains(src.InstanceGuid)) continue;
-                    traced.Add(new { id = src.InstanceGuid.ToString(), name = src.Name, depth = depth + 1, via = $"{source.Name}->{input.Name}" });
-                    TraceUpstream(src, traced, visited, depth + 1, infraIds);
-                }
-            }
-        }
-
-        private void TraceDownstream(IGH_DocumentObject obj, List<object> traced, HashSet<Guid> visited, int depth, HashSet<Guid> infraIds)
-        {
-            if (visited.Contains(obj.InstanceGuid) || depth > MAX_TRACE_DEPTH) return;
-            visited.Add(obj.InstanceGuid);
-
-            IEnumerable<IGH_Param> outputs = obj is IGH_Component c ? c.Params.Output : obj is IGH_Param p ? new[] { p } : null;
-            if (outputs == null) return;
-
-            foreach (var output in outputs)
-            {
-                foreach (var recipient in output.Recipients)
-                {
-                    // Null-safe like ToolHelpers.GetActiveObjects: phantom params can lack
-                    // attributes/owner. Infrastructure stays invisible to callers.
-                    var rec = recipient.Attributes?.GetTopLevel?.DocObject;
-                    if (rec == null) continue;
-                    if (infraIds.Contains(rec.InstanceGuid)) continue;
-                    traced.Add(new { id = rec.InstanceGuid.ToString(), name = rec.Name, depth = depth + 1, via = $"{output.Name}->{recipient.Name}" });
-                    TraceDownstream(rec, traced, visited, depth + 1, infraIds);
-                }
-            }
         }
 
         #endregion

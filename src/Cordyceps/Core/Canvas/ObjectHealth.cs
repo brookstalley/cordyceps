@@ -122,8 +122,7 @@ namespace Cordyceps.Core.Canvas
         /// canvas object that is not a group and has solve state (components and parameter objects:
         /// sliders, toggles, value lists, panels, free parameters). Scribbles, sketches and groups
         /// have no health. Infrastructure is not a canvas object and is left out before this is asked.
-        /// <c>status</c> asks it of live objects and outline of snapshot nodes, so the two read the
-        /// same population.
+        /// Both ask it of the same snapshot's nodes, so they read the same population.
         /// </summary>
         public static bool IsSubject(bool isGroup, bool hasSolveState) => !isGroup && hasSolveState;
 

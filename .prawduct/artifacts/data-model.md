@@ -107,8 +107,10 @@ Heavy field: `Snapshot.data`. The store has a count cap, not a byte cap, so 20 s
 definition can hold a lot of memory. A byte cap was considered and deferred (project-state,
 2026-07-02: "revisit if document sizes make 20 snapshots too heavy").
 
-Canvas reads (`outline`, `list`, `find`) read the whole document once per call into a
-`CanvasSnapshot` (`Core/Canvas/CanvasReader.cs`) and resolve against that.
+Canvas reads (`outline`, `gh_inspect` `status` and `trace`) and lookups by name read the whole
+document once per call into a `CanvasSnapshot` (`Core/Canvas/CanvasReader.cs`) and work from that.
+The other listing actions (`list`, `group_list` and `gh_wire list`, which #99 will move, and `find`,
+`gh_inspect` `disconnected` and `reports`) walk the document themselves.
 
 ## Norm candidates (not ratified)
 

@@ -27,7 +27,7 @@ namespace Cordyceps.Core.Canvas
 
             var infra = ToolHelpers.GetCordycepsInfrastructureIds(doc);
             var objects = ToolHelpers.GetActiveObjects(doc, infra).ToList();
-            var defaults = DefaultNicknames();
+            var defaults = ReadTypeDefaults();
 
             var nodeIds = new HashSet<Guid>(objects.Where(o => !(o is GH_Group)).Select(o => o.InstanceGuid));
             var groupIds = new HashSet<Guid>(objects.OfType<GH_Group>().Select(g => g.InstanceGuid));
@@ -66,8 +66,8 @@ namespace Cordyceps.Core.Canvas
         }
 
         /// <summary>
-        /// The health of a live object by the shared rule, for callers that walk the document
-        /// themselves (<c>status</c>). Must be called on the UI thread.
+        /// The health of a live object by the shared rule, for a caller that already holds the object
+        /// and needs no snapshot (<c>tree</c>). Must be called on the UI thread.
         /// </summary>
         public static HealthResult Health(IGH_ActiveObject obj)
         {
@@ -128,14 +128,19 @@ namespace Cordyceps.Core.Canvas
             }
         }
 
-        private static bool IsDefaultNickName(IGH_DocumentObject obj, Dictionary<Guid, string> defaults)
+        private static bool IsDefaultNickName(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults)
         {
             var nick = obj.NickName ?? string.Empty;
             if (nick == (obj.Name ?? string.Empty)) return true;
-            return defaults.TryGetValue(obj.ComponentGuid, out var standard) && nick == standard;
+            return defaults.TryGetValue(obj.ComponentGuid, out var type) && nick == type.NickName;
         }
 
-        private static CanvasNode ReadNameNode(IGH_DocumentObject obj, Dictionary<Guid, string> defaults) =>
+        // The installed type's tab, because that is where the ribbon shows it; an object whose type is
+        // not installed has only its own.
+        private static string CategoryOf(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults) =>
+            (defaults.TryGetValue(obj.ComponentGuid, out var type) ? type.Category : null) ?? obj.Category ?? string.Empty;
+
+        private static CanvasNode ReadNameNode(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults) =>
             new CanvasNode
             {
                 Id = obj.InstanceGuid,
@@ -149,7 +154,7 @@ namespace Cordyceps.Core.Canvas
             };
 
         // A failure while reading one object is rethrown naming that object; nothing is swallowed.
-        private static CanvasNode ReadFullNodeNamed(IGH_DocumentObject obj, Dictionary<Guid, string> defaults,
+        private static CanvasNode ReadFullNodeNamed(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
             HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped)
         {
             try
@@ -163,7 +168,7 @@ namespace Cordyceps.Core.Canvas
             }
         }
 
-        private static CanvasNode ReadFullNode(IGH_DocumentObject obj, Dictionary<Guid, string> defaults,
+        private static CanvasNode ReadFullNode(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
             HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped)
         {
             var kind = KindOf(obj);
@@ -207,8 +212,8 @@ namespace Cordyceps.Core.Canvas
             }
             else if (obj is IGH_Param param)
             {
-                // A parameter object is its own port. Controls draw no input grip and take no wires.
-                if (param.Attributes == null || param.Attributes.HasInputGrip)
+                // A parameter object is its own port.
+                if (CanvasNode.ParameterHasInput(param.Attributes?.HasInputGrip, param.SourceCount))
                     inputs.Add(ReadPort(param, nodeIds, infra, dropped));
                 outputs.Add(ReadPort(param, nodeIds, infra, dropped));
             }
@@ -219,6 +224,7 @@ namespace Cordyceps.Core.Canvas
                 Kind = kind,
                 TypeName = obj.Name ?? string.Empty,
                 NickName = obj.NickName ?? string.Empty,
+                Category = CategoryOf(obj, defaults),
                 IsDefaultNickName = IsDefaultNickName(obj, defaults),
                 X = obj.Attributes?.Pivot.X ?? 0,
                 Y = obj.Attributes?.Pivot.Y ?? 0,
@@ -302,17 +308,31 @@ namespace Cordyceps.Core.Canvas
             };
         }
 
-        // Default nicknames by component id, so a renamed object can be told from an untouched one.
+        /// <summary>What the component server says about an installed type.</summary>
+        private readonly struct TypeDefaults
+        {
+            public TypeDefaults(string nickName, string category)
+            {
+                NickName = nickName;
+                Category = category;
+            }
+
+            public string NickName { get; }
+            public string Category { get; }
+        }
+
+        // By component id: the default nickname, so a renamed object can be told from an untouched
+        // one, and the ribbon tab.
         // Built per read, never cached: a count-keyed cache goes stale when a plugin loads or swaps
         // proxies without changing the count (ComponentRegistry.BuildCatalog refuses it for that reason).
-        private static Dictionary<Guid, string> DefaultNicknames()
+        private static Dictionary<Guid, TypeDefaults> ReadTypeDefaults()
         {
-            var d = new Dictionary<Guid, string>();
+            var d = new Dictionary<Guid, TypeDefaults>();
             foreach (var p in Instances.ComponentServer.ObjectProxies)
             {
                 // One bad proxy must not fail every read.
                 if (p?.Desc == null) continue;
-                if (!d.ContainsKey(p.Guid)) d[p.Guid] = p.Desc.NickName;
+                if (!d.ContainsKey(p.Guid)) d[p.Guid] = new TypeDefaults(p.Desc.NickName, p.Desc.Category);
             }
             return d;
         }

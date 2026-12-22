@@ -50,10 +50,13 @@ Grasshopper adapter: it builds the installed-type catalog the rule reads, create
 type, and runs `search`.
 
 **Core/Canvas/** - The host-free canvas model. `CanvasReader.cs` is the only Grasshopper adapter:
-it reads the document once into a `CanvasSnapshot` that outline and the id lookups read.
+it reads the document once into a `CanvasSnapshot` that outline, `gh_inspect` `status` and `trace`,
+and the id lookups read. Those replies are host-free projections of it (`OutlineView.cs`,
+`StatusView.cs`, `TraceView.cs`), so they cannot describe one object differently.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
 case-sensitive nickname; group names in the Groups scope). `Core/DataTrees/` holds the
-`gh_inspect(action='tree')` summaries.
+`gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and
+`reports` show of a port's values; `DataTreeReader.cs` is the Grasshopper side of both.
 
 **Core/UnifiedToolHelpers.cs** - Shared utilities for the unified tool architecture including
 action dispatch, help generation, and standardized response formatting.

@@ -63,7 +63,10 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
 - **Out of scope:** `list`, `group_list` and `gh_wire list` (#99 stays open for them); `bake` in
   `src/Cordyceps/Tools/Unified/GhCanvasTool.cs`, which also reads tree data but is another
   track's file; new fields or formats.
-- **Decisions made mid-build:** none yet.
+- **Decisions made mid-build:**
+  - A start object the snapshot does not hold is an error, not an empty trace. Only an object with
+    no attributes, or one from another document, can be in that state. Settled by the Product goal
+    of canvas-read: a result never says less than is true.
 - **Level:** High for the rules. The host side is verified by reading only until the live check runs.
 
 ## Status

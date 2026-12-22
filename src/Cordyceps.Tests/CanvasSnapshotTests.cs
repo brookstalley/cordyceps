@@ -309,7 +309,9 @@ namespace Cordyceps.Tests
                 ("Solver", () => _ = s.Solver),
                 ("Wires", () => _ = s.Wires),
                 ("Upstream", () => s.Upstream(a)),
-                ("Downstream", () => s.Downstream(a))
+                ("Downstream", () => s.Downstream(a)),
+                ("WiresInto", () => s.WiresInto(a)),
+                ("WiresFrom", () => s.WiresFrom(a))
             };
             foreach (var (member, call) in calls)
             {
@@ -340,6 +342,35 @@ namespace Cordyceps.Tests
             Assert.Equal(3, s.Entries.Count());
             Assert.Equal("00000001", new DisplayNames(s).ShortId(a));
             Assert.Equal("a", new DisplayNames(s).DisplayName(a));
+        }
+
+        [Fact]
+        public void WiresOfANode_AreEveryWire_ByPort_NotOncePerNeighbour()
+        {
+            // B's input y (index 1) and x (index 0) both come from A, x from A's second output.
+            var a = TestCanvas.Id(1);
+            var b = TestCanvas.Id(2);
+            var s = TestCanvas.Snap(new[]
+            {
+                TestCanvas.Node(a, "a", outputs: new[] { TestCanvas.Port("p"), TestCanvas.Port("q") }),
+                TestCanvas.Node(b, "b", inputs: new[] { TestCanvas.Port("x", TestCanvas.From(a, 1)), TestCanvas.Port("y", TestCanvas.From(a, 0)) })
+            });
+
+            Assert.Equal(new[] { (1, 0), (0, 1) }, s.WiresInto(b).Select(w => (w.SourceOutput, w.TargetInput)));
+            Assert.Equal(new[] { (0, 1), (1, 0) }, s.WiresFrom(a).Select(w => (w.SourceOutput, w.TargetInput)));
+            Assert.Empty(s.WiresInto(a));
+            Assert.Empty(s.WiresFrom(b));
+            Assert.Empty(s.WiresFrom(TestCanvas.Id(9)));
+        }
+
+        [Theory]
+        [InlineData(true, 0, true)]    // a panel or free parameter, wired or not
+        [InlineData(null, 0, true)]    // no attributes to ask
+        [InlineData(false, 0, false)]  // a slider
+        [InlineData(false, 1, true)]   // a slider something was wired into by code: the wire exists
+        public void ParameterHasInput_WhenItDrawsAGrip_OrAWireArrives(bool? grip, int sources, bool expected)
+        {
+            Assert.Equal(expected, CanvasNode.ParameterHasInput(grip, sources));
         }
 
         [Fact]
