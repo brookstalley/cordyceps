@@ -210,17 +210,17 @@ namespace Cordyceps.Core.Naming
         /// <summary>
         /// Built-in names that always select the GUID given here, so a plugin type that shares
         /// the name cannot make them ambiguous. A pin whose GUID is not installed is skipped and
-        /// the name goes through the ordinary rule. Note that "Python 3 Script" is pinned to Rhino
-        /// 8's unified "Script" component (c9b2d725-…, named "Script" in an install, no language
-        /// until code starts with a directive), not to the dedicated "Python 3 Script" component;
-        /// this is the mapping the registry has always used, kept as it was. The dedicated one is
-        /// reached as "Maths/Python 3 Script" or by its GUID.
+        /// the name goes through the ordinary rule, so a pin has to name a GUID that installs
+        /// really have: a wrong one protects nothing and says nothing. "Python 3 Script" is the
+        /// dedicated component, whose language is fixed, and not Rhino 8's unified "Script"
+        /// component, which has no language until its code starts with a directive; that one is
+        /// reached by its own name.
         /// </summary>
         public static readonly IReadOnlyDictionary<string, Guid> Pinned =
             new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase)
             {
                 { "C# Script", new Guid("b6ba1144-02d6-4a2d-b53c-ec62e290eeb7") },
-                { "Python 3 Script", new Guid("c9b2d725-6f87-4b07-af90-bd9aefef68eb") },
+                { "Python 3 Script", new Guid("719467e6-7cf5-4848-99b0-c5dd57e5442c") },
                 { "Stream Filter", new Guid("eeafc956-268e-461d-8e73-ee05c6f72c01") },
                 { "Panel", new Guid("59e0b89a-e487-49f8-bab8-b5bab16be14c") },
                 { "Number Slider", new Guid("57da07bd-ecab-415d-9d86-af36d7073abc") },
