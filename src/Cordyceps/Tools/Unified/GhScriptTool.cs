@@ -96,7 +96,10 @@ namespace Cordyceps.Tools.Unified
                     Name = "info",
                     Description = "Get detailed script info (source, params, errors)",
                     Required = new[] { "id" },
-                    Example = "action='info', id='abc-123'"
+                    Example = "action='info', id='abc-123'",
+                    Tips = new[] {
+                        "Each input carries access, sourceCount, optional and modifiers; each output carries recipientCount and modifiers. modifiers is {mapping: none|flatten|graft, simplify, reverse}, the same object gh_canvas(action='info') reports, and gh_canvas(action='modifier') sets it"
+                    }
                 },
                 ["help"] = new ActionInfo
                 {
@@ -566,7 +569,9 @@ namespace Cordyceps.Tools.Unified
                         nickname = param.NickName,
                         type = param.TypeName,
                         access = param.Access.ToString(),
-                        sourceCount = param.SourceCount
+                        sourceCount = param.SourceCount,
+                        optional = param.Optional,
+                        modifiers = ToolHelpers.BuildModifierInfo(param)
                     });
                 }
 
@@ -578,7 +583,8 @@ namespace Cordyceps.Tools.Unified
                         name = param.Name,
                         nickname = param.NickName,
                         type = param.TypeName,
-                        recipientCount = param.Recipients.Count
+                        recipientCount = param.Recipients.Count,
+                        modifiers = ToolHelpers.BuildModifierInfo(param)
                     });
                 }
 

@@ -68,7 +68,7 @@ the candidates or near names, each with a `use` spelling that works.
 
 ## Script Components
 
-Use `gh_script(action='info', id='...')` to inspect existing scripts.
+Use `gh_script(action='info', id='...')` to inspect existing scripts: source, messages, and each port with its `access`, `optional` (inputs) and `modifiers`.
 
 **C# template:**
 ```csharp
