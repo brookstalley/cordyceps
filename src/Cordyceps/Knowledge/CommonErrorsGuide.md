@@ -152,6 +152,7 @@ reading results after a `clear`.
 |-------|-------|-----|
 | All cluster inputs null after recompute | Native F5/recompute destroys input hooks | Use `gh_document(action='recompute')` instead — it is cluster-safe |
 | Cluster inputs lost after re-enabling solver | `NewSolution(true)` expires input hooks | Use `gh_document(action='solver', enabled=true)` — it is cluster-safe |
+| "snapshot is not available inside a cluster editor" / "revert is not available inside a cluster editor" | The edited document belongs to its cluster; a reverted document would stop updating it | Return to the parent definition and snapshot or revert there |
 
 **CRITICAL:** When working inside a cluster editor, NEVER use Grasshopper's native F5/recompute button — it will destroy all cluster input data (all inputs become null). This is a Grasshopper architectural limitation. Always use `gh_document(action='recompute')` which is cluster-safe. If inputs are lost, close and reopen the cluster editor to recover.
 
@@ -230,6 +231,8 @@ Numeric parameters (e.g., `x`, `y`, `lens`, `wait`, `timeout`, `azimuth`) accept
 | "Unknown argument: 'x' (did you mean 'y'?). Valid parameters: …" (one wrong name) or "Unknown arguments: 'x' (did you mean 'y'?), 'z'. Valid parameters: …" (several) | An argument name is not a parameter of that tool. Names are exact and case-sensitive (`sourceid` is not `sourceId`). Nothing was run | Every unknown name is listed in one response with the closest valid parameter where one is near; fix the names and resend. When `arguments` is not a JSON object the error is "Invalid arguments: 'arguments' must be a JSON object…" instead |
 | "Component not found" / "No object named …" for the Cordyceps component | Cordyceps' own bridge component and the objects wired to it are hidden from every tool | Work with other components |
 | "No active document" | GH/Rhino not ready | Ensure document open, `gh_document(action='info')` |
+| "Snapshot 'v' was taken of 'A', not of 'B'" (`revert`, `snapshot_delete`) | A snapshot belongs to the document it was taken of, and a different document has focus | Ask the human to focus that document in Grasshopper, or take a snapshot of the focused one. `gh_document(action='snapshots')` shows each snapshot's `document` and `focused` |
+| "Snapshot not found: v. Snapshots of 'B': …" | No document holds that name (typo, deleted, or evicted under the 20-snapshot cap) | Use a name from the list; snapshot names are case-sensitive |
 | "No bakeable outputs" | Non-geometry component | Only geometry types can bake |
 | "Render timed out" | Slow render | Increase timeout or reduce complexity |
 | "Document is busy: another operation held the ... document lock for more than N seconds" | A prior request is running a long operation, or the Rhino UI thread is wedged (e.g. an infinite-loop script component) | Wait and retry; if it persists, a script component is likely stuck — fix or remove it, and restart Rhino if needed. Operations are serialized on the single Rhino UI thread, so only one runs at a time. |

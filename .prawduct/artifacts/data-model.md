@@ -34,7 +34,7 @@ that consumers depend on, so they get the most care below.
 
 | Entity | Fields | Bound | Lives in |
 |---|---|---|---|
-| **Snapshot** | `name` (string, unique key), `data` (binary `GH_Archive` of a whole document), `createdAtUtc`, `sizeBytes` | 20, oldest evicted first; evictions reported in the reply and the log | `Core/SnapshotStore.cs`, one static store per Rhino process |
+| **Snapshot** | key (`documentId`, `name`): the document's Grasshopper `DocumentID` and a string; `documentName` (display name when taken), `data` (binary `GH_Archive` of a whole document), `createdAtUtc`, `sizeBytes` | 20 across all documents, oldest evicted first whichever document holds it; evictions reported in the reply and the log | `Core/SnapshotStore.cs`, one static store per Rhino process |
 | **Log entry** | `timestamp`, `level` (INFO/WARN/ERROR/DEBUG), `message` | 500, ring buffer | `Core/LogBuffer.cs` via `Core/DebugLog.cs` |
 | **Document solve state** | `documentId`, `documentName`, solving since, depth, last finished solve, aborted | one per watched document | `Core/SolverState.cs` |
 | **Server state** | `ServerState` (Stopped / Starting / Running / Stopping / Failed), port, start error, command count, last command, in-flight count | one per server (per port) | `McpServer.cs`, `Core/ServerState.cs` |
@@ -51,8 +51,9 @@ that consumers depend on, so they get the most care below.
 
 - A Grasshopper document has many canvas objects; a group has many member objects, and an object
   may be in several groups. A component has ordered input and output ports.
-- A snapshot is a copy of **one** document's content, but **the store is not keyed by document**:
-  snapshot names are global across every open definition in the Rhino process (see Constraints).
+- A snapshot is a copy of **one** document's content and belongs to that document: the store is
+  keyed by (document id, name). A reverted document keeps its id, because `GH_Document.Read`
+  restores `DocumentID` from the archive, so it still owns its snapshots after any number of reverts.
 - An edit transaction produces at most one undo record, on the document it changed.
 - A server is owned by exactly one `Cordyceps` component; one server per port.
 
@@ -85,11 +86,12 @@ document_closed`, plus `scheduled` for a solve an edit or `clear` started withou
   name `Group`.
 - **Validate, then mutate.** Every input is resolved and validated before the first change; a parse
   failure is an error, never an empty collection (`.claude/rules/learnings/core.md`).
-- **Snapshot names are unique per Rhino process.** Saving an existing name replaces it.
-- **Known gap — snapshots are not tied to their document.** `revert` installs the named snapshot
-  into whichever canvas tab is focused. A snapshot taken from definition A and reverted while the
-  human has definition B focused replaces B's canvas content with A's. Nothing refuses or warns.
-  Not yet tracked; raised with the owner on 2026-11-11.
+- **Snapshot names are unique per document.** Saving an existing name in the same document
+  replaces it; the same name in another document is a different snapshot.
+- **A snapshot goes back only into its own document.** `revert` and `snapshot_delete` see only the
+  focused document's snapshots; a name held only by other documents is refused, naming them (#120).
+  Two tabs can share a `DocumentID` (a "Save As" copy keeps it), and then a snapshot of one can be
+  reverted into the other; both are the same definition's lineage, so that is accepted.
 - **Snapshots do not survive Rhino.** They are memory-only; a crash or restart loses all 20.
 
 ## Access Paths
@@ -98,7 +100,7 @@ Only two entities grow:
 
 | Entity | Volume | Read | Found by |
 |---|---|---|---|
-| Snapshot | ≤ 20 per process; each is a whole document (can be MBs) | `revert`, `snapshots` | Dictionary by name; listing returns metadata only (`name`, `sizeBytes`, `createdAtUtc`), never `data` |
+| Snapshot | ≤ 20 per process; each is a whole document (can be MBs) | `revert`, `snapshots` | Dictionary by (document id, name); listing returns metadata only (`name`, `document`, `documentId`, `focused`, `sizeBytes`, `createdAtUtc`), never `data` |
 | Log entry | ≤ 500 | `gh_inspect(action='log')` | Ring buffer scan, newest last |
 
 Heavy field: `Snapshot.data`. The store has a count cap, not a byte cap, so 20 snapshots of a large

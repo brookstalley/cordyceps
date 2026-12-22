@@ -63,9 +63,8 @@ The project's own durable state (source, tags, releases, backlog) lives on GitHu
 `.gha` is attached to its GitHub Release and stored by Yak, so any shipped version can be
 recovered.
 
-**Known defect:** snapshots are global to the Rhino process, not stored per document. A `revert`
-while a different definition has focus installs another definition's content into that tab. Until
-that is fixed, snapshots are a convenience, not a recovery mechanism. (Not yet filed.)
+A snapshot belongs to the document it was taken of, so `revert` can only restore a definition to
+its own earlier state. They are still memory-only: a convenience for agents, not a backup.
 
 ## Monitoring
 
@@ -120,7 +119,6 @@ next one worth writing.
 - **No two-platform release record.** No release yet records a pass on both Windows and macOS
   (also in `nonfunctional-requirements.md`).
 - **No bad-release runbook** (above).
-- **Global snapshots** (above).
 
 ## Norm candidates (not ratified)
 

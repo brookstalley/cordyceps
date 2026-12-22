@@ -119,32 +119,35 @@ namespace Cordyceps.Tools.Unified
                 ["snapshot"] = new ActionInfo
                 {
                     Name = "snapshot",
-                    Description = "Create a named snapshot of current state. At most 20 snapshots are kept: saving a new name beyond that evicts the oldest (evicted names are returned in `evicted`); re-using a name replaces that snapshot",
+                    Description = "Create a named snapshot of the focused document. A snapshot belongs to the document it was taken of: revert and snapshot_delete see only the focused document's snapshots, and the same name in two documents is two snapshots. At most 20 snapshots are kept across all documents: saving a new one beyond that evicts the oldest (names evicted from this document are returned in `evicted`, any from other documents in `evictedFromOtherDocuments` as {name, document}); re-using a name in the same document replaces that snapshot",
                     Optional = new[] { "name" },
                     Example = "action='snapshot', name='before_changes'"
                 },
                 ["revert"] = new ActionInfo
                 {
                     Name = "revert",
-                    Description = "Revert to a named snapshot, then solve the reverted document and wait for it like recompute, reporting how the solve ended",
+                    Description = "Revert the focused document to one of its named snapshots, then solve the reverted document and wait for it like recompute, reporting how the solve ended",
                     Required = new[] { "name" },
                     Optional = new[] { "timeout" },
                     Example = "action='revert', name='before_changes'",
                     Tips = new[] {
                         "Waits up to timeout seconds (1-300, default 30) and replies with revertedTo and the same solve object and states as recompute; success is true only when solve.state is completed. The revert itself has happened whatever the solve did",
-                        "Not undoable with Ctrl+Z: revert installs a new document, whose undo history starts empty, so edits made before the revert can no longer be undone either"
+                        "Not undoable with Ctrl+Z: revert installs a new document, whose undo history starts empty, so edits made before the revert can no longer be undone either",
+                        "Only the focused document's snapshots: a name taken of another document is refused with an error naming that document; focus it in Grasshopper to revert it",
+                        "The tab keeps its file (Grasshopper's Save writes it) and is marked modified, so closing Rhino asks to save the reverted state",
+                        "Not available inside a cluster editor (nor is snapshot): return to the parent definition"
                     }
                 },
                 ["snapshots"] = new ActionInfo
                 {
                     Name = "snapshots",
-                    Description = "List all available snapshots (oldest first, max 20 kept)",
+                    Description = "List every snapshot (oldest first, max 20 kept across documents), each with the document it was taken of and focused=true when that is the focused document, the only ones revert and snapshot_delete can use",
                     Example = "action='snapshots'"
                 },
                 ["snapshot_delete"] = new ActionInfo
                 {
                     Name = "snapshot_delete",
-                    Description = "Delete a named snapshot to free memory / make room under the 20-snapshot cap",
+                    Description = "Delete one of the focused document's named snapshots to free memory / make room under the 20-snapshot cap",
                     Required = new[] { "name" },
                     Example = "action='snapshot_delete', name='before_changes'"
                 },
@@ -311,7 +314,8 @@ namespace Cordyceps.Tools.Unified
                     componentCount = userObjects.Count(o => o is IGH_Component),
                     parameterCount = userObjects.Count(o => o is IGH_Param && !(o is IGH_Component)),
                     groupCount = userObjects.Count(o => o is Grasshopper.Kernel.Special.GH_Group),
-                    snapshotCount = _snapshots.Count
+                    // This document's snapshots: the only ones revert can use here.
+                    snapshotCount = _snapshots.NamesFor(doc.DocumentID).Count
                 });
             });
         }
@@ -346,7 +350,7 @@ namespace Cordyceps.Tools.Unified
                         format
                     });
                 }
-                catch (Exception ex)
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- file-write boundary: GH_IO serialization and the file system throw assorted types (IO, access, path), and each must reach the caller as a save error rather than a protocol fault
                 {
                     return ToolHelpers.ErrorResponse($"Save failed: {ex.Message}");
                 }
@@ -527,6 +531,11 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
+                // A cluster editor's document belongs to its cluster, which revert cannot
+                // replace, so a snapshot taken there could never be used.
+                if (doc.Owner != null)
+                    return ToolHelpers.ErrorResponse(ClusterEditorRefusal("snapshot"));
+
                 var snapshotName = name ?? $"snapshot_{DateTime.Now:yyyyMMdd_HHmmss}";
 
                 try
@@ -539,25 +548,34 @@ namespace Cordyceps.Tools.Unified
                     if (data == null || data.Length == 0)
                         return ToolHelpers.ErrorResponse("Failed to serialize document to binary");
 
-                    var evicted = _snapshots.Save(snapshotName, data);
+                    var evictedAll = _snapshots.Save(doc.DocumentID, SnapshotDocumentName(doc), snapshotName, data);
 
                     // Eviction destroys a full document backup; the agent sees it in the
-                    // response's `evicted` field, but log it too so an operator debugging a
-                    // later "Snapshot not found" has a trail via gh_inspect(action='log').
-                    if (evicted.Count > 0)
-                        DebugLog.WriteLine($"Snapshot cap ({_snapshots.MaxSnapshots}) reached: evicted {string.Join(", ", evicted)}", "INFO", 0);
+                    // response, but log it too so an operator debugging a later "Snapshot not
+                    // found" has a trail via gh_inspect(action='log').
+                    if (evictedAll.Count > 0)
+                        DebugLog.WriteLine($"Snapshot cap ({_snapshots.MaxSnapshots}) reached: evicted {string.Join(", ", evictedAll.Select(e => $"{e.Name} ({e.DocumentName})"))}", "INFO", 0);
 
-                    return JsonConvert.SerializeObject(new
+                    var split = SnapshotStore.SplitEvictions(evictedAll, doc.DocumentID);
+                    var elsewhere = split.FromOtherDocuments
+                        .Select(e => new JObject { ["name"] = e.Name, ["document"] = e.DocumentName })
+                        .ToList();
+
+                    var reply = new JObject
                     {
-                        success = true,
-                        name = snapshotName,
-                        sizeBytes = data.Length,
-                        totalSnapshots = _snapshots.Count,
-                        maxSnapshots = _snapshots.MaxSnapshots,
-                        evicted
-                    });
+                        ["success"] = true,
+                        ["name"] = snapshotName,
+                        ["document"] = SnapshotDocumentName(doc),
+                        ["sizeBytes"] = data.Length,
+                        ["totalSnapshots"] = _snapshots.Count,
+                        ["maxSnapshots"] = _snapshots.MaxSnapshots,
+                        ["evicted"] = new JArray(split.FromThisDocument),
+                    };
+                    if (elsewhere.Count > 0)
+                        reply["evictedFromOtherDocuments"] = new JArray(elsewhere);
+                    return reply.ToString(Formatting.None);
                 }
-                catch (Exception ex)
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- serialization boundary: GH_IO throws assorted types on objects it cannot write, and the store is untouched until serialization succeeds, so any failure is a clean refusal
                 {
                     return ToolHelpers.ErrorResponse($"Snapshot failed: {ex.Message}");
                 }
@@ -567,67 +585,185 @@ namespace Cordyceps.Tools.Unified
         private string ActionRevert(string name, int timeoutSeconds)
         {
             SolveScheduling scheduling = null;
+            var warnings = new List<string>();
             var early = _context.ExecuteOnUiThread(() =>
             {
                 if (string.IsNullOrEmpty(name))
                     return ToolHelpers.ErrorResponse("Snapshot name is required");
-
-                if (!_snapshots.TryGet(name, out var data))
-                    return ToolHelpers.ErrorResponse($"Snapshot not found: {name}. Available: {string.Join(", ", _snapshots.List().Select(s => s.Name))}");
 
                 // Without a canvas there is nothing to install the reverted document into —
                 // fail up front instead of deserializing and silently reporting success.
                 if (Instances.ActiveCanvas == null)
                     return ToolHelpers.ErrorResponse("No active Grasshopper canvas");
 
+                // Revert replaces the focused tab, so only a snapshot taken of that document may
+                // go into it; another document's snapshot would overwrite this one's work.
+                if (!ToolHelpers.TryGetActiveDocument(_context, out var current, out var docError))
+                    return ToolHelpers.ErrorResponse(docError);
+                if (current.Owner != null)
+                    return ToolHelpers.ErrorResponse(ClusterEditorRefusal("revert"));
+                if (!_snapshots.TryGet(current.DocumentID, name, out var data))
+                    return ToolHelpers.ErrorResponse(_snapshots.DescribeMiss(current.DocumentID, SnapshotDocumentName(current), name));
+
+                // Everything that can fail without changing anything happens first: the snapshot
+                // is decoded into a document that nothing knows about yet.
+                GH_Document newDoc;
                 try
                 {
                     var archive = new GH_IO.Serialization.GH_Archive();
                     if (!archive.Deserialize_Binary(data))
                         return ToolHelpers.ErrorResponse("Failed to deserialize snapshot");
 
-                    var newDoc = new GH_Document();
+                    newDoc = new GH_Document();
                     if (!archive.ExtractObject(newDoc, "Definition"))
                         return ToolHelpers.ErrorResponse("Failed to extract document from snapshot");
-
-                    // Replace the canvas's document and schedule a full solve of it; the wait
-                    // happens below, outside this UI call and the document lock.
-                    var canvas = Instances.ActiveCanvas;
-                    canvas.Document = newDoc;
-                    scheduling = SolveCoordinator.Schedule(newDoc, expireAll: true);
-                    return null;
                 }
-                catch (Exception ex)
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- decode boundary: GH_IO throws assorted types on a corrupt or foreign archive, and nothing has changed yet, so any failure is a clean refusal
                 {
                     return ToolHelpers.ErrorResponse($"Revert failed: {ex.Message}");
                 }
+
+                var server = Instances.DocumentServer;
+                if (server == null)
+                    return ToolHelpers.ErrorResponse("Grasshopper's document server is not available");
+
+                // Replace the tab through the document server, the way Grasshopper opens and
+                // closes documents, so the server and its event subscribers see the live document
+                // and not the one it replaced. The order is forced: the new document is added
+                // before the canvas switch (which promotes it in the server) and before the old one
+                // is removed (removing the canvas's own document makes the canvas jump to another
+                // tab); its file path is set only after the old document is gone (the server
+                // refuses a second document with the same path).
+                var canvas = Instances.ActiveCanvas;
+                var filePath = current.FilePath;
+                var oldName = SnapshotDocumentName(current);
+                DebugLog.WriteLine($"Revert '{name}': replacing '{oldName}' ({current.DocumentID}) through the document server", "INFO", 1);
+
+                // Each step runs other code (the server's and canvas's event subscribers, every
+                // object's context change, a solve), so each is guarded and logged. Up to the canvas
+                // switch a failure is undone and refused; after it the revert has happened, and a
+                // later failure is reported beside it as a warning instead of being lost.
+                try
+                {
+                    // AddDocument reports nothing (newer Rhino builds skip a document whose path
+                    // is already registered), so membership is checked rather than assumed. The
+                    // new document has no path yet, so only a fault would leave it out.
+                    server.AddDocument(newDoc);
+                    if (!server.Contains(newDoc))
+                    {
+                        newDoc.Dispose();
+                        return ToolHelpers.ErrorResponse("Revert failed: Grasshopper's document server refused the reverted document; nothing was changed");
+                    }
+                }
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- host boundary: DocumentAdded runs every subscriber's handler, any of which can throw; nothing is on the canvas yet, so the add is undone and refused
+                {
+                    DebugLog.Error($"Revert '{name}': adding the reverted document failed: {ex}");
+                    TryRemove(server, newDoc);
+                    return ToolHelpers.ErrorResponse($"Revert failed while registering the reverted document; nothing was changed: {ex.Message}");
+                }
+
+                try
+                {
+                    canvas.Document = newDoc;
+                }
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- host boundary: the canvas switch fires context events on every object in both documents and starts a solve; whether it took is read back from the canvas, not inferred from the throw
+                {
+                    DebugLog.Error($"Revert '{name}': switching the canvas threw: {ex}");
+                    if (!ReferenceEquals(canvas.Document, newDoc))
+                    {
+                        TryRemove(server, newDoc);
+                        return ToolHelpers.ErrorResponse($"Revert failed while switching the canvas; '{oldName}' was not replaced: {ex.Message}");
+                    }
+                    warnings.Add($"The canvas switch reported an error after the reverted document was installed: {ex.Message}");
+                }
+
+                try
+                {
+                    server.RemoveDocument(current);
+                }
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- host boundary: RemoveDocument raises DocumentRemoved to every subscriber and disposes the document; the revert has already happened, so a failure is reported, not thrown
+                {
+                    DebugLog.Error($"Revert '{name}': closing the replaced document failed: {ex}");
+                    warnings.Add($"The replaced document could not be closed and may still be listed beside the reverted one (both with id {current.DocumentID}): {ex.Message}");
+                }
+
+                // The tab keeps the file it was opened from, so save writes it; and the revert is
+                // a change relative to that file, so closing Rhino still asks to save it.
+                newDoc.FilePath = filePath;
+                newDoc.IsModified = true;
+
+                // Schedule a full solve; the wait happens below, outside this UI call and the
+                // document lock.
+                scheduling = SolveCoordinator.Schedule(newDoc, expireAll: true);
+                return null;
             });
             if (early != null)
                 return early;
 
             // Waits like recompute, so a caller that reads results after reverting reads the
             // reverted definition solved.
-            return SolvePolicy.WaitedReply(AwaitSolve(scheduling, timeoutSeconds),
-                new JObject { ["revertedTo"] = name });
+            var extra = new JObject { ["revertedTo"] = name };
+            if (warnings.Count > 0)
+                extra["warning"] = string.Join(" ", warnings);
+            return SolvePolicy.WaitedReply(AwaitSolve(scheduling, timeoutSeconds), extra);
+        }
+
+        /// <summary>Undo an AddDocument during a failed revert, logging rather than throwing.</summary>
+        private static void TryRemove(GH_DocumentServer server, GH_Document document)
+        {
+            try
+            {
+                if (server.Contains(document))
+                    server.RemoveDocument(document);
+            }
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- cleanup after a failure already being reported: a second failure is logged so it cannot replace the first error
+            {
+                DebugLog.Error($"Revert cleanup: removing the reverted document failed: {ex}");
+            }
         }
 
         private string ActionListSnapshots()
         {
-            var snapshots = _snapshots.List().Select(s => new
+            // The focused document decides which snapshots revert can use, so it is read on the
+            // UI thread; with no document open every snapshot is listed as not focused.
+            return _context.ExecuteOnUiThread(() =>
             {
-                name = s.Name,
-                sizeBytes = s.SizeBytes,
-                createdAtUtc = s.CreatedAtUtc
-            }).ToList();
+                Guid? focusedId = ToolHelpers.TryGetActiveDocument(_context, out var doc, out _)
+                    ? doc.DocumentID
+                    : (Guid?)null;
 
-            return JsonConvert.SerializeObject(new
-            {
-                success = true,
-                count = snapshots.Count,
-                maxSnapshots = _snapshots.MaxSnapshots,
-                snapshots
+                var snapshots = _snapshots.ListFor(focusedId).Select(s => new
+                {
+                    name = s.Name,
+                    document = s.DocumentName,
+                    // Display names are not unique; the id tells two same-named documents apart.
+                    documentId = s.DocumentId,
+                    focused = s.Focused,
+                    sizeBytes = s.SizeBytes,
+                    createdAtUtc = s.CreatedAtUtc
+                }).ToList();
+
+                return JsonConvert.SerializeObject(new
+                {
+                    success = true,
+                    count = snapshots.Count,
+                    maxSnapshots = _snapshots.MaxSnapshots,
+                    snapshots
+                });
             });
         }
+
+        private static string SnapshotDocumentName(GH_Document doc) => SnapshotStore.NormalizeDocumentName(doc.DisplayName);
+
+        /// <summary>
+        /// Why snapshot and revert refuse inside a cluster editor. The edited document is owned by
+        /// its cluster, which reads changes back from that document; a revert installs a new
+        /// document the cluster does not own, so the cluster would silently stop receiving edits.
+        /// </summary>
+        private static string ClusterEditorRefusal(string action) =>
+            $"{action} is not available inside a cluster editor: the edited document belongs to its cluster, "
+            + "and a reverted document would no longer update it. Return to the parent definition and "
+            + $"{action} there.";
 
         private string ActionSnapshotDelete(string name)
         {
@@ -636,10 +772,14 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(name))
                     return ToolHelpers.ErrorResponse("Snapshot name is required");
 
+                if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var docError))
+                    return ToolHelpers.ErrorResponse(docError);
+
                 // A missing name is an error, never silent success — the caller's mental model
-                // of the store would otherwise drift.
-                if (!_snapshots.Remove(name))
-                    return ToolHelpers.ErrorResponse($"Snapshot not found: {name}. Available: {string.Join(", ", _snapshots.List().Select(s => s.Name))}");
+                // of the store would otherwise drift. Only the focused document's snapshots can
+                // be deleted, matching revert.
+                if (!_snapshots.Remove(doc.DocumentID, name))
+                    return ToolHelpers.ErrorResponse(_snapshots.DescribeMiss(doc.DocumentID, SnapshotDocumentName(doc), name));
 
                 return JsonConvert.SerializeObject(new
                 {
