@@ -89,8 +89,10 @@ namespace Cordyceps.Core
             if ((setMin || setMax) && lower.HasValue && upper.HasValue && lower.Value > upper.Value)
                 return SliderConfigPlan.Refused(RangeError(setMin, setMax, lower.Value, upper.Value));
 
-            // Skipped when the range is inverted, which only a call moving no bound can reach: there
-            // is no range to be outside of.
+            // Deliberately skipped when the slider's own range is already inverted, which only a call
+            // moving no bound can reach: no value lies inside such a range, so the check would refuse
+            // every one for a fault the call did not introduce. Grasshopper then stores the maximum,
+            // which 'config' reports as the slider's value.
             if (setValue && lower.HasValue && upper.HasValue && lower.Value <= upper.Value
                 && (target < lower.Value || target > upper.Value))
                 return SliderConfigPlan.Refused(OutOfRangeError(parsedValue, lower.Value, upper.Value));

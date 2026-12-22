@@ -14,7 +14,9 @@ were also written more than once: applying slider settings (#35) and walking the
 many-id call (#105).
 
 **What changed:** `SliderConfig.Plan` refuses a `value` outside the range the call leaves the slider
-with, and `set` words its refusal through the same function, now in the invariant culture.
+with, and `set` words its refusal through the same function, now in the invariant culture. A slider
+whose range is already inverted is the deliberate exception: `config` still accepts a `value` for it,
+and the reply gives the value the slider holds.
 `Core/GroupMove` splits a group's members into those that can move and those that cannot and writes
 the reply; a move that leaves none behind replies as before. `add` and `config` share one
 `ApplySliderPlan`. `IdBatch.ReportChanges` (`delete`, `preview`, `enable`) and `IdBatch.ReportMoves`
@@ -35,4 +37,6 @@ breaking: `gh_canvas` `add` and `config` now refuse a slider `value` outside the
 leaves the slider with (the `min`/`max` passed, else the slider's current bounds, 0-1 for a new
 slider) with `Value V out of range [min, max]`, and change nothing. Grasshopper used to clamp it
 silently. Also: `group_move` now replies `success: false` with `notMoved: [{id, error}]`,
-`failedCount` and `error` when a member could not be moved; the other members still move.
+`failedCount` and `error` when a member could not be moved; the other members still move. The
+out-of-range error of `set` now always writes numbers with a decimal point; on a host whose locale
+uses a decimal comma it used to follow the locale.

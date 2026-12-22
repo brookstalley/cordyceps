@@ -39,9 +39,11 @@ Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
      `set` uses, which gives the range. Why: `set` already refuses it, and a silent clamp leaves the
      agent believing in a value the slider does not hold. This is a breaking change.
 - **Decisions made mid-build:**
-  1. The range check on `value` is skipped when the effective range is already inverted (only
-     possible when no bound is passed). Settled by the existing contract test that a value still
-     applies to such a slider.
+  1. Deliberate exception to inference 2: `config` does not refuse a `value` on a slider whose
+     range is already inverted (only possible when no bound is passed). No value lies inside such a
+     range, so the check would refuse every one for a fault the canvas already held. Grasshopper
+     stores the maximum, and the reply's `value` says so. Settled by the existing contract test that
+     such a call is accepted. `set` refuses every value on such a slider, as it did before.
   2. `set` and the slider plan share one out-of-range message, formatted in the invariant culture.
      Settled by the learnings rule on machine-facing text.
   3. A `group_move` that moves every member keeps its reply as it was. `failedCount`, `notMoved`
