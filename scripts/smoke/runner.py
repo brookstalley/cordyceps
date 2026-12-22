@@ -28,8 +28,9 @@ class Check:
 
 
 def check(name, title, covers=(), kind="auto", needs=(), issues=()):
-    """Register a check. `needs`: 'empty' (a canvas that started empty), 'rhino' (a Rhino document
-    the run may add to), 'fresh' (empty and never saved to a file)."""
+    """Register a check. `needs`: 'empty' (a canvas that started empty), 'fresh' (empty and never
+    saved to a file), 'rhino' (a Rhino document the run may add to), 'rhino-empty' (one that started
+    with no objects)."""
     assert kind in KINDS
 
     def register(func):
@@ -48,6 +49,10 @@ class Unclear(Exception):
 
 class StopRun(Exception):
     """Nothing further may touch the document."""
+
+
+# A call with no usable answer: none arrived, it was not MCP, or it lacks the fields read from it.
+CALL_FAILED = (TransportError, ProtocolError, LookupError, TypeError, AttributeError, ValueError)
 
 
 class Context:
@@ -244,6 +249,8 @@ class Run:
         self.solver_off = False
         self.document = None  # {id, name} of the focused document, once preflight has read it
         self.baseline = set()
+        self.made = set()  # every canvas id this run created, kept after cleanup
+        self.rhino_was_empty = False
         self.leftovers = []
         self.facts = {}
 
@@ -270,6 +277,11 @@ class Run:
     def call(self, tool, action=None, **arguments):
         if not is_read(tool, action, arguments):
             self.guard()
+        # Remembered before sending: if the reply is lost, the change may still have been made.
+        if (tool, action) == ("gh_document", "solver") and arguments.get("enabled") == "false":
+            self.solver_off = True
+        elif (tool, action) == ("gh_document", "snapshot"):
+            self.snapshots.append(arguments["name"])
         reply = self.client.call(tool, action, **arguments)
         # These three refuse at once while any solve runs, and every edit schedules a short one.
         deadline = time.monotonic() + 30
@@ -283,19 +295,15 @@ class Run:
     def track(self, tool, action, arguments, reply):
         """Remember what a call made. Read from the reply, so an object made by a call whose reply
         was lost shows up as a leftover rather than being guessed at."""
+        key = (tool, action)
+        if key == ("gh_document", "solver") and "solverEnabled" in reply:
+            self.solver_off = reply["solverEnabled"] is False
         if not reply.ok:
             return
-        key = (tool, action)
         if key in {("gh_canvas", "add"), ("gh_canvas", "constant"), ("gh_canvas", "group_create")}:
-            self.canvas_ids.append(reply["id"])
+            self.own(reply["id"])
         elif key == ("gh_canvas", "bake"):
             self.rhino_ids += reply["objectIds"]
-        elif key == ("gh_document", "snapshot"):
-            self.snapshots.append(reply["name"])
-        elif key == ("gh_document", "snapshot_delete"):
-            self.snapshots = [s for s in self.snapshots if s != reply["deleted"]]
-        elif key == ("gh_document", "solver"):
-            self.solver_off = reply["solverEnabled"] is False
         elif key == ("rhino_scene", "place_image"):
             self.rhino_ids.append(reply["objectId"])
         elif key == ("rhino_render", "light_add"):
@@ -305,14 +313,35 @@ class Run:
         elif key == ("rhino_scene", "layer_create") and reply.get("created"):
             self.layers.append(reply["fullPath"])
 
-    # ---- cleanup ----
+    # ---- ownership ----
 
-    def _try(self, what, action):
-        try:
-            return action()
-        except (TransportError, ProtocolError, KeyError) as ex:
-            self.leftovers.append(f"{what}: {ex}")
-            return None
+    def own(self, id_):
+        self.canvas_ids.append(id_)
+        self.made.add(id_)
+
+    def on_canvas(self):
+        """{id: name} of everything on the focused canvas, groups included."""
+        call = self.client.call
+        now = {c["id"]: c["name"] for c in call("gh_canvas", "list")["components"]}
+        now.update({g["id"]: f"group {g['name']}" for g in call("gh_canvas", "group_list")["groups"]})
+        return now
+
+    def need_sole_owner(self, what):
+        """Call right before replacing or emptying the document. Preflight saw an empty, unsaved
+        definition, but the operator may have saved it or drawn in it since. An object of this run's
+        must be there too: it proves this is that definition."""
+        self.guard()
+        path = self.client.call("gh_document", "info")["filePath"]
+        now = self.on_canvas()
+        theirs = [f"{name} {id_}" for id_, name in now.items() if id_ not in self.made]
+        if path:
+            raise Unclear(f"{what} was not sent: the definition is now saved as {path}")
+        if theirs:
+            raise Unclear(f"{what} was not sent: the canvas holds objects this run did not make: {', '.join(theirs)}")
+        if not now:
+            raise Unclear(f"{what} was not sent: nothing on the canvas shows it is the definition this run began in")
+
+    # ---- cleanup ----
 
     def wait_idle(self, seconds=60):
         deadline = time.monotonic() + seconds * self.pace
@@ -323,57 +352,90 @@ class Run:
         return False
 
     def cleanup(self):
-        """Remove what the finished check made, by id. Only ids this run created are ever deleted."""
-        self._try("waiting for the solver", self.wait_idle)
+        """Remove what the run made, by id or by its tagged name. Returns what went wrong. Whatever
+        was not removed stays on the lists, so the next cleanup tries it again."""
+        problems = []
+
+        def done(what, action):
+            """`action` returns the reason it failed, or None."""
+            try:
+                why = action()
+            except CALL_FAILED as ex:
+                why = f"{type(ex).__name__}: {ex}"
+            if why:
+                problems.append(f"{what}: {why}")
+            return not why
+
+        done("waiting for the solver", lambda: None if self.wait_idle() else "a solve is still running")
         self.guard()
-        call = self.client.call
         if self.solver_off:
-            self._try("turning the solver back on", lambda: call("gh_document", "solver", enabled="true"))
-            self.solver_off = False
-        if self.canvas_ids:
-            self._try("deleting canvas objects", self._clean_canvas)
-        for name in list(self.snapshots):
-            self._try(f"snapshot {name}", lambda n=name: call("gh_document", "snapshot_delete", name=n))
-        for ids, tool, action in ((self.rhino_ids, "rhino_scene", "delete"),
-                                  (self.light_ids, "rhino_render", "light_delete")):
-            if ids:
-                # An id a check already deleted comes back in notFound, which is what is wanted.
-                self._try(f"{tool} {action}", lambda t=tool, a=action, i=ids: call(t, a, ids=i))
-        for name in self.materials:
-            self._try(f"material {name}", lambda n=name: call("rhino_render", "material_delete", name=n))
-        for path in sorted(self.layers, key=lambda p: -p.count("::")):
-            self._try(f"layer {path}", lambda p=path: self._clean_layer(p))
-        self.canvas_ids, self.rhino_ids, self.light_ids = [], [], []
-        self.layers, self.materials, self.snapshots = [], [], []
+            done("turning the solver back on", self._solver_on)
+        if self.canvas_ids and done("canvas objects", self._clean_canvas):
+            self.canvas_ids = []
+        self.snapshots = [n for n in self.snapshots
+                          if not done(f"snapshot {n}", lambda: self._by_name("gh_document", "snapshot_delete", n))]
+        if self.rhino_ids and done("Rhino objects", lambda: self._by_ids("rhino_scene", "delete", self.rhino_ids)):
+            self.rhino_ids = []
+        if self.light_ids and done("lights", lambda: self._by_ids("rhino_render", "light_delete", self.light_ids)):
+            self.light_ids = []
+        self.materials = [n for n in self.materials
+                          if not done(f"material {n}", lambda: self._by_name("rhino_render", "material_delete", n))]
+        self.layers = [p for p in sorted(self.layers, key=lambda p: -p.count("::"))
+                       if not done(f"layer {p}", lambda: self._by_name("rhino_scene", "layer_delete", p, deleteObjects="false"))]
+        return problems
+
+    def _solver_on(self):
+        reply = self.client.call("gh_document", "solver", enabled="true")
+        self.track("gh_document", "solver", {}, reply)  # a solve that did not complete still turned it on
+        return brief(reply) if self.solver_off else None
 
     def _clean_canvas(self):
-        call = self.client.call
-        mine = set(self.canvas_ids) - self.baseline
-        present = {c["id"] for c in call("gh_canvas", "list")["components"]}
-        present |= {g["id"] for g in call("gh_canvas", "group_list")["groups"]}
-        doomed = sorted(mine & present)
-        if not doomed:
-            return
-        reply = call("gh_canvas", "delete", ids=doomed)
-        if not reply.ok:
-            self.leftovers.append(f"canvas objects not deleted: {brief(reply)}")
+        doomed = sorted((set(self.canvas_ids) - self.baseline) & set(self.on_canvas()))
+        reply = self.client.call("gh_canvas", "delete", ids=doomed) if doomed else None
+        return brief(reply) if doomed and not reply.ok else None
 
-    def _clean_layer(self, path):
-        reply = self.client.call("rhino_scene", "layer_delete", name=path, deleteObjects="false")
-        if not reply.ok and "not found" not in reply.error:
-            self.leftovers.append(f"layer {path}: {reply.error}")
+    def _by_ids(self, tool, action, ids):
+        """An id a check already deleted comes back in notFound, which is what is wanted."""
+        reply = self.client.call(tool, action, ids=ids)
+        return None if reply.ok or set(ids) <= set(reply.get("notFound") or []) else brief(reply)
+
+    def _by_name(self, tool, action, name, **arguments):
+        reply = self.client.call(tool, action, name=name, **arguments)
+        return None if reply.ok or "not found" in reply.error else brief(reply)
+
+    def remaining(self):
+        """What the run made and has not seen removed."""
+        found = [f"{kind} {name}" for kind, names in (
+            ("canvas object", self.canvas_ids), ("Rhino object", self.rhino_ids), ("light", self.light_ids),
+            ("snapshot", self.snapshots), ("material", self.materials), ("layer", self.layers)) for name in names]
+        return [f"made by this run and not removed, or not known to be: {text}" for text in found] \
+            + (["the document's solver was turned off and not back on"] if self.solver_off else [])
+
+    def finish(self, stopped):
+        """One more try at what earlier cleanups could not remove, then record what is left."""
+        problems = []
+        if self.remaining() and not stopped:
+            try:
+                problems = self.cleanup()
+            except (StopRun, *CALL_FAILED) as ex:
+                problems = [f"the last cleanup: {ex}"]
+        left = self.remaining()
+        self.leftovers += left + (problems if left else [])
 
     def strays(self):
-        """Objects on the canvas now that were neither there at the start nor removed. They are
-        named and left alone: a person may have added them during the run."""
+        """Objects there now that were neither there at the start nor made and listed by this run.
+        They are named and left alone: a person may have added them during the run."""
         try:
             self.guard()
-            call = self.client.call
-            now = {c["id"]: c["name"] for c in call("gh_canvas", "list")["components"]}
-            now.update({g["id"]: f"group {g['name']}" for g in call("gh_canvas", "group_list")["groups"]})
-        except (TransportError, ProtocolError, StopRun) as ex:
+            found = [f"{name} {id_} (not there at the start)" for id_, name in self.on_canvas().items()
+                     if id_ not in self.baseline and id_ not in self.canvas_ids]
+            if self.rhino_was_empty:
+                found += [f"Rhino {o['type']} {o['id']} (not there at the start)"
+                          for o in self.client.call("rhino_scene", "objects", limit=20)["objects"]
+                          if o["id"] not in self.rhino_ids]
+            return found
+        except (StopRun, *CALL_FAILED) as ex:
             return [f"could not look for strays: {ex}"]
-        return [f"{name} {id_} (not there at the start)" for id_, name in now.items() if id_ not in self.baseline]
 
     # ---- checks ----
 
@@ -384,6 +446,7 @@ class Run:
         missing = one.needs - granted
         if missing:
             reasons = {"rhino": "the Rhino document already has objects (pass --allow-rhino-objects)",
+                       "rhino-empty": "it sends Undo to Rhino, so it needs a model that started empty",
                        "empty": "the canvas was not empty at the start",
                        "fresh": "the definition was not an empty, never-saved one"}
             return {**result, "status": SKIP, "detail": [reasons[m] for m in sorted(missing)], "seconds": 0}
@@ -408,7 +471,7 @@ class Run:
             status = UNCLEAR
         except (TransportError, ProtocolError) as ex:
             ctx.failures.append(f"the call did not complete: {ex}")
-        except Exception as ex:  # a check's own mistake, or a reply shape it did not expect
+        except Exception as ex:  # prawduct:allow prawduct/broad-except -- one check's mistake, or a reply it did not expect, must not stop the rest
             where = traceback.extract_tb(ex.__traceback__)[-1]
             ctx.failures.append(f"{type(ex).__name__}: {ex} ({os.path.basename(where.filename)}:{where.lineno}): "
                                 "either the reply's shape is not what the harness assumes, or the harness has a bug")
@@ -418,35 +481,34 @@ class Run:
             status = OBSERVED if one.kind == "probe" else PASS
 
         if not isinstance(stop, StopRun):
-            before = len(self.leftovers)
             try:
-                self.cleanup()
-            except StopRun as ex:
-                stop = ex
-            except (TransportError, ProtocolError) as ex:
-                self.leftovers.append(f"after {one.name}: {ex}")
-            for text in self.leftovers[before:]:
-                ctx.note(f"not cleaned up: {text}")
-        if isinstance(stop, StopRun):
-            self.leftovers += [f"made by this run and not removed: {i}" for i in self.canvas_ids + self.rhino_ids]
+                problems = self.cleanup()
+            except (StopRun, KeyboardInterrupt) as ex:
+                stop, problems = ex, [str(ex) or "interrupted"]
+            except CALL_FAILED as ex:
+                problems = [f"{type(ex).__name__}: {ex}"]
+            for text in problems:
+                ctx.note(f"cleanup: {text}")
         result.update(status=status, detail=ctx.failures + ctx.notes, seconds=round(time.monotonic() - start, 1))
         if stop:
             result["stopped"] = str(stop) or "interrupted by the operator"
         return result
 
     def run_all(self, checks, granted):
-        results = []
+        results, stopped = [], False
         for index, one in enumerate(checks):
             self.log(f"[{index + 1}/{len(checks)}] {one.name}: {one.title}")
             result = self.execute(one, granted)
             results.append(result)
             self.log(f"        {result['status']}" + "".join(f"\n          - {d}" for d in result["detail"]))
-            if result.get("stopped"):
+            stopped = bool(result.get("stopped"))
+            if stopped:
                 for later in checks[index + 1:]:
                     results.append({"check": later.name, "title": later.title, "kind": later.kind,
                                     "covers": list(later.covers), "issues": list(later.issues), "status": SKIP,
                                     "detail": [f"the run stopped earlier: {result['stopped']}"], "seconds": 0})
                 break
+        self.finish(stopped)
         return results
 
 
@@ -480,7 +542,10 @@ def preflight(run, allow_nonempty=False, allow_rhino_objects=False):
         if not info["filePath"]:
             granted.add("fresh")
     rhino = run.client.call("rhino_scene", "objects", limit=1)
-    if rhino.ok and (rhino["count"] == 0 or allow_rhino_objects):
+    run.rhino_was_empty = rhino.ok and rhino["count"] == 0
+    if run.rhino_was_empty:
+        granted |= {"rhino", "rhino-empty"}
+    elif rhino.ok and allow_rhino_objects:
         granted.add("rhino")
     server = run.client.rpc("initialize", {})["result"]["serverInfo"]
     run.facts = {"server": f"{server['name']} {server['version']}", "document": info["displayName"],

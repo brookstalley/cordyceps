@@ -29,10 +29,15 @@ Exit code: 0 nothing failed, 1 a check failed or something was left behind, 2 no
 
 - It refuses a canvas that is not empty, and a solver that is off or locked.
 - It never saves or closes a document. It reverts or clears one only if that definition was empty
-  and unsaved when the run began.
-- It deletes only objects it created, by id, after each check. Anything it could not remove, or that
-  appeared during the run, is listed and left alone.
+  and unsaved when the run began, and looks again right before: if the definition has been saved, or
+  holds an object the run did not make, neither is sent.
+- It deletes only what it created, by id or by its `SMK_…` name, after each check. What could not be
+  removed is tried again after each later check. Anything still there at the end, or that appeared
+  during the run, is listed and left alone.
+- It sends Rhino's Undo only in a model that started empty.
 - If you switch to another definition, it stops and sends nothing more.
+
+Do not edit the definition or the model during a run, beyond what the script asks for.
 
 With `--allow-nonempty` your objects are not edited, but some checks turn the document's solver off
 and on and recompute it, and the undo list gains the run's steps.
@@ -48,6 +53,7 @@ and on and recompute it, and the undo list gains the run's steps.
 ## Change it
 
 A check is a function with `@check(name, title, [steps it covers])` in a `checks_*.py` file. The
-steps are in `vrf_map.py`. A new queue entry needs a line there, or the self-test fails.
+steps are in `vrf_map.py`. A new queue entry needs a line there, or the self-test fails and
+prints the line to add.
 `fake_server.py` parses the tools' argument names and actions from the C# source, so a check that
 sends an argument no tool has fails without Rhino. The rest of the fake is written by hand.

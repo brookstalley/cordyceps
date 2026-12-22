@@ -97,7 +97,8 @@ def status_block(ctx):
                   ctx.canvas("info", id="no_such_object_here"), ctx.render("modes")):
         block = reply.get("host_status") or reply.get("status")
         if ctx.expect(isinstance(block, dict) and "ui" in block, f"no status block in {reply.raw[:150]}"):
-            ctx.expect(block.get("document") == ctx.run.document["name"],
+            # Grasshopper ends a modified document's display name with "*".
+            ctx.expect((block.get("document") or "").rstrip("*") == ctx.run.document["name"].rstrip("*"),
                        f"status names {block.get('document')!r}, not {ctx.run.document['name']!r}")
     # The probe answers in full instead of carrying the compact block.
     probe = ctx.inspect("connection")

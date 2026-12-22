@@ -126,8 +126,10 @@ def current_layer(ctx):
     before = set(rhino_objects(ctx))
     run_command(ctx, "_Point 0,0,0")
     drawn = {i: o for i, o in rhino_objects(ctx).items() if i not in before}
+    if len(drawn) > 1:
+        raise Unclear(f"more than one object appeared while the script drew one point, so none was removed: {', '.join(drawn)}")
     ctx.run.rhino_ids += drawn
-    if len(drawn) == 1:
+    if drawn:
         short = next(iter(drawn.values()))["layer"]
         paths = [p for p, entry in layers(ctx).items() if entry["name"] == short]
         old = paths[0] if len(paths) == 1 else None
@@ -146,7 +148,7 @@ def current_layer(ctx):
 
 
 @check("rhino-undo", "one Rhino undo takes back a whole bulk action", ["010.set_layer", "010.layer_delete", "010.bake"],
-       needs=["rhino"])
+       needs=["rhino", "rhino-empty"])
 def rhino_undo(ctx):
     home, away = layer(ctx, ctx.n("U1")), layer(ctx, ctx.n("U2"))
     ids = bake_points(ctx, home)

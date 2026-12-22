@@ -262,8 +262,9 @@ def solve_busy(ctx):
         seconds = time.monotonic() - start
         ctx.expect(seconds < 1, f"the probe took {seconds:.1f}s while another call waited")
         ctx.expect(probe["grasshopper"]["solving"], "the probe does not see the solve another call waits for")
-        ctx.expect(waiting.result()["solve"]["state"] == "completed", "the waiting call did not complete")
-    ctx.run.solver_off = False
+        waited = waiting.result()
+        ctx.expect(waited["solve"]["state"] == "completed", "the waiting call did not complete")
+    ctx.run.track("gh_document", "solver", {}, waited)
 
 
 @check("no-dialog", "no 'expired during a solution' dialog appeared", ["012.dialog"], kind="eyes")

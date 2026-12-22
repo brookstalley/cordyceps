@@ -217,6 +217,7 @@ def edits(function):
             if self.state((self.objects, self.groups)) != self.state(before):
                 self.undo_stack.append(before)
                 self.redo_stack.clear()
+                self.modified = True
                 reply["undo"] = f"Cordyceps: {self.tool} {self.action}"
                 if self.solver_on and not self.locked:
                     self.solve_now()
@@ -234,7 +235,7 @@ class Fake:
         self.contract = read_contract()
         self.ui = threading.RLock()
         self.document = {"id": str(uuid.uuid4()), "name": "Untitled"}
-        self.path = None
+        self.path, self.modified = None, False
         self.objects, self.groups = {}, {}
         self.undo_stack, self.redo_stack, self.snapshots = [], [], {}
         self.solver_on, self.locked, self.aborted = True, False, False
@@ -243,6 +244,10 @@ class Fake:
         self.rhino, self.rhino_undo = {"objects": {}, "layers": ["Default"], "current": "Default"}, []
         self.locked_layers, self.lights, self.materials = set(), {}, {}
         self.drop_next_reply = False
+
+    def shown(self):
+        """The document's display name, which Grasshopper marks once it is modified."""
+        return self.document["name"] + ("*" if self.modified else "")
 
     # ---- plumbing ----
 
@@ -278,7 +283,7 @@ class Fake:
             reply = ex.reply
         reply = json.loads(json.dumps(reply))
         if (tool, action) != ("gh_inspect", "connection"):
-            block = {"document": self.document["name"], "ui": "responsive", "solving": self.solving_since is not None}
+            block = {"document": self.shown(), "ui": "responsive", "solving": self.solving_since is not None}
             reply["host_status" if "status" in reply else "status"] = block
         return reply
 
@@ -1004,7 +1009,7 @@ class Fake:
 
     @reads
     def gh_document__info(self, a):
-        return {"success": True, "displayName": self.document["name"], "filePath": self.path, "isModified": True,
+        return {"success": True, "displayName": self.shown(), "filePath": self.path, "isModified": True,
                 "solverEnabled": self.solver_on, "solutionsLocked": self.locked, "objectCount": len(self.objects),
                 "groupCount": len(self.groups), "snapshotCount": len(self.snapshots)}
 
@@ -1059,7 +1064,7 @@ class Fake:
 
     def gh_inspect__connection(self, a):
         solving = self.solving_since is not None
-        document = dict(self.document)
+        document = {**self.document, "name": self.shown()}
         return {"success": True, "healthy": not solving, "hint": "solving" if solving else "ok",
                 "rhino": {"alive": True, "ui": "blocked" if solving else "responsive", "ui_responsive": not solving,
                           "modal_inferred": False, "last_heartbeat": "", "heartbeat_age_ms": 10},

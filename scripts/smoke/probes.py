@@ -77,7 +77,7 @@ def revert(ctx):
     name = ctx.n("revert")
     ctx.ok(ctx.doc("snapshot", name=name), "snapshot")
     ctx.ok(ctx.canvas("set", id=slider, value="7"), "set")
-    ctx.run.guard()
+    ctx.run.need_sole_owner("revert")
     start = time.monotonic()
     try:
         reply = ctx.client.call("gh_document", "revert", name=name, http_timeout=90)

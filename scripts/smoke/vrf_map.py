@@ -123,6 +123,20 @@ STEPS = {
 }
 
 
+def unmapped(queue):
+    """What to do about each pending entry STEPS lacks, or None when it lacks none."""
+    missing = sorted(set(queue) - set(STEPS))
+    if not missing:
+        return None
+    lines = [f'    "{n}": [("1", "{queue[n]}", "why a script cannot settle it, or None")],' for n in missing]
+    return "\n".join([
+        f"{', '.join('VRF-' + n for n in missing)}: pending in .prawduct/operator-verification.md and not in STEPS.",
+        "Add each to the STEPS dict in scripts/smoke/vrf_map.py, one tuple per step of the entry:",
+        *lines,
+        "The tuple is (key, what the step proves, why it needs a person). When the third is None, a check in",
+        'scripts/smoke/checks_*.py must list "<entry>.<key>" among the steps it covers.'])
+
+
 def pending(text=None):
     """{number: title} of the entries the queue lists as pending."""
     if text is None:

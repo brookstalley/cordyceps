@@ -180,6 +180,109 @@ class Faults(Harness):
         self.assertEqual(SKIP, self.status(result, "rollback"))
 
 
+class Safety(Harness):
+    """What stands between a run and work that is not its own."""
+
+    def before(self, fake, action, change):
+        """Make `change` the first time the harness sends `action`, before the fake handles it."""
+        real, done = fake.handle, []
+
+        def handle(tool, a):
+            if a.get("action") == action and not done:
+                done.append(action)
+                change()
+            return real(tool, a)
+        fake.handle = handle
+
+    def sent(self, fake, action):
+        return [a for t, a in fake.calls if t == "gh_document" and a.get("action") == action]
+
+    def test_work_added_during_the_run_blocks_clear_and_revert(self):
+        for name, action, trigger in (("undo-clear", "clear", "add"), ("probe-revert", "revert", "snapshot")):
+            with self.subTest(name):
+                fake = new_fake()
+                theirs = fake_server.Obj(fake_server.KINDS[0], 0, 0)
+                self.before(fake, trigger, lambda: fake.objects.update({theirs.id: theirs}))
+                code, result, _, fake = self.go("--only", name, fake=fake)
+                self.assertEqual((UNCLEAR, []), (self.status(result, name), self.sent(fake, action)))
+                self.assertIn(theirs.id, " ".join(result["checks"][0]["detail"]))
+                self.assertEqual([theirs.id], list(fake.objects))
+                self.assertEqual(1, code, "an object nobody accounts for is reported")
+
+    def test_a_definition_saved_during_the_run_is_not_cleared_or_reverted(self):
+        for name, action in (("undo-clear", "clear"), ("probe-revert", "revert")):
+            with self.subTest(name):
+                fake = new_fake()
+                self.before(fake, "add", lambda: setattr(fake, "path", "/work/tower.gh"))
+                _, result, _, fake = self.go("--only", name, fake=fake)
+                self.assertEqual((UNCLEAR, []), (self.status(result, name), self.sent(fake, action)))
+                self.assertIn("/work/tower.gh", " ".join(result["checks"][0]["detail"]))
+
+    def test_a_stopped_run_lists_everything_it_leaves(self):
+        fake = new_fake()
+
+        def switch():
+            fake.document = {"id": "other", "name": "Someone's work"}
+        real = fake.handle
+
+        def handle(tool, a):
+            reply = real(tool, a)
+            if (a.get("action"), a.get("enabled")) == ("solver", "false"):
+                switch()
+            return reply
+        fake.handle = handle
+        _, result, _, fake = self.go("--only", "solve-completed", fake=fake)
+        left = " ".join(result["leftovers"])
+        self.assertIn("canvas object", left)
+        self.assertIn("solver was turned off", left)
+        self.assertFalse(fake.solver_on)
+
+    def test_a_cleanup_call_that_fails_once_is_tried_again(self):
+        fake = new_fake()
+
+        def fail():
+            raise LookupError("the server is restarting")
+        self.before(fake, "delete", fail)
+        self.before(fake, "snapshot_delete", fail)
+        code, result, _, fake = self.go("--only", "probe-revert", fake=fake)
+        self.assertEqual((0, []), (code, result["leftovers"]))
+        self.assertEqual(({}, {}), (fake.objects, fake.snapshots))
+        self.assertIn("restarting", " ".join(result["checks"][0]["detail"]))
+
+    def test_a_cleanup_that_never_works_is_reported_and_the_next_check_still_runs(self):
+        fake = new_fake()
+        real = fake.handle
+        fake.handle = lambda tool, a: {} if a.get("action") in ("delete", "solver") and a.get("enabled") != "false" else real(tool, a)
+        code, result, _, fake = self.go("--only", "slider-add", "--only", "version", fake=fake)
+        self.assertEqual((1, PASS, PASS), (code, self.status(result, "slider-add"), self.status(result, "version")))
+        for id_ in fake.objects:
+            self.assertIn(id_, " ".join(result["leftovers"]))
+
+    def test_a_change_whose_reply_is_lost_is_still_undone(self):
+        for action, check in (("solver", "solve-completed"), ("snapshot", "probe-revert")):
+            with self.subTest(action):
+                fake, lost = new_fake(), []
+                real = fake.handle
+
+                def handle(tool, a):
+                    reply = real(tool, a)
+                    if a.get("action") == action and not lost:
+                        lost.append(fake.solver_on)
+                        raise LookupError("lost")
+                    return reply
+                fake.handle = handle
+                _, result, _, fake = self.go("--only", check, fake=fake)
+                self.assertEqual(1, len(lost))
+                self.assertEqual((True, {}, {}, []), (fake.solver_on, fake.snapshots, fake.objects, result["leftovers"]))
+
+    def test_a_model_with_objects_never_gets_a_scripted_undo(self):
+        fake = new_fake()
+        fake.draw("Default")
+        _, result, _, fake = self.go("--only", "rhino-undo", "--allow-rhino-objects", fake=fake)
+        self.assertEqual(SKIP, self.status(result, "rhino-undo"))
+        self.assertEqual(1, len(fake.rhino["objects"]))
+
+
 class Probes(Harness):
     def test_a_revert_reply_that_arrives_and_one_that_is_lost(self):
         for faults, words in (((), "the reply arrived"), (("lost-revert",), "no reply after")):
@@ -201,7 +304,15 @@ class Probes(Harness):
 
 class Coverage(unittest.TestCase):
     def test_every_pending_entry_is_in_the_map(self):
-        self.assertEqual([], sorted(set(vrf_map.pending()) - set(vrf_map.STEPS)))
+        gap = vrf_map.unmapped(vrf_map.pending())
+        self.assertIsNone(gap, gap)
+
+    def test_a_missing_entry_is_told_what_to_add_and_where(self):
+        gap = vrf_map.unmapped({"004": "Sliders", "998": "A new one"})
+        for part in ("VRF-998", "STEPS", "scripts/smoke/vrf_map.py", '"998": [("1", "A new one"', "checks_*.py"):
+            self.assertIn(part, gap)
+        self.assertNotIn("004", gap)
+        self.assertIsNone(vrf_map.unmapped({"004": "Sliders"}))
 
     def test_every_step_has_a_check_or_a_reason_and_every_cover_names_a_step(self):
         steps = {f"{n}.{key}": rest for n, found in vrf_map.STEPS.items() for key, _, rest in found}

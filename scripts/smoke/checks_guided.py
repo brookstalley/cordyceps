@@ -118,6 +118,7 @@ def undo_scripts(ctx):
 def undo_clear(ctx):
     scene(ctx)
     before = digest(ctx)
+    ctx.run.need_sole_owner("clear")
     cleared = ctx.ok(ctx.doc("clear"), "clear")
     ctx.expect((cleared.get("solve") or {}).get("state") == "scheduled", f"clear's solve: {cleared.get('solve')}")
     empty = digest(ctx)
@@ -130,9 +131,9 @@ def escape(ctx):
     slow_chain(ctx, 20)
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
         waiting = pool.submit(ctx.client.call, "gh_document", "solver", enabled="true", timeout=60)
-        ctx.run.solver_off = False
         ctx.run.operator.tell("A 20 second solve has started. Click the Grasshopper canvas and hold Escape until it stops.")
         reply = waiting.result()
+    ctx.run.track("gh_document", "solver", {}, reply)
     if reply["solve"]["state"] == "completed":
         raise Unclear("the solve ran to its end, so Escape was not seen")
     ctx.expect(reply["solve"]["state"] == "aborted" and reply["solve"].get("remedy"), f"after Escape: {reply['solve']}")
@@ -164,11 +165,15 @@ def hand_made_group(ctx):
     ctx.add("Curve/Circle")
     ctx.add("Value List")
 
-    def found():
+    def groups():
         return ctx.ok(ctx.canvas("group_list"), "group_list")["groups"]
+    before = {g["id"] for g in groups()}
+
+    def found():
+        return [g for g in groups() if g["id"] not in before]
     ctx.wait_for("Select everything except the Cordyceps component on the canvas and press Ctrl+G (Cmd+G)", found)
     made = found()[0]
-    ctx.run.canvas_ids.append(made["id"])
+    ctx.run.own(made["id"])
     ctx.note(f"the new group is named {made['name']!r}")
     ctx.expect(made["name"] == "Group", "Grasshopper's default group name is not 'Group'")
     ctx.refused(ctx.canvas("group_delete", id="Group"), "is the default name of group")
