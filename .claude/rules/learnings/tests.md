@@ -7,8 +7,7 @@ paths:
 
 ## Code linked into `Cordyceps.Tests` must stay host-free — can't call `DebugLog`
 
-The test project links specific `Core/*.cs` files individually (`RequestValidator`,
-`UnifiedToolHelpers`, `ScriptDirective`, `McpResultFormatter`, `JsonTypeConverter`) to avoid
+The test project links specific `Core/*.cs` files individually (`UnifiedToolHelpers`, `ScriptDirective`, `McpResultFormatter`, `JsonTypeConverter`) to avoid
 pulling in the Grasshopper/Rhino runtime. `Core/DebugLog.cs` uses `RhinoApp.WriteLine`, so it is
 **host-coupled and not linkable**. Therefore: when de-silencing a `catch` (or adding any logging)
 in one of those linked files, you can't add a `DebugLog` call — it won't compile in the test
