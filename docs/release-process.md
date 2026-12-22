@@ -177,11 +177,12 @@ bash scripts/test-release.sh publish    # cases whose name contains "publish"
 
 It is plain bash (nothing to install) and CI runs it on every `build-test`. Each case runs a copy
 of the script in a throwaway copy of the repo layout, with an empty environment and a `PATH`
-holding only stub `git`, `gh`, `dotnet` and `yak` and a few text utilities. A command the stubs
-do not expect fails the case. The cases cover the points where a run has to stop: a failed build,
-no built `.gha`, an existing Release, a failed asset upload, a failed `--latest`, a failed tag
-push, and a version tag that names another commit. For `prerelease` they also cover that the build comes from the tagged commit, that it is
-never marked latest, and that nothing reaches Yak, `main` or a tracked file.
+holding only stub `git`, `gh`, `dotnet` and `yak` and a few text utilities. A command the stubs do
+not expect fails the case. The cases cover the points where a run has to stop: a failed build, no
+built `.gha`, an existing Release, a failed asset upload, a failed `--latest`, a failed tag push,
+and a version tag that names another commit. For `prerelease` they also cover that the build comes
+from the tagged commit, that it is never marked latest, and that nothing reaches Yak, `main` or a
+tracked file.
 
 The script runs a command only when executed. Sourcing it defines its functions and does nothing
 else, which is how a case can call one of them alone.
