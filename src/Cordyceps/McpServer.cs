@@ -40,20 +40,10 @@ namespace Cordyceps
         // In-flight request handlers, tracked so Stop() can drain them before tearing down
         // shared state instead of detaching them mid-request.
         private readonly Core.InFlightRequests _inFlight = new Core.InFlightRequests();
-        private bool _disposed;
+        // Set once, on the UI thread. Kept beside _state rather than folded into it: see
+        // ServerStateTransitions.CanStart.
+        private volatile bool _disposed;
         private DateTime _startTime;
-
-        /// <summary>
-        /// Cached so publish and withdraw hand the status registry the SAME delegate instance —
-        /// the registry compares by reference, and converting a method group creates a fresh
-        /// delegate every time, which would leave a stopped server's provider registered forever.
-        /// </summary>
-        private readonly Func<Core.StatusInputs> _statusProvider;
-
-        public McpServer()
-        {
-            _statusProvider = CurrentStatusInputs;
-        }
 
         /// <summary>
         /// Lifecycle single source of truth (MCP-9F3Q). All lifecycle reads and writes go
@@ -104,13 +94,18 @@ namespace Cordyceps
         public int Port => _port;
 
         /// <summary>
-        /// Start the MCP server on the specified port
+        /// Start the MCP server on the specified port. Does nothing if the server is already
+        /// started or still stopping; refuses, with <see cref="StartError"/> set, once disposed.
         /// </summary>
         public void Start(int port = DEFAULT_PORT)
         {
-            if (!Core.ServerStateTransitions.CanStart(_state))
+            if (!Core.ServerStateTransitions.CanStart(_state, _disposed))
             {
-                Core.DebugLog.WriteLine($"MCP server Start() ignored: state is {_state}", "INFO", 1);
+                // The host component shows StartError, so a refusal says why instead of leaving a
+                // bare "NOT RUNNING". The other refusals are a server already up or on its way down.
+                if (_disposed)
+                    StartError = $"MCP server could not start on port {port}: this server instance has been disposed. Create a new one.";
+                Core.DebugLog.WriteLine($"MCP server Start() ignored: state is {_state}, disposed is {_disposed}", "INFO", 1);
                 return;
             }
 
@@ -134,15 +129,16 @@ namespace Cordyceps
                 _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
                 _listener.Start();
 
-                // Start listening in background
-                _listenerTask = Task.Run(() => ListenLoopAsync(_cts.Token), _cts.Token);
-
-                _state = Core.ServerState.Running;
+                // Everything a status reads is in place before the first request is accepted. The
+                // start time precedes the Running state (a volatile write), so no reader can see a
+                // running server without one. The port is already bound: a client that connects now
+                // waits in the listener's queue.
                 _startTime = DateTime.UtcNow;
+                _state = Core.ServerState.Running;
 
-                // Publish our counters so tool classes, which hold no server reference, can report
-                // the Cordyceps layer of the status block without a back-reference into this type.
-                Core.SolverState.Shared.PublishServerSnapshot(_statusProvider);
+                // Start listening in background
+                var token = _cts.Token;
+                _listenerTask = Task.Run(() => ListenLoopAsync(token), token);
 
                 Core.DebugLog.WriteLine($"MCP server started on http://127.0.0.1:{_port}/mcp", "INFO", 0);
             }
@@ -233,9 +229,6 @@ namespace Cordyceps
                     // State transition BEFORE disposal: if Dispose ever threw, the instance
                     // must not be left stuck in Stopping with the context still pinned.
                     _context = null;
-                    // Only withdraws if we are still the published provider, so a replacement
-                    // server that started meanwhile keeps reporting.
-                    Core.SolverState.Shared.ClearServerSnapshot(_statusProvider);
                     _state = Core.ServerState.Stopped;
                     Core.DebugLog.WriteLine($"MCP server (port {_port}) stopped", "INFO", 0);
                     cts?.Dispose();
@@ -312,7 +305,7 @@ namespace Cordyceps
                 }
                 catch (HttpListenerException) when (ct.IsCancellationRequested) { break; }
                 catch (ObjectDisposedException) { break; }
-                catch (Exception ex)
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- listener-loop boundary: one connection that cannot be accepted must not end the loop, or the server would report Running while answering nobody; logged unless the server is stopping
                 {
                     if (!ct.IsCancellationRequested)
                         Core.DebugLog.WriteLine($"Listener error: {ex.Message}", "ERROR", 0);
@@ -327,6 +320,10 @@ namespace Cordyceps
         {
             var request = context.Request;
             var response = context.Response;
+
+            // Several servers can run at once and the tool classes hold no server reference, so the
+            // request itself carries which server's counters a status reports.
+            using var serving = Core.SolverState.Shared.ServeRequest(CurrentStatusInputs);
 
             try
             {
@@ -371,17 +368,22 @@ namespace Cordyceps
                 response.StatusCode = 404;
                 response.Close();
             }
-            catch (Exception ex)
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- request boundary: a fault while handling one request must answer that client with 500 and be logged, not vanish as an unobserved task exception and leave the client waiting
             {
                 Core.DebugLog.WriteLine($"Request error: {ex.Message}", "ERROR", 0);
+                Core.DebugLog.WriteLine($"Request error detail: {ex}", "ERROR", 1);
                 try
                 {
                     response.StatusCode = 500;
                     response.Close();
                 }
-                catch (Exception closeEx)
+                catch (Exception closeEx) when (closeEx is HttpListenerException || closeEx is IOException || closeEx is InvalidOperationException)
                 {
+                    // The client has gone, or the response was already sent or closed (an
+                    // ObjectDisposedException is an InvalidOperationException). Nobody is left to tell.
                     Core.DebugLog.WriteLine($"Failed to close error response: {closeEx.Message}", "WARN", 1);
+                    // Still release the connection; a no-op when the response is already closed.
+                    response.Abort();
                 }
             }
         }
@@ -473,115 +475,110 @@ namespace Cordyceps
         }
 
         /// <summary>
-        /// Handle POST /mcp requests (Streamable HTTP transport)
+        /// Handle POST /mcp requests (Streamable HTTP transport).
+        ///
+        /// <para>400 means the client's message was malformed, and only that. Any other fault leaves
+        /// this method with the response still open, so <see cref="HandleRequestAsync"/> can log it
+        /// and answer 500. That is why each path here closes the response itself: closing it in a
+        /// finally would send the fault as an empty success.</para>
         /// </summary>
         private async Task HandleMcpPostAsync(HttpListenerContext context, string origin)
         {
             var request = context.Request;
             var response = context.Response;
 
+            // Validate Accept header - require application/json (SSE optional since we're
+            // stateless). Wildcards ("*/*", "application/*") accept JSON too.
+            var accept = request.Headers["Accept"] ?? "";
+            if (!accept.Contains("application/json") && !accept.Contains("*/*") && !accept.Contains("application/*"))
+            {
+                Core.DebugLog.WriteLine($"Invalid Accept header (must include application/json): {accept}", "WARN", 1);
+                response.StatusCode = 406; // Not Acceptable
+                response.Close();
+                return;
+            }
+
+            // Add CORS header for actual requests (echo validated origin)
+            response.Headers.Add("Access-Control-Allow-Origin", origin ?? "*");
+
+            // Check request body size limit (10MB) to prevent memory exhaustion.
+            // ContentLength64 < 0 means no Content-Length header (e.g. chunked transfer),
+            // which would bypass the cap entirely — require a declared length (411).
+            const long MAX_BODY_SIZE = 10 * 1024 * 1024;
+            if (request.ContentLength64 < 0)
+            {
+                Core.DebugLog.WriteLine("Request without Content-Length (chunked?) rejected: body size cap cannot be enforced", "WARN", 1);
+                response.StatusCode = 411; // Length Required
+                response.Close();
+                return;
+            }
+            if (request.ContentLength64 > MAX_BODY_SIZE)
+            {
+                Core.DebugLog.WriteLine($"Request body too large: {request.ContentLength64} bytes (max {MAX_BODY_SIZE})", "WARN", 1);
+                response.StatusCode = 413; // Payload Too Large
+                response.Close();
+                return;
+            }
+
+            string json;
+            using (var reader = new StreamReader(request.InputStream, Encoding.UTF8))
+                json = await reader.ReadToEndAsync();
+
+            Core.DebugLog.WriteLine($"Received: {json.Substring(0, Math.Min(LOG_TRUNCATE_LENGTH, json.Length))}...", "INFO", 1);
+
+            // Everything the client could have got wrong is read here, before dispatch (host-free,
+            // unit-tested in Core.JsonRpcRequest): notifications are ABSENT-id only ("id": null
+            // still gets a response), and the id is taken BEFORE dispatch so a malformed id can
+            // never destroy the response after the tool's side effects ran.
+            if (!Core.JsonRpcRequest.TryParse(json, out var rpc, out var malformed))
+            {
+                Core.DebugLog.WriteLine($"Malformed request: {malformed}", "ERROR", 0);
+                response.StatusCode = 400; // Bad Request
+                response.Close();
+                return;
+            }
+            using var parsed = rpc; // Params reads from the parsed document: keep it through dispatch
+            var method = rpc.Method;
+
+            object result = null;
+            string errorMessage = null;
+            int errorCode = 0;
+
             try
             {
-                // Validate Accept header - require application/json (SSE optional since we're
-                // stateless). Wildcards ("*/*", "application/*") accept JSON too.
-                var accept = request.Headers["Accept"] ?? "";
-                if (!accept.Contains("application/json") && !accept.Contains("*/*") && !accept.Contains("application/*"))
-                {
-                    Core.DebugLog.WriteLine($"Invalid Accept header (must include application/json): {accept}", "WARN", 1);
-                    response.StatusCode = 406; // Not Acceptable
-                    response.Close();
-                    return;
-                }
-
-                // Add CORS header for actual requests (echo validated origin)
-                response.Headers.Add("Access-Control-Allow-Origin", origin ?? "*");
-
-                // Check request body size limit (10MB) to prevent memory exhaustion.
-                // ContentLength64 < 0 means no Content-Length header (e.g. chunked transfer),
-                // which would bypass the cap entirely — require a declared length (411).
-                const long MAX_BODY_SIZE = 10 * 1024 * 1024;
-                if (request.ContentLength64 < 0)
-                {
-                    Core.DebugLog.WriteLine("Request without Content-Length (chunked?) rejected: body size cap cannot be enforced", "WARN", 1);
-                    response.StatusCode = 411; // Length Required
-                    response.Close();
-                    return;
-                }
-                if (request.ContentLength64 > MAX_BODY_SIZE)
-                {
-                    Core.DebugLog.WriteLine($"Request body too large: {request.ContentLength64} bytes (max {MAX_BODY_SIZE})", "WARN", 1);
-                    response.StatusCode = 413; // Payload Too Large
-                    response.Close();
-                    return;
-                }
-
-                using var reader = new StreamReader(request.InputStream, Encoding.UTF8);
-                var json = await reader.ReadToEndAsync();
-
-                Core.DebugLog.WriteLine($"Received: {json.Substring(0, Math.Min(LOG_TRUNCATE_LENGTH, json.Length))}...", "INFO", 1);
-
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
-
-                var method = root.TryGetProperty("method", out var m) ? m.GetString() : null;
-                var paramsEl = root.TryGetProperty("params", out var p) ? p : default;
-
-                // Notification detection and lossless id echo live in Core.JsonRpcEnvelope
-                // (host-free, unit-tested): notifications are ABSENT-id only ("id": null still
-                // gets a response), and the id is computed BEFORE dispatch so a malformed id can
-                // never destroy the response after the tool's side effects ran.
-                bool isNotification = Core.JsonRpcEnvelope.IsNotification(root);
-                JsonElement? responseId = Core.JsonRpcEnvelope.EchoId(root);
-
-                object result = null;
-                string errorMessage = null;
-                int errorCode = 0;
-
-                try
-                {
-                    result = await DispatchMethodAsync(method, paramsEl);
-                }
-                catch (Exception ex)
-                {
-                    errorMessage = ex.Message;
-                    errorCode = -32603;
-                }
-
-                // Notifications return 202 Accepted with empty body (per MCP Streamable HTTP spec)
-                if (isNotification)
-                {
-                    Core.DebugLog.WriteLine($"Notification '{method}' processed", "INFO", 1);
-                    response.StatusCode = 202;  // Accepted
-                    response.Close();
-                    return;
-                }
-
-                // Build JSON-RPC response
-                response.ContentType = "application/json";
-                response.StatusCode = 200;
-
-                // Envelope construction + serialization live in Core.JsonRpcEnvelope
-                // (host-free, unit-tested): lossless id echo, "id": null survival under
-                // WhenWritingNull, error-vs-result shape.
-                var responseObj = Core.JsonRpcEnvelope.Build(responseId, result, errorMessage, errorCode);
-                var responseJson = Core.JsonRpcEnvelope.Serialize(responseObj);
-
-                Core.DebugLog.WriteLine($"Responding: {responseJson.Substring(0, Math.Min(LOG_TRUNCATE_LENGTH, responseJson.Length))}...", "INFO", 1);
-
-                // Send response via HTTP
-                var bytes = Encoding.UTF8.GetBytes(responseJson);
-                await response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
-                await response.OutputStream.FlushAsync();
+                result = await DispatchMethodAsync(method, rpc.Params);
             }
-            catch (Exception ex)
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- dispatch boundary: whatever a protocol method throws (unknown method or tool, missing params, an internal fault) must reach the client as a JSON-RPC error carrying its request id, which an HTTP status alone would lose
             {
-                Core.DebugLog.WriteLine($"JSON-RPC error: {ex.Message}", "ERROR", 0);
-                response.StatusCode = 400;
+                Core.DebugLog.WriteLine($"JSON-RPC method '{method}' failed: {ex}", "WARN", 1);
+                errorMessage = ex.Message;
+                errorCode = -32603;
             }
-            finally
+
+            // Notifications return 202 Accepted with empty body (per MCP Streamable HTTP spec)
+            if (rpc.IsNotification)
             {
+                Core.DebugLog.WriteLine($"Notification '{method}' processed", "INFO", 1);
+                response.StatusCode = 202;  // Accepted
                 response.Close();
+                return;
             }
+
+            // Envelope construction + serialization live in Core.JsonRpcEnvelope
+            // (host-free, unit-tested): lossless id echo, "id": null survival under
+            // WhenWritingNull, error-vs-result shape.
+            var responseObj = Core.JsonRpcEnvelope.Build(rpc.Id, result, errorMessage, errorCode);
+            var responseJson = Core.JsonRpcEnvelope.Serialize(responseObj);
+
+            Core.DebugLog.WriteLine($"Responding: {responseJson.Substring(0, Math.Min(LOG_TRUNCATE_LENGTH, responseJson.Length))}...", "INFO", 1);
+
+            // Send response via HTTP
+            response.ContentType = "application/json";
+            response.StatusCode = 200;
+            var bytes = Encoding.UTF8.GetBytes(responseJson);
+            await response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
+            await response.OutputStream.FlushAsync();
+            response.Close();
         }
 
         /// <summary>
@@ -650,7 +647,7 @@ UNIFIED TOOLS (use action='help' for details):
 - gh_canvas: add, delete, move, rename, find, search, list, outline, info, bounds, validate, constant, bake, zoom, view, get, set, config, preview, enable, group_create, group_delete, group_add, group_remove, group_list, group_rename, group_color, group_move, zoomable, modifier
 - gh_wire: connect, disconnect, list, clear, validate
 - gh_document: info (solverEnabled, solutionsLocked), save, clear, solver, recompute (waits up to timeout=1-300s, default 30, and reports solve.state: completed | aborted | over_budget | not_started | solver_disabled | solutions_locked | not_watched | document_closed; rejected while a solution is running), undo, redo (not callable by agents: a human uses Ctrl+Z; you use snapshot/revert), snapshot, revert, snapshots, snapshot_delete (a snapshot belongs to the document it was taken of: revert and snapshot_delete use only the focused document's; max 20 kept across documents, oldest evicted), capture_canvas, capture_viewport, capture_region, capture_views
-- gh_script: get, set, configure, info (set/configure rebuild the component whenever they changed its source OR its ports, and every response reports rebuilt/verified — or names why neither happened; gh_canvas zoomable on a script component rebuilds and reports the same way; compile errors surface on the component — check gh_inspect(action='status') after writing code)
+- gh_script: get, set, configure, info (set/configure rebuild the component whenever they changed its source OR its ports, and every response reports rebuilt/verified — or names why neither happened; runScriptWarning = C# code that only defines RunScript and so runs nothing; gh_canvas zoomable on a script component rebuilds and reports the same way; compile errors surface on the component — check gh_inspect(action='status') after writing code)
 - gh_inspect: connection, status, outputs, trace, disconnected, geometry, log, tree (a data tree's shape without its data), reports, categories, docs
 - rhino_scene: objects, select, deselect, set_layer, set_name, layers, layer_create, layer_set, layer_delete, hide, show, delete, set_color, bbox, place_image, script
 - rhino_render: display, camera, zoom, modes, render, settings, ground, sun, skylight, view_save, view_load, view_list, view_delete, light_add, light_list, light_set, light_delete, material_list, material_library, material_instantiate, material_create, material_texture, material_apply, material_delete, env_list, env_current, env_set, env_create, env_delete
@@ -678,8 +675,8 @@ Key points:
 - Names are exact, never guessed. Component types (gh_canvas add type=, gh_inspect docs,
   gh://component/{name}): exact name (case ignored), Category/Name, Category/Subcategory/Name,
   Name (Category), or GUID; a few exact shorthands (python, c#, slider, plane, filter, pt, crv, ln...;
-  pt/crv/ln/circ/rect create the parameter). type='Python 3 Script' (and python) creates the unified
-  Script component; start its code with '#! python 3'.
+  pt/crv/ln/circ/rect create the parameter). type='Python 3 Script' (and python) creates the dedicated
+  Python 3 component, which runs a plain body with no '#!' line.
   A name shared by a component and a parameter (Circle, Line) is ambiguous: write Curve/Circle. An
   ambiguous or unknown name creates nothing; the error lists matches or suggestions, each with a
   'use' spelling to pass back. Partial matching exists only in gh_canvas(action='search')
@@ -697,7 +694,8 @@ Key points:
   targetParam always an input. An index that does not exist is refused and the error names the
   valid range — it is never rescued as a name match, so add the port first (gh_canvas
   action='zoomable') rather than re-asking. A free-floating parameter object has no ports of its
-  own, so it IS the target and the spec is ignored
+  own, so it IS the target: omit the spec, or give 0 or its own name or nickname; gh_wire and
+  gh_canvas modifier refuse any other
 - Spacing: 150px horizontal, 70px vertical
 - Annotate with labeled groups (group_create with name/color), panels, or scribbles — do NOT rename components while building; renamed components are hard to find on the canvas and it is not the Grasshopper convention. Track components by the returned id
 - CRITICAL: Inside a cluster editor, NEVER advise the user to press F5 or use Grasshopper's native recompute. It will destroy cluster inputs. Use gh_document(action='recompute') instead — it is cluster-safe.
@@ -993,12 +991,13 @@ Resources: gh://docs/getting-started, gh://docs/canvas-outline, gh://docs/data-t
         {
             if (_disposed) return;
 
+            // Before Stop(), so there is no moment at which the server is stopped and startable.
+            _disposed = true;
+
             if (disposing)
             {
                 Stop();
             }
-
-            _disposed = true;
         }
 
         #endregion

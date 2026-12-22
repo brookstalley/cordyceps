@@ -18,7 +18,20 @@ namespace Cordyceps.Tests
         [InlineData(ServerState.Stopping, false)]
         public void CanStart_OnlyFromStoppedOrFailed(ServerState state, bool expected)
         {
-            Assert.Equal(expected, ServerStateTransitions.CanStart(state));
+            Assert.Equal(expected, ServerStateTransitions.CanStart(state, disposed: false));
+        }
+
+        [Theory]
+        [InlineData(ServerState.Stopped)]
+        [InlineData(ServerState.Failed)]
+        [InlineData(ServerState.Starting)]
+        [InlineData(ServerState.Running)]
+        [InlineData(ServerState.Stopping)]
+        public void CanStart_NeverOnceDisposed(ServerState state)
+        {
+            // Every state, because a disposed server keeps moving: its background teardown takes it
+            // from Stopping to Stopped after Dispose has returned.
+            Assert.False(ServerStateTransitions.CanStart(state, disposed: true));
         }
 
         [Theory]

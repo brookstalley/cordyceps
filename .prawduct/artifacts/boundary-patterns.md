@@ -14,7 +14,7 @@
 ### Embedded Documentation Contract  (agent-facing — must track the code)
 - **Producer:** `McpServer.GetServerInstructions()`, per-tool `UnifiedToolInfo` (`action='help'`), `Resources/ResourceRegistry.cs` (gh:// guides + `Knowledge/*.md`), `Prompts/PromptRegistry.cs`.
 - **Consumer:** AI agents discovering and using the tools at runtime.
-- **Contract:** Documented actions, params, and workflows must match actual tool behavior — drift makes the agent do the wrong thing. Enforced by the CLAUDE.md Documentation Audit (Critic-checked). (The pending `gh_script` language bug is a live example: the docs/templates show Python bodies without the `#! python 3` directive the host now requires.)
+- **Contract:** Documented actions, params, and workflows must match actual tool behavior — drift makes the agent do the wrong thing. Enforced by the CLAUDE.md Documentation Audit (Critic-checked).
 
 ### Grasshopper / Rhino Host API  (FOREIGN API — not owned by this project)
 - **Producer:** Grasshopper 8 SDK / RhinoCommon (RhinoCodePluginGH script components, `GH_Document`, `IGH_VariableParameterComponent`, cluster input hooks, etc.).

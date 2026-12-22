@@ -26,10 +26,10 @@ namespace Cordyceps.Tests
         private static readonly Guid PanelGuid = TypeNameRule.Pinned["Panel"];
         private static readonly Guid PluginPanelGuid = Guid.Parse("00000000-0000-4000-8000-0000000000a1");
         private static readonly Guid SliderGuid = TypeNameRule.Pinned["Number Slider"];
-        // The GUID "Python 3 Script" is pinned to is Rhino 8's unified Script component, which an
-        // install names "Script" (docs/upstream-rhino-scriptcomponent-languagespec.md); the dedicated
-        // Python 3 Script component is a different type with its own GUID.
-        private static readonly Guid ScriptGuid = TypeNameRule.Pinned["Python 3 Script"];
+        // Rhino 8 has two components that can run Python: the unified Script component, which an
+        // install names "Script" and which has no language of its own
+        // (docs/upstream-rhino-scriptcomponent-languagespec.md), and the dedicated Python 3 Script.
+        private static readonly Guid ScriptGuid = Guid.Parse("c9b2d725-6f87-4b07-af90-bd9aefef68eb");
         private static readonly Guid DedicatedPythonGuid = Guid.Parse("719467e6-7cf5-4848-99b0-c5dd57e5442c");
         private static readonly Guid XyPlaneGuid = Guid.Parse("00000000-0000-4000-8000-0000000000b1");
         private static readonly Guid TwinAGuid = Guid.Parse("00000000-0000-4000-8000-0000000000d1");
@@ -122,25 +122,65 @@ namespace Cordyceps.Tests
         [Theory]
         [InlineData("python")]
         [InlineData("PYTHON")]
+        [InlineData("python script")]
+        [InlineData("ghpython")]
         [InlineData("Python 3 Script")]
-        public void Resolve_Python_IsPinnedToTheUnifiedScriptComponent(string text)
+        [InlineData("Maths/Python 3 Script")]
+        public void Resolve_Python_IsTheDedicatedPython3Component(string text)
         {
-            // As before this rule existed: "Python 3 Script" and its aliases create the unified
-            // Script component (named "Script"), not the dedicated Python 3 Script component.
+            // The component whose language is fixed, so a plain Python body runs in it. The
+            // unified Script component has no language until its code starts with a directive.
+            var r = TypeNameRule.Resolve(text, Catalog());
+
+            Assert.True(r.IsResolved);
+            Assert.Equal(DedicatedPythonGuid, r.Match.Guid);
+            Assert.Equal("Python 3 Script", r.Match.Name);
+        }
+
+        [Theory]
+        [InlineData("Script")]
+        [InlineData("Maths/Script")]
+        public void Resolve_TheUnifiedScriptComponent_IsReachedByItsOwnName(string text)
+        {
             var r = TypeNameRule.Resolve(text, Catalog());
 
             Assert.True(r.IsResolved);
             Assert.Equal(ScriptGuid, r.Match.Guid);
-            Assert.Equal("Script", r.Match.Name);
         }
 
         [Fact]
-        public void Resolve_TheDedicatedPythonComponent_IsReachedByCategory()
+        public void Resolve_Python_WhereTheDedicatedComponentIsNotInstalled_IsNotTheUnifiedOne()
         {
-            var r = TypeNameRule.Resolve("Maths/Python 3 Script", Catalog());
+            // Creating the language-less component under a Python name is the silent failure the
+            // pin avoids, so an install without the dedicated one is told so instead.
+            var catalog = new TypeCatalog(Catalog().All.Where(c => c.Guid != DedicatedPythonGuid));
+
+            var r = TypeNameRule.Resolve("python", catalog);
+
+            Assert.Equal(TypeResolutionKind.NotFound, r.Kind);
+            Assert.Null(r.Match);
+        }
+
+        [Theory]
+        [InlineData("python")]
+        [InlineData("python script")]
+        [InlineData("ghpython")]
+        [InlineData("Python 3 Script")]
+        [InlineData("Stream Filter")]
+        [InlineData("filter")]
+        public void Resolve_WhereThePinnedGuidIsNotInstalled_UsesTheOneTypeOfThatName(string text)
+        {
+            // An install can carry the built-in under another GUID. The pin is then skipped and the
+            // ordinary rule decides, so the name still creates the type it names.
+            var name = TypeNameRule.Aliases.TryGetValue(text, out var target) ? target : text;
+            var catalog = new TypeCatalog(StockCatalog().All
+                .Where(c => c.Guid != TypeNameRule.Pinned[name])
+                .Append(new TypeCandidate { Name = name, Category = "Maths", SubCategory = "Script", Guid = TwinAGuid }));
+
+            var r = TypeNameRule.Resolve(text, catalog);
 
             Assert.True(r.IsResolved);
-            Assert.Equal(DedicatedPythonGuid, r.Match.Guid);
+            Assert.Equal(TwinAGuid, r.Match.Guid);
         }
 
         [Fact]
@@ -234,8 +274,7 @@ namespace Cordyceps.Tests
         // ---- Every shipped alias and pin, against a stock-shaped catalog ----------------------
 
         // Modelled on a Rhino 8 install (names, categories and GUIDs read from one on 2026-11-09),
-        // including the names a component and a parameter share. Each alias maps to the type it has
-        // always created.
+        // including the names a component and a parameter share.
         private static readonly (string Name, string Category, string SubCategory, string Guid, bool Deprecated)[] StockTypes =
         {
             ("C# Script", "Maths", "Script", "b6ba1144-02d6-4a2d-b53c-ec62e290eeb7", false),
@@ -272,12 +311,12 @@ namespace Cordyceps.Tests
             Name = t.Name, Category = t.Category, SubCategory = t.SubCategory, Guid = Guid.Parse(t.Guid), Deprecated = t.Deprecated
         }));
 
-        /// <summary>What each shipped alias has always created: the name and category of the type.</summary>
+        /// <summary>What each shipped alias creates: the name and category of the type.</summary>
         private static readonly Dictionary<string, (string Name, string Category)> AliasMeans =
             new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase)
             {
                 { "c#", ("C# Script", "Maths") }, { "csharp", ("C# Script", "Maths") }, { "csharp script", ("C# Script", "Maths") },
-                { "python", ("Script", "Maths") }, { "python script", ("Script", "Maths") }, { "ghpython", ("Script", "Maths") },
+                { "python", ("Python 3 Script", "Maths") }, { "python script", ("Python 3 Script", "Maths") }, { "ghpython", ("Python 3 Script", "Maths") },
                 { "plane", ("XY Plane", "Vector") }, { "xyplane", ("XY Plane", "Vector") }, { "xy", ("XY Plane", "Vector") },
                 { "xzplane", ("XZ Plane", "Vector") }, { "xz", ("XZ Plane", "Vector") },
                 { "yzplane", ("YZ Plane", "Vector") }, { "yz", ("YZ Plane", "Vector") },
@@ -320,6 +359,36 @@ namespace Cordyceps.Tests
             }
 
             Assert.Empty(failures);
+        }
+
+        [Fact]
+        public void EveryPin_NamesTheGuidOfACurrentStockType()
+        {
+            // A pin whose GUID is not installed is skipped without a word, so a wrong one looks
+            // right until a plugin ships the same name. Every pin has to hit the catalog itself.
+            var catalog = StockCatalog();
+
+            var dead = TypeNameRule.Pinned
+                .Where(pin => catalog.ByGuid(pin.Value) is not { Deprecated: false })
+                .Select(pin => $"'{pin.Key}' is pinned to {pin.Value:D}, which is not a current stock type")
+                .ToList();
+
+            Assert.Empty(dead);
+        }
+
+        [Theory]
+        [InlineData("Stream Filter")]
+        [InlineData("streamfilter")]
+        [InlineData("filter")]
+        public void Resolve_StreamFilter_MeansTheBuiltInEvenWhenAPluginSharesTheName(string text)
+        {
+            var catalog = new TypeCatalog(StockCatalog().All.Append(
+                new TypeCandidate { Name = "Stream Filter", Category = "Plugin", SubCategory = "Tree", Guid = TwinAGuid, Plugin = "Plugin" }));
+
+            var r = TypeNameRule.Resolve(text, catalog);
+
+            Assert.True(r.IsResolved);
+            Assert.Equal(Guid.Parse("eeafc956-268e-461d-8e73-ee05c6f72c01"), r.Match.Guid);
         }
 
         [Theory]

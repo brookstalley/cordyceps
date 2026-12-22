@@ -52,6 +52,7 @@ namespace Cordyceps.Tools.Unified
                         "Use gh_wire(action='connect', connections='<lostConnections>') to restore",
                         "Script language is preserved automatically; start code with '#! python 3' or '// #! csharp' to set it explicitly",
                         "A bare unified 'Script' component (no language picked) returns a languageWarning until code starts with a directive — add '#! python 3' or '// #! csharp'",
+                        "runScriptWarning appears when C# code only defines RunScript and never calls it: it compiles, but nothing runs and the outputs stay empty with no error. Write the body as top-level statements (a = x + y;). The code was still stored. An absent warning is not proof that the code runs: only that one shape is recognised",
                         "Components that expose their code as a visible input parameter can't be written directly — the error says so and nothing is changed; remove that parameter, or feed the code through it with gh_wire",
                         "The component is rebuilt from the new source before the call returns: rebuilt=true means it will run the new program on its next solve",
                         "rebuilt=false always carries the reason beside it: rebuildSkipped (nothing needed rebuilding, or the component has no rebuild hooks and recompiles on its own — the string says which) or rebuildFailed (a hook threw; the component is probably still running the old program). Read the reason, not the count",
@@ -79,6 +80,7 @@ namespace Cordyceps.Tools.Unified
                         "A call that drops or renames an existing port (including inputs='[]' on a side that has ports) cuts its wires, so it never selects the component by its default nickname, even a unique one: pass the id the error prints. Nothing is changed when it is refused. A call that keeps or only adds ports accepts it",
                         "Script language is preserved automatically; start code with '#! python 3' or '// #! csharp' to set it explicitly",
                         "A bare unified 'Script' component (no language picked) returns a languageWarning until code starts with a directive — add '#! python 3' or '// #! csharp'",
+                        "runScriptWarning appears when C# code only defines RunScript and never calls it: it compiles, but nothing runs and the outputs stay empty with no error. Write the body as top-level statements (a = x + y;). The code was still stored. An absent warning is not proof that the code runs: only that one shape is recognised",
                         "A failed source write or port sync rolls the whole call back, ports included (success=false, rolledBack=true): a configure never leaves new ports around old code. codeSet=true means the code was written",
                         "inputs/outputs on a component that cannot vary its parameters refuse the whole call before anything changes, code included: success=false, an error starting 'No configuration applied', parametersApplied=false with parametersError, codeSet=false when code was passed, and no undo. To set only the source, call again without inputs/outputs",
                         "The inputs/outputs echoed back are the component's actual surface, not what you asked for — with parametersApplied=false they are unchanged, so check that field before wiring to a port you assume exists",
@@ -96,7 +98,10 @@ namespace Cordyceps.Tools.Unified
                     Name = "info",
                     Description = "Get detailed script info (source, params, errors)",
                     Required = new[] { "id" },
-                    Example = "action='info', id='abc-123'"
+                    Example = "action='info', id='abc-123'",
+                    Tips = new[] {
+                        "Each input carries access, sourceCount, optional and modifiers; each output carries recipientCount and modifiers. modifiers is {mapping: none|flatten|graft, simplify, reverse}, the same object gh_canvas(action='info') reports, and gh_canvas(action='modifier') sets it"
+                    }
                 },
                 ["help"] = new ActionInfo
                 {
@@ -217,14 +222,15 @@ namespace Cordyceps.Tools.Unified
                 // so a refused call changes nothing. Both read the source as it will be stored, with
                 // the component's language line kept, so Python is never read as a C# signature.
                 var finalSource = PreserveLanguageDirective(component, code);
-                if (!ToolHelpers.TryConfirmPortRemoval(doc, id, component, SourceSyncRemoval(component, finalSource), out var refusal))
+                var plan = ScriptPortPlan.ForSource(ReadPorts(component), finalSource);
+                if (!ToolHelpers.TryConfirmPortRemoval(doc, id, component, plan.Removal, out var refusal))
                     return ToolHelpers.ErrorResponse(refusal);
 
                 // The same source, with ports the sync would leave as they are, changes nothing in
                 // the document: no edit opens, so no undo step is pushed. The program is still
                 // rebuilt, because re-sending the same code is how a caller forces a recompile
                 // (after a referenced library changes, say), and a rebuild is not document content.
-                if (SourceSyncChangesNothing(component, finalSource))
+                if (plan.ChangesNothing(ScriptComponents.ReadSource(component)))
                     return SetReply(component, finalSource, RebuildUnchanged(doc, component, finalSource), null);
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_script", "set"), tx =>
@@ -240,8 +246,7 @@ namespace Cordyceps.Tools.Unified
                     // all params and destroys cluster input hooks. A sync that throws partway rolls
                     // the whole call back, source included, rather than leaving ports half synced
                     // to a source the reply calls set.
-                    SyncScriptParams(component, finalSource, out var lost);
-                    List<object> lostConnections = lost.Count > 0 ? lost : null;
+                    SyncPorts(component, plan, out var lostConnections);
 
                     // Storing source does not recompile: Rhino builds a Code from the script and
                     // keeps running that until something invalidates it, so a write alone leaves the
@@ -281,14 +286,6 @@ namespace Cordyceps.Tools.Unified
         }
 
         /// <summary>
-        /// Whether <c>set</c> (or <c>configure</c> with only code) would change nothing: the component
-        /// already stores <paramref name="finalSource"/>, and the port sync <see cref="SyncScriptParams"/>
-        /// runs after the write would leave its ports as they are. Read before the edit opens.
-        /// </summary>
-        private static bool SourceSyncChangesNothing(IGH_DocumentObject component, string finalSource)
-            => NoChange.ScriptSourceSync(ScriptComponents.ReadSource(component), finalSource, SourceSyncFor(component, finalSource));
-
-        /// <summary>
         /// The reply of a <c>set</c> that stands: the component's ports, the rebuild outcome, and the
         /// wires the port sync cut. The same shape whether the call wrote the source or found it
         /// already stored; the rebuild fields say which.
@@ -319,19 +316,8 @@ namespace Cordyceps.Tools.Unified
             foreach (var field in rebuildFields)
                 response[field.Key] = field.Value;
 
-            // The source is stored, but a unified Script component with no language directive
-            // compiles to nothing ("Can not determine input code language") — and SetSource
-            // reports no error. The failure only surfaces at solve time, which we can't observe
-            // here without forcing a (cluster-unsafe) recompute, so flag it up front.
-            var languageWarning = ScriptDirective.LanguageWarning(component.GetType().Name, finalSource);
-            if (languageWarning != null)
-                response["languageWarning"] = languageWarning;
-
-            if (lostConnections != null)
-            {
-                response["lostConnections"] = lostConnections;
-                response["reconnectHint"] = ReconnectHint;
-            }
+            AddSourceWarnings(response, component, finalSource);
+            AddLostConnections(response, lostConnections);
 
             return JsonConvert.SerializeObject(response);
         }
@@ -367,236 +353,159 @@ namespace Cordyceps.Tools.Unified
                 if (!ScriptParamDefs.TryParse(outputs, out var outputDefs, out var outputsError))
                     return ToolHelpers.ErrorResponse($"Invalid outputs JSON: {outputsError}");
 
+                // Everything below reads this one plan: the refusals, the no-change answer, the edit
+                // and the reply. Empty code counts as no code.
+                var plan = ScriptPortPlan.ForConfigure(ReadPorts(component), inputDefs, outputDefs,
+                    string.IsNullOrEmpty(code) ? null : PreserveLanguageDirective(component, code));
+
                 // A parameter side on a component that cannot vary its parameters is refused whole,
                 // here, before the edit opens: writing the code and then answering success:false
                 // would leave half a request applied.
-                if ((inputDefs != null || outputDefs != null) && !(component is IGH_VariableParameterComponent))
-                    return RefuseFixedParameters(ghComponent, code);
+                if (plan.Route == ScriptPortRoute.ParametersRefused)
+                    return RefuseFixedParameters(ghComponent, plan.FinalSource != null);
 
                 // A configure that drops or renames an existing port cuts its wires, so it is decided
-                // here, before the first mutation, from the same plan each route below executes.
-                if (!ToolHelpers.TryConfirmPortRemoval(doc, id, component,
-                        ConfigureRemoval(ghComponent, inputDefs, outputDefs,
-                            string.IsNullOrEmpty(code) ? code : PreserveLanguageDirective(component, code)), out var refusal))
+                // here, before the first mutation.
+                if (!ToolHelpers.TryConfirmPortRemoval(doc, id, component, plan.Removal, out var refusal))
                     return ToolHelpers.ErrorResponse(refusal);
 
                 // A configure whose code is already stored and whose ports already have the names
                 // and access it asks for changes nothing: no edit opens, so no undo step is pushed.
-                var unchanged = ConfigureUnchangedReply(doc, ghComponent, inputDefs, outputDefs, code);
-                if (unchanged != null)
-                    return unchanged;
+                if (plan.ChangesNothing(ScriptComponents.ReadSource(component)))
+                    return ConfigureUnchangedReply(doc, ghComponent, plan);
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_script", "configure"), tx =>
-                    ApplyConfigure(tx, ghComponent, inputDefs, outputDefs, code));
+                    ApplyConfigure(tx, ghComponent, plan, inputDefs, outputDefs));
             });
         }
 
         /// <summary>
-        /// The reply of a <c>configure</c> that would change nothing, or null when it would change
-        /// something (or asks for nothing, which <see cref="ApplyConfigure"/> answers). Mirrors the
-        /// route <see cref="ApplyConfigure"/> would take: the parameter route when a side is given,
-        /// the code route otherwise. The reply has the shape of an applied one, with the rebuild
-        /// fields saying nothing was written.
+        /// The reply of a <c>configure</c> that would change nothing. It has the shape of an applied
+        /// one, with the rebuild fields saying nothing was written.
         /// </summary>
-        private string ConfigureUnchangedReply(GH_Document doc, IGH_Component ghComponent,
-            List<ScriptParamDef> inputDefs, List<ScriptParamDef> outputDefs, string code)
+        private static string ConfigureUnchangedReply(GH_Document doc, IGH_Component ghComponent, ScriptPortPlan plan)
         {
-            bool codeGiven = !string.IsNullOrEmpty(code);
-            bool anyParamSide = inputDefs != null || outputDefs != null;
-            string finalSource = codeGiven ? PreserveLanguageDirective(ghComponent, code) : null;
-
-            bool nothing;
-            if (anyParamSide)
-            {
-                // A side on a component that cannot vary its parameters is refused before this. Each
-                // input's access is its GH_ParamAccess member name, the form ApplyParamHints parses
-                // from ScriptParamDefs.AccessToWrite, so the two compare like for like.
-                nothing = NoChange.ScriptParameters(
-                    ghComponent.Params.Input.Select(p => (p.NickName, p.Access.ToString())).ToList(),
-                    ghComponent.Params.Output.Skip(1).Select(p => p.NickName).ToList(),
-                    inputDefs, outputDefs, ScriptComponents.ReadSource(ghComponent), finalSource);
-            }
-            else if (codeGiven)
-            {
-                nothing = SourceSyncChangesNothing(ghComponent, finalSource);
-            }
-            else
-            {
-                return null;
-            }
-
-            if (!nothing)
-                return null;
-
-            var response = new Dictionary<string, object>
-            {
-                ["success"] = true,
-                ["id"] = ghComponent.InstanceGuid.ToString(),
-                ["message"] = "Nothing to change: the component already has this configuration",
-                ["inputs"] = DescribeInputs(ghComponent),
-                ["outputs"] = DescribeOutputs(ghComponent)
-            };
             // Code that is already stored is still rebuilt, as in set: re-sending it is how a caller
             // forces a recompile. A parameter-only call that changes nothing has nothing to rebuild.
-            var rebuildFields = codeGiven
-                ? RebuildUnchanged(doc, ghComponent, finalSource)
+            var rebuildFields = plan.WritesSource
+                ? RebuildUnchanged(doc, ghComponent, plan.FinalSource)
                 : ScriptProgram.DescribeUnchanged(ScriptConfigurePlan.For(parametersChanged: false, sourceWritten: false).SkipReason);
-            foreach (var field in rebuildFields)
-                response[field.Key] = field.Value;
-            if (codeGiven)
-            {
-                response["codeSet"] = true;
-                var languageWarning = ScriptDirective.LanguageWarning(ghComponent.GetType().Name, finalSource);
-                if (languageWarning != null)
-                    response["languageWarning"] = languageWarning;
-            }
-            if (anyParamSide)
-                response["parametersApplied"] = true;
-            return JsonConvert.SerializeObject(response);
+            return ConfigureReply(ghComponent, plan,
+                "Nothing to change: the component already has this configuration", rebuildFields, null);
         }
 
         /// <summary>
         /// The changing half of <c>configure</c>, run inside its edit once every input has been
-        /// checked. Each route records the component before its first change, so the ports, their
-        /// wires and the source come back together on undo. A call that would change nothing is
-        /// answered before the edit opens (<see cref="ConfigureUnchangedReply"/>), and one that asks
-        /// for nothing takes no route and records nothing, so neither pushes an undo step. A step
-        /// that throws, the source write among them, rolls the whole call back: a configure never
-        /// leaves new ports around old code.
+        /// checked. The component is recorded before its first change, so the ports, their wires and
+        /// the source come back together on undo. A call that would change nothing is answered
+        /// before the edit opens (<see cref="ConfigureUnchangedReply"/>), and one that asks for
+        /// nothing records nothing, so neither pushes an undo step. A step that throws, the source
+        /// write among them, rolls the whole call back: a configure never leaves new ports around
+        /// old code.
         /// </summary>
-        private string ApplyConfigure(EditTransaction tx, IGH_Component ghComponent,
-            List<ScriptParamDef> inputDefs, List<ScriptParamDef> outputDefs, string code)
+        private string ApplyConfigure(EditTransaction tx, IGH_Component ghComponent, ScriptPortPlan plan,
+            List<ScriptParamDef> inputDefs, List<ScriptParamDef> outputDefs)
         {
-            IGH_DocumentObject component = ghComponent;
-            bool configured = false;
-            string message = "";
-            string languageWarning = null;
-            List<object> lostConnections = null;
-            // Whether this call wrote source: null when no 'code' was passed, true once written. A
-            // write that fails rolls the call back, so it is never false.
-            bool? codeSet = null;
-            // The parameter half: null when no side was asked for, true when it was applied. A
-            // component that cannot vary its parameters never gets here with a side asked for
-            // (RefuseFixedParameters answers before the edit), so it is never false.
-            bool? parametersApplied = null;
-            // Set once the source lands, so the rebuild that follows the parameter work can
-            // check itself against the text that was actually written.
-            string writtenSource = null;
-            // Set once the parameter surface is actually reshaped — the other half of what
-            // decides the rebuild. Distinct from 'configured', which a source-only call also
-            // sets, and from "inputs/outputs were supplied", which a component that cannot
-            // vary its parameters leaves undone.
-            bool parametersChanged = false;
-            Dictionary<string, object> rebuildFields = null;
+            var lost = new List<object>();
+            if (plan.Applies)
+                tx.RecordGeneric(ghComponent);
 
-            dynamic scriptComp = component;
-
-            bool anyParamSide = inputDefs != null || outputDefs != null;
-            if (component is IGH_VariableParameterComponent varParamComp && anyParamSide)
+            if (plan.Route == ScriptPortRoute.Parameters)
             {
-                tx.RecordGeneric(component);
+                SyncPorts(ghComponent, plan, out lost);
+                if (plan.WritesSource)
+                    WriteScriptSource(ghComponent, plan.FinalSource);
 
-                // Sync only the provided sides via the same LCS helper 'set' uses, so
-                // name-matched params keep their wires and removed-param wires surface in
-                // lostConnections.
-                SyncParamsForConfigure(ghComponent, varParamComp, inputDefs, outputDefs, out var lost);
-                configured = true;
-                parametersChanged = true;
-                parametersApplied = true;
-                message = $"Parameters configured ({ghComponent.Params.Input.Count} inputs, {ghComponent.Params.Output.Count} outputs)";
-
-                if (!string.IsNullOrEmpty(code))
-                {
-                    var finalSource = PreserveLanguageDirective(component, code);
-                    WriteScriptSource(component, finalSource);
-                    languageWarning = ScriptDirective.LanguageWarning(component.GetType().Name, finalSource);
-                    codeSet = true;
-                    writtenSource = finalSource;
-                    message += ", source set";
-                }
-
-                // Re-apply type hints + access AFTER source is set, because SetSource may reset them.
+                // Type hints and access come after the source, because SetSource may reset them.
                 ApplyParamHints(ghComponent, inputDefs, outputDefs);
-
-                // Call VariableParameterMaintenance to finalize parameter setup
-                varParamComp.VariableParameterMaintenance();
-
-                // Rebuild last, once the params are final: storing source doesn't recompile,
-                // and the rebuild reads the params to shape the code's inputs and outputs —
-                // which is why reshaping those params needs the rebuild every bit as much
-                // as writing new code does, even when this call wrote none.
-                rebuildFields = ScriptComponents.RebuildForChange(component, parametersChanged, writtenSource);
-
-                if (lost.Count > 0) lostConnections = lost;
             }
-
-            if (!configured && !string.IsNullOrEmpty(code))
+            else if (plan.Route == ScriptPortRoute.Source)
             {
-                tx.RecordGeneric(component);
-
-                var finalSource = PreserveLanguageDirective(component, code);
-                WriteScriptSource(component, finalSource);
-                languageWarning = ScriptDirective.LanguageWarning(component.GetType().Name, finalSource);
-
-                SyncScriptParams(component, finalSource, out var lost);
-                if (lost.Count > 0) lostConnections = lost;
+                WriteScriptSource(ghComponent, plan.FinalSource);
+                SyncPorts(ghComponent, plan, out lost);
 
                 // Not every script-component type has SyncParameters; one that lacks it fails
                 // to bind before anything runs, which is no failure of this call.
+                dynamic scriptComp = ghComponent;
                 try { scriptComp.SyncParameters(); }
                 catch (RuntimeBinderException syncEx) { DebugLog.Debug($"SyncParameters skipped: {syncEx.Message}"); }
-
-                if (component is IGH_VariableParameterComponent vpComp2)
-                    vpComp2.VariableParameterMaintenance();
-
-                // See the parameter branch above: the write alone leaves the previous
-                // program running, so ask for the rebuild once the params are final.
-                rebuildFields = ScriptComponents.RebuildForChange(component, parametersChanged, finalSource);
-
-                configured = true;
-                codeSet = true;
-                writtenSource = finalSource;
-                message = $"Source set ({ghComponent.Params.Input.Count} inputs, {ghComponent.Params.Output.Count} outputs)";
-            }
-            else if (!configured)
-            {
-                message = "No configuration applied. Provide 'code' and/or 'inputs'/'outputs' parameters.";
             }
 
-            // The paths above rebuild whenever they changed something; this covers a call that
-            // supplied neither code nor a side. It reports why instead of returning nothing, so a
-            // caller never has to read an absent rebuild field as an answer.
-            if (rebuildFields == null)
-                rebuildFields = ScriptComponents.RebuildForChange(component, parametersChanged, writtenSource);
+            if (plan.Applies && ghComponent is IGH_VariableParameterComponent varParamComp)
+                varParamComp.VariableParameterMaintenance();
 
-            var configureResponse = new Dictionary<string, object>
+            // Rebuild last, once the params are final: storing source doesn't recompile, and the
+            // rebuild reads the params to shape the code's inputs and outputs, so reshaping those
+            // params needs it every bit as much as writing new code does. A call that supplied
+            // neither code nor a side gets the reason instead, so a caller never has to read an
+            // absent rebuild field as an answer.
+            var rebuildFields = ScriptComponents.RebuildForChange(ghComponent, plan.AppliesParameters, plan.FinalSource);
+
+            return ConfigureReply(ghComponent, plan,
+                plan.ConfigureMessage(ghComponent.Params.Input.Count, ghComponent.Params.Output.Count),
+                rebuildFields, lost);
+        }
+
+        /// <summary>
+        /// The reply of a <c>configure</c> that was not refused, for whatever its plan did: the
+        /// component's ports now, the rebuild outcome, and a field for each half of the call that
+        /// was asked for. <c>codeSet</c> and <c>parametersApplied</c> are true or absent here,
+        /// because a half that fails rolls the call back.
+        /// </summary>
+        private static string ConfigureReply(IGH_Component ghComponent, ScriptPortPlan plan, string message,
+            Dictionary<string, object> rebuildFields, List<object> lostConnections)
+        {
+            var response = new Dictionary<string, object>
             {
-                ["success"] = configured,
-                ["id"] = component.InstanceGuid.ToString(),
+                ["success"] = plan.Applies,
+                ["id"] = ghComponent.InstanceGuid.ToString(),
                 ["message"] = message,
                 ["inputs"] = DescribeInputs(ghComponent),
                 ["outputs"] = DescribeOutputs(ghComponent)
             };
-            // Unconditional: every route to here has filled these, so the response always
-            // states whether the component's program was rebuilt.
             foreach (var field in rebuildFields)
-                configureResponse[field.Key] = field.Value;
-            if (codeSet.HasValue)
-                configureResponse["codeSet"] = codeSet.Value;
-            if (parametersApplied.HasValue)
-                configureResponse["parametersApplied"] = parametersApplied.Value;
+                response[field.Key] = field.Value;
+            if (plan.WritesSource)
+                response["codeSet"] = true;
+            if (plan.AppliesParameters)
+                response["parametersApplied"] = true;
+            if (plan.WritesSource)
+                AddSourceWarnings(response, ghComponent, plan.FinalSource);
+            AddLostConnections(response, lostConnections);
+            return JsonConvert.SerializeObject(response);
+        }
+
+        /// <summary>
+        /// What is wrong with source that was stored without an error: Rhino reports it only when
+        /// the component solves, or not at all, so the reply that stored it says so.
+        /// </summary>
+        private static void AddSourceWarnings(Dictionary<string, object> response, IGH_DocumentObject component, string finalSource)
+        {
+            // A unified Script component with no language directive compiles to nothing ("Can not
+            // determine input code language"), and SetSource reports no error. The failure only
+            // surfaces at solve time, which we can't observe here without forcing a
+            // (cluster-unsafe) recompute, so flag it up front.
+            var languageWarning = ScriptDirective.LanguageWarning(component.GetType().Name, finalSource);
             if (languageWarning != null)
-                configureResponse["languageWarning"] = languageWarning;
+                response["languageWarning"] = languageWarning;
 
-            // Same lostConnections contract as 'set': removed-param wires are returned so the
-            // caller can restore them with gh_wire(action='connect').
-            if (lostConnections != null)
-            {
-                configureResponse["lostConnections"] = lostConnections;
-                configureResponse["reconnectHint"] = ReconnectHint;
-            }
+            // A C# script that only defines RunScript gives no later signal at all: it compiles,
+            // runs nothing, and the running program matches what was stored.
+            var runScriptWarning = RunScriptCheck.Warning(component.GetType().Name, finalSource);
+            if (runScriptWarning != null)
+                response["runScriptWarning"] = runScriptWarning;
+        }
 
-            return JsonConvert.SerializeObject(configureResponse);
+        /// <summary>
+        /// The wires the port sync cut, in the shape gh_wire(action='connect') takes back. Absent
+        /// when it cut none.
+        /// </summary>
+        private static void AddLostConnections(Dictionary<string, object> response, List<object> lostConnections)
+        {
+            if (lostConnections == null || lostConnections.Count == 0)
+                return;
+            response["lostConnections"] = lostConnections;
+            response["reconnectHint"] = ReconnectHint;
         }
 
         /// <summary>
@@ -606,12 +515,11 @@ namespace Cordyceps.Tools.Unified
         /// carried, so a caller reads <c>parametersApplied</c>/<c>parametersError</c> as before,
         /// and echoes the component's unchanged surface.
         /// </summary>
-        private static string RefuseFixedParameters(IGH_Component ghComponent, string code)
+        private static string RefuseFixedParameters(IGH_Component ghComponent, bool codeGiven)
         {
             string parametersError = $"'{ghComponent.GetType().Name}' cannot vary its parameters, "
                 + "so the requested inputs/outputs were not applied. The inputs/outputs "
                 + "in this response are the component's unchanged surface.";
-            bool codeGiven = !string.IsNullOrEmpty(code);
 
             var response = new Dictionary<string, object>
             {
@@ -669,7 +577,9 @@ namespace Cordyceps.Tools.Unified
                         nickname = param.NickName,
                         type = param.TypeName,
                         access = param.Access.ToString(),
-                        sourceCount = param.SourceCount
+                        sourceCount = param.SourceCount,
+                        optional = param.Optional,
+                        modifiers = ToolHelpers.BuildModifierInfo(param)
                     });
                 }
 
@@ -681,7 +591,8 @@ namespace Cordyceps.Tools.Unified
                         name = param.Name,
                         nickname = param.NickName,
                         type = param.TypeName,
-                        recipientCount = param.Recipients.Count
+                        recipientCount = param.Recipients.Count,
+                        modifiers = ToolHelpers.BuildModifierInfo(param)
                     });
                 }
 
@@ -714,119 +625,73 @@ namespace Cordyceps.Tools.Unified
         #region Helper Methods
 
         /// <summary>
-        /// The existing ports <see cref="SyncScriptParams"/> would remove when syncing to
-        /// <paramref name="code"/>, computed without changing anything. Mirrors its guards: only a
-        /// variable-parameter component whose ports the code declares is synced, and the built-in
-        /// leading output is never touched.
+        /// The component's ports as <see cref="ScriptPortPlan"/> reads them: every one, the built-in
+        /// first output included. Each input's access is its GH_ParamAccess member name, the form
+        /// <see cref="ApplyParamHints"/> parses, so the plan compares like for like.
         /// </summary>
-        private static PortRemoval SourceSyncRemoval(IGH_DocumentObject component, string code)
-            => PortRemoval.ForSourceSync(SourceSyncFor(component, code));
-
-        /// <summary>
-        /// The port sync a write of <paramref name="code"/> runs on <paramref name="component"/> as it
-        /// is now, or null when it runs none: only a variable-parameter component whose ports the code
-        /// declares is synced, and the built-in leading output is never touched. The one reading of
-        /// the sync: <see cref="SyncScriptParams"/> executes it, and the removal check and the
-        /// no-change check read it.
-        /// </summary>
-        private static SignatureSync SourceSyncFor(IGH_DocumentObject component, string code)
+        private static ScriptPortSurface ReadPorts(IGH_DocumentObject component)
         {
-            if (!(component is IGH_Component ghComponent) || !(component is IGH_VariableParameterComponent))
-                return null;
-
-            return SignatureSync.For(component.GetType().Name, code,
-                ghComponent.Params.Input.Select(p => p.NickName).ToList(),
-                ghComponent.Params.Output.Skip(1).Select(p => p.NickName).ToList());
+            var ghComponent = component as IGH_Component;
+            return new ScriptPortSurface(component.GetType().Name,
+                canVary: ghComponent != null && component is IGH_VariableParameterComponent,
+                inputs: ghComponent?.Params.Input.Select(p => (p.NickName, p.Access.ToString())).ToList()
+                    ?? new List<(string, string)>(),
+                outputs: ghComponent?.Params.Output.Select(p => p.NickName).ToList() ?? new List<string>());
         }
 
         /// <summary>
-        /// The existing ports a <c>configure</c> call would remove, computed without changing
-        /// anything, for whichever route the call takes: the parameter route syncs the provided
-        /// sides to the defs' names (<see cref="SyncParamsForConfigure"/>); the code route, taken
-        /// when no side applies, syncs to the code's signature (<see cref="SyncScriptParams"/>).
+        /// Execute the port half of <paramref name="plan"/>, without calling
+        /// SetParametersFromScript() which destroys all cluster input hooks: only the ports whose
+        /// names differ are removed or inserted, so a port that is kept keeps its wires. Type hints
+        /// and access are not set here; <see cref="ApplyParamHints"/> does that after the source is
+        /// written. Runs inside an edit, after the component's generic record, which brings back the
+        /// ports it removes and their wires.
         /// </summary>
-        private static PortRemoval ConfigureRemoval(IGH_Component ghComponent,
-            List<ScriptParamDef> inputDefs, List<ScriptParamDef> outputDefs, string code)
-        {
-            bool anyParamSide = inputDefs != null || outputDefs != null;
-            if (ghComponent is IGH_VariableParameterComponent && anyParamSide)
-            {
-                return PortRemoval.ForSync(
-                    ghComponent.Params.Input.Select(p => p.NickName).ToList(),
-                    inputDefs?.Select(d => d.Name).ToList(),
-                    ghComponent.Params.Output.Skip(1).Select(p => p.NickName).ToList(),
-                    outputDefs?.Select(d => d.Name).ToList());
-            }
-
-            return string.IsNullOrEmpty(code) ? PortRemoval.None : SourceSyncRemoval(ghComponent, code);
-        }
-
-        /// <summary>
-        /// Surgically sync component parameters to match what the code declares,
-        /// without calling SetParametersFromScript() which destroys all cluster input hooks.
-        /// Uses LCS (longest common subsequence) to identify which params are unchanged
-        /// and only removes/inserts the ones that actually differ.
-        /// </summary>
-        private void SyncScriptParams(IGH_DocumentObject component, string code, out List<object> lostConnections)
+        /// <param name="lostConnections">Connections on removed params, directly usable with gh_wire(action='connect').</param>
+        private static void SyncPorts(IGH_DocumentObject component, ScriptPortPlan plan, out List<object> lostConnections)
         {
             lostConnections = new List<object>();
 
             // Code that declares no ports, or a component that cannot vary them: leave the ports alone.
-            var sync = SourceSyncFor(component, code);
-            if (sync == null)
+            if (plan.Inputs == null && plan.Outputs == null)
                 return;
+
+            // The call was allowed to remove the ports the plan names and no others. Ports that
+            // moved since (a source write that reshapes them) would make its indices name different
+            // ones, so nothing is removed on a guess.
+            if (!plan.Surface.HasSamePorts(ReadPorts(component)))
+                throw new EditRollbackException("The component's ports changed while the call was running, so they were not synced");
 
             var ghComponent = (IGH_Component)component;
             var varParamComp = (IGH_VariableParameterComponent)component;
 
-            if (!sync.ChangesPorts)
-            {
-                DebugLog.Info("[SyncScriptParams] Params unchanged, no sync needed (cluster-safe)");
-                return;
-            }
+            if (plan.Inputs?.Changes == true)
+                SyncParamSide(ghComponent, varParamComp, GH_ParameterSide.Input, plan.Inputs, lostConnections);
+            if (plan.Outputs?.Changes == true)
+                SyncParamSide(ghComponent, varParamComp, GH_ParameterSide.Output, plan.Outputs, lostConnections);
 
-            DebugLog.Info($"[SyncScriptParams] Syncing params — inputs: [{string.Join(",", sync.ExistingInputs)}] -> [{string.Join(",", sync.Inputs)}], outputs: [{string.Join(",", sync.ExistingOutputs)}] -> [{string.Join(",", sync.Outputs)}]");
+            if (plan.ChangesPorts || plan.AppliesParameters)
+                varParamComp.VariableParameterMaintenance();
 
-            if (sync.InputsChange)
-            {
-                SyncParamSide(ghComponent, varParamComp, GH_ParameterSide.Input, sync.Inputs, 0, out var inputLost);
-                lostConnections.AddRange(inputLost);
-            }
-
-            // C# scripts have a built-in "out" output at index 0, which the sync skips.
-            if (sync.OutputsChange)
-            {
-                SyncParamSide(ghComponent, varParamComp, GH_ParameterSide.Output, sync.Outputs, 1, out var outputLost);
-                lostConnections.AddRange(outputLost);
-            }
-
-            varParamComp.VariableParameterMaintenance();
-            DebugLog.Info($"[SyncScriptParams] Done — {ghComponent.Params.Input.Count} inputs, {ghComponent.Params.Output.Count} outputs");
+            DebugLog.Info($"[SyncPorts] {(plan.ChangesPorts ? "Synced" : "Unchanged")}: {ghComponent.Params.Input.Count} inputs, "
+                + $"{ghComponent.Params.Output.Count} outputs, {lostConnections.Count} wires lost");
         }
 
         /// <summary>
-        /// Sync one side (input or output) of a component's params to match target names.
-        /// Uses LCS to maximize preserved connections: params whose names appear in both
-        /// the existing and target lists keep their connections intact. Runs inside an edit, after
-        /// the component's generic record, which brings back the ports it removes and their wires.
+        /// Execute one side of the plan: remove the ports it drops, capturing their wires, and insert
+        /// the ones it adds. The ports it keeps are not touched.
         /// </summary>
-        /// <param name="skipCount">Number of built-in params to skip (e.g., 1 for C# outputs to skip "out")</param>
-        /// <param name="lostConnections">Connections on removed params, directly usable with gh_wire(action='connect')</param>
-        private void SyncParamSide(IGH_Component ghComponent, IGH_VariableParameterComponent varParamComp,
-            GH_ParameterSide side, IReadOnlyList<string> targetNames, int skipCount, out List<object> lostConnections)
+        /// <param name="lostConnections">Receives the connections on removed params.</param>
+        private static void SyncParamSide(IGH_Component ghComponent, IGH_VariableParameterComponent varParamComp,
+            GH_ParameterSide side, ScriptPortSide plan, List<object> lostConnections)
         {
-            lostConnections = new List<object>();
             var paramList = side == GH_ParameterSide.Input ? ghComponent.Params.Input : ghComponent.Params.Output;
-            var existingNames = paramList.Skip(skipCount).Select(p => p.NickName).ToList();
-
-            // Pure LCS diff: params whose names appear in both lists are kept (wires preserved);
-            // the rest are removed and missing target names inserted. Shared with the 'configure' path.
-            var plan = Core.ParamSyncPlan.Compute(existingNames, targetNames);
+            DebugLog.Info($"[SyncParamSide] {side}: [{string.Join(",", plan.Existing)}] -> [{string.Join(",", plan.Target)}]");
 
             // Step 1: Remove params not kept (descending indices — shift-safe). Capture wires first.
-            foreach (int i in plan.RemoveExistingIndicesDescending)
+            foreach (int i in plan.Sync.RemoveExistingIndicesDescending)
             {
-                var param = paramList[i + skipCount];
+                var param = paramList[i + plan.FirstIndex];
 
                 // Capture connections before removal
                 if (side == GH_ParameterSide.Input)
@@ -864,24 +729,24 @@ namespace Cordyceps.Tools.Unified
                     }
                 }
 
-                DebugLog.Debug($"[SyncParamSide] Removing {side} '{param.NickName}' at index {i + skipCount}");
+                DebugLog.Debug($"[SyncParamSide] Removing {side} '{param.NickName}' at index {i + plan.FirstIndex}");
                 if (side == GH_ParameterSide.Input)
                     ghComponent.Params.UnregisterInputParameter(param);
                 else
                     ghComponent.Params.UnregisterOutputParameter(param);
             }
 
-            // After removal, the kept custom params (past skipCount) are the LCS elements in order.
+            // After removal, the kept params past FirstIndex are in target order.
             // Step 2: Insert new params at their target positions. Insertions are ascending, so
-            // applying them left-to-right makes actualIdx = TargetIndex + skipCount land each
+            // applying them left-to-right makes actualIdx = TargetIndex + FirstIndex land each
             // correctly (earlier insertions account for the later ones automatically). A port the
             // component will not take stops the sync and rolls the call back: skipping it would
             // shift every later port off its target index and leave a surface the source does
             // not declare, under a reply that calls it set.
             var sideName = side.ToString().ToLowerInvariant();
-            foreach (var insertion in plan.Insertions)
+            foreach (var insertion in plan.Sync.Insertions)
             {
-                int actualIdx = insertion.TargetIndex + skipCount;
+                int actualIdx = insertion.TargetIndex + plan.FirstIndex;
                 if (!varParamComp.CanInsertParameter(side, actualIdx))
                     throw new EditRollbackException($"The component refused a new {sideName} parameter '{insertion.Name}' at index {actualIdx}");
 
@@ -938,46 +803,10 @@ namespace Cordyceps.Tools.Unified
             => ScriptDirective.Preserve(ScriptComponents.ReadSource(component), code);
 
         /// <summary>
-        /// Configure-path parameter sync. Reshapes only the <em>provided</em> sides (a null def list
-        /// means "side omitted — leave it and its wires untouched"; an empty list means "clear that
-        /// side") to match the given defs <em>by name</em>, routing through the same LCS-based
-        /// <see cref="SyncParamSide"/> that <c>set</c> uses. Params whose names are unchanged keep
-        /// their wires; wires on removed params are captured into <paramref name="lostConnections"/>
-        /// in the gh_wire(action='connect')-ready shape, instead of unregistering every
-        /// param and losing every wire.
-        ///
-        /// <para>Type hints and access are NOT set here — <see cref="ApplyParamHints"/> applies them
-        /// after <c>SetSource</c>, which can reset type hints.</para>
-        /// </summary>
-        private void SyncParamsForConfigure(IGH_Component ghComponent, IGH_VariableParameterComponent varParamComp,
-            List<ScriptParamDef> inputDefs, List<ScriptParamDef> outputDefs, out List<object> lostConnections)
-        {
-            lostConnections = new List<object>();
-
-            if (inputDefs != null)
-            {
-                var targetNames = inputDefs.Select(d => d.Name).ToList();
-                SyncParamSide(ghComponent, varParamComp, GH_ParameterSide.Input, targetNames, 0, out var inputLost);
-                lostConnections.AddRange(inputLost);
-            }
-
-            if (outputDefs != null)
-            {
-                // skipCount=1: preserve the built-in index-0 'out' output (mirrors the 'set' path).
-                var targetNames = outputDefs.Select(d => d.Name).ToList();
-                SyncParamSide(ghComponent, varParamComp, GH_ParameterSide.Output, targetNames, 1, out var outputLost);
-                lostConnections.AddRange(outputLost);
-            }
-
-            varParamComp.VariableParameterMaintenance();
-            DebugLog.Info($"SyncParamsForConfigure complete: {ghComponent.Params.Input.Count} inputs, {ghComponent.Params.Output.Count} outputs, {lostConnections.Count} wires lost");
-        }
-
-        /// <summary>
         /// Apply type hints (both sides) and access modes (inputs only) from the provided defs to the
         /// component's params by position. A null def list means the side was omitted — leave it
-        /// alone (partial-update contract). After <see cref="SyncParamsForConfigure"/> the params are
-        /// in def order, so def[i] maps to input[i] / output[i+1] (index 0 is the built-in 'out').
+        /// alone (partial-update contract). After <see cref="SyncPorts"/> the params are in def order,
+        /// so def[i] maps to input[i], and to the i-th output past the built-in one.
         /// Called after <c>SetSource</c>, which can reset type hints.
         /// </summary>
         private void ApplyParamHints(IGH_Component ghComponent, List<ScriptParamDef> inputDefs, List<ScriptParamDef> outputDefs)
@@ -1000,10 +829,9 @@ namespace Cordyceps.Tools.Unified
 
             if (outputDefs != null)
             {
-                // Output params start at index 1 (index 0 is the built-in 'out').
                 for (int i = 0; i < outputDefs.Count; i++)
                 {
-                    int paramIndex = i + 1;
+                    int paramIndex = i + ScriptPortPlan.BuiltInOutputs;
                     if (paramIndex < ghComponent.Params.Output.Count)
                     {
                         var def = outputDefs[i];

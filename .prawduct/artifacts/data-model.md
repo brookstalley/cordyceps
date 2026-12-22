@@ -25,7 +25,7 @@ that consumers depend on, so they get the most care below.
 | Grasshopper document (`GH_Document`) | Grasshopper / the human | Implicitly: the **focused canvas tab**. Every reply's `status.document` names the `.gh` file the call acted on |
 | Canvas object (component, parameter, slider, panel, scribble…) | Grasshopper | GUID, 8+ hex GUID prefix, or unique case-sensitive nickname. One resolver: `Core/Canvas/ObjectResolver.cs` |
 | Group | Grasshopper | Exact name, GUID or prefix, in the Groups scope only (a group name is never an object id) |
-| Port (component input/output) | the component | 0-based index, or exact name or nickname (case ignored only when that leaves one match). `Core/ParamSpecLookup.cs` |
+| Port (component input/output) | the component | 0-based index, or exact name or nickname (case ignored only when that leaves one match). A free-floating parameter is its own single port: no spec, `0`, or its own name or nickname, and nothing else. `Core/ParamSpecLookup.cs` |
 | Component type | installed plugins | Exact name (case ignored), `Category/Name`, `Category/Subcategory/Name`, `Name (Category)`, GUID, or a pinned alias. Never a partial match. `Core/Naming/TypeNameRule.cs` |
 | Undo record | Grasshopper's undo stack | Named `Cordyceps: <tool> <action>`, returned as the reply's `undo` field |
 | Rhino object, layer, material, light, named view, environment | RhinoDoc | GUID for objects; names (full path `Parent::Child` for layers) for the rest |
@@ -56,6 +56,8 @@ that consumers depend on, so they get the most care below.
   restores `DocumentID` from the archive, so it still owns its snapshots after any number of reverts.
 - An edit transaction produces at most one undo record, on the document it changed.
 - A server is owned by exactly one `Cordyceps` component; one server per port.
+- A status block's server fields (`listening`, port, uptime, counters) describe the server that is
+  answering the request, however many are running. The Rhino and Grasshopper fields are process-wide.
 
 ## State Machines
 
@@ -65,7 +67,9 @@ that consumers depend on, so they get the most care below.
   Failed` on a bind or discovery error (with `StartError`).
 - `Running → Stopping` on stop (port is freed before `Stop()` returns); `Stopping → Stopped` when
   in-flight handlers drain or after 2 s.
-- `Failed` and `Stopped` may start again.
+- `Failed` and `Stopped` may start again, unless the server has been disposed. A disposed server
+  never starts, whatever its state: disposal is a flag beside the state, because the background
+  teardown still writes `Stopped` after `Dispose()` returns.
 
 ### Edit transaction (`Core/Edits/EditScope.cs`, `EditJournal.cs`)
 
