@@ -1031,3 +1031,24 @@ revert's reply survives its own bridge being unloaded.
 
 A lost reply in step 3 or 6 is the backlog item filed for it, not a failure of this entry; record what
 the client saw.
+
+## VRF-026 — outline-labels — outline maps printed ids back to unprinted nicknames (#110)
+
+**Status:** pending
+**Added:** 2026-12-22 (outline-labels)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use a canvas with a slider
+nicknamed `Width (m)`, two components sharing the nickname `SUM`, and a group whose name holds ` · `.
+
+**Why this needs a human:** the tests use a hand-built snapshot, so how a live document reports
+default and blank nicknames is not exercised.
+
+**Verify:**
+
+1. **Every view:** run `gh_canvas(action='outline')`, then with `group=` and with `id=`. Each reply
+   that prints one of those objects or the group by its id has that id in `labels`, mapped to its
+   nickname, and the lines still show the id.
+2. **The id works:** passing a listed id to `gh_canvas(action='info')` finds the object or group.
+3. **Shared nickname:** `gh_canvas(action='info', id='SUM')` is refused and the error lists both
+   components' ids, including one that `labels` did not list.
+4. **Absent when empty:** on a canvas with only default nicknames and unique, printable ones,
+   `labels` is absent.
