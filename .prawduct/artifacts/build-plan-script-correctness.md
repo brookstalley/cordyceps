@@ -98,9 +98,9 @@ Closes #92. Breaking.
 
 - `src/Cordyceps/Core/Naming/TypeNameRule.cs`: the pin and the doc comment on `Pinned`.
 - `src/Cordyceps.Tests/TypeNameRuleTests.cs`: `python`, its aliases and `Python 3 Script` resolve to the
-  dedicated component; the unified one is reached as `Maths/Script`. Where the pinned GUID is not installed, the
-  ordinary name rule decides: a `Python 3 Script` under another GUID is used, and with none the
-  name is `unknown_type`, never the unified one.
+  dedicated component; the unified one is reached by its own name, Script, in the Maths category.
+  Where the pinned GUID is not installed, the ordinary name rule decides: a `Python 3 Script` under
+  another GUID is used, and with none the name is `unknown_type`, never the unified one.
 - Docs: the Python tip in `src/Cordyceps/Tools/Unified/GhCanvasTool.cs`, the Python sentence in
   `src/Cordyceps/McpServer.cs`, `src/Cordyceps/Knowledge/Prompts/SetupScriptComponent.md`,
   `src/Cordyceps/Knowledge/ComponentPatternsGuide.md`.
