@@ -31,6 +31,7 @@
     <Compile Include="..\Cordyceps\Core\ScriptSourceWriter.cs" Link="ScriptSourceWriter.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptProgram.cs" Link="ScriptProgram.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptConfigurePlan.cs" Link="ScriptConfigurePlan.cs" />
+    <Compile Include="..\Cordyceps\Core\ScriptPortPlan.cs" Link="ScriptPortPlan.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptSignature.cs" Link="ScriptSignature.cs" />
     <Compile Include="..\Cordyceps\Core\PortRemoval.cs" Link="PortRemoval.cs" />
     <Compile Include="..\Cordyceps\Core\NoChange.cs" Link="NoChange.cs" />
