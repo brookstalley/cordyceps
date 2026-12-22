@@ -92,8 +92,10 @@ CATALOGUE = [
 GUIDS = {("Panel", "Params"): "59e0b89a-e487-49f8-bab8-b5bab16be14c",
          ("Number Slider", "Params"): "57da07bd-ecab-415d-9d86-af36d7073abc",
          ("C# Script", "Maths"): "b6ba1144-02d6-4a2d-b53c-ec62e290eeb7",
-         ("Script", "Maths"): "c9b2d725-6f87-4b07-af90-bd9aefef68eb"}
-ALIAS = {"python": "Maths/Script", "python script": "Maths/Script", "ghpython": "Maths/Script", "python 3 script": "Maths/Script",
+         ("Script", "Maths"): "c9b2d725-6f87-4b07-af90-bd9aefef68eb",
+         ("Python 3 Script", "Maths"): "719467e6-7cf5-4848-99b0-c5dd57e5442c",
+         ("Stream Filter", "Sets"): "eeafc956-268e-461d-8e73-ee05c6f72c01"}
+ALIAS = {"python": "Python 3 Script", "python script": "Python 3 Script", "ghpython": "Python 3 Script",
          "c#": "C# Script", "csharp": "C# Script", "csharp script": "C# Script", "slider": "Number Slider",
          "numberslider": "Number Slider", "plane": "XY Plane", "xyplane": "XY Plane", "xy": "XY Plane", "xzplane": "XZ Plane",
          "xz": "XZ Plane", "yzplane": "YZ Plane", "yz": "YZ Plane", "cube": "Params/Box", "rect": "Params/Rectangle",

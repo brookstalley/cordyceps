@@ -10,7 +10,7 @@ from runner import Unclear, check
 # type spec -> (name, category or None when any will do)
 ALIASES = {
     "c#": "C# Script", "csharp": "C# Script", "csharp script": "C# Script",
-    "python": "Script", "python script": "Script", "ghpython": "Script",
+    "python": "Python 3 Script", "python script": "Python 3 Script", "ghpython": "Python 3 Script",
     "plane": "XY Plane", "xyplane": "XY Plane", "xy": "XY Plane", "xzplane": "XZ Plane", "xz": "XZ Plane",
     "yzplane": "YZ Plane", "yz": "YZ Plane", "cube": "Box", "rect": "Rectangle", "circ": "Circle",
     "ln": "Line", "cyl": "Cylinder", "pt": "Point", "crv": "Curve", "num": "Number", "int": "Integer",
@@ -22,7 +22,10 @@ PINNED = {
     "Panel": ("Panel", "59e0b89a-e487-49f8-bab8-b5bab16be14c"),
     "Number Slider": ("Number Slider", "57da07bd-ecab-415d-9d86-af36d7073abc"),
     "C# Script": ("C# Script", "b6ba1144-02d6-4a2d-b53c-ec62e290eeb7"),
-    "Python 3 Script": ("Script", "c9b2d725-6f87-4b07-af90-bd9aefef68eb"),
+    "Python 3 Script": ("Python 3 Script", "719467e6-7cf5-4848-99b0-c5dd57e5442c"),
+    "Stream Filter": ("Stream Filter", "eeafc956-268e-461d-8e73-ee05c6f72c01"),
+    # Not pinned: the unified component is reached by its own name.
+    "Maths/Script": ("Script", "c9b2d725-6f87-4b07-af90-bd9aefef68eb"),
 }
 GUIDE_TYPES = ["Revolution", "Cylinder", "Sphere", "Solid Union", "Mirror", "Scale", "Range", "Length", "Area",
                "Distance", "Repeat Data", "Boolean Toggle", "Center Box", "Cull Pattern", "Merge", "Addition",
@@ -225,8 +228,6 @@ def types(ctx):
             found = ctx.ok(ctx.canvas("search", query=name, limit=100), "search")["components"]
             guid_of[name] = {c["guid"] for c in found if c["name"] == name and not c["deprecated"]}
         ctx.expect(guid in guid_of[name], f"no current {name!r} has the pinned GUID {guid}; found {guid_of[name]}")
-    dedicated = ctx.canvas("add", type="Maths/Python 3 Script", x=0, y=0)
-    ctx.expect(dedicated.ok and dedicated["type"] == "Python 3 Script", f"Maths/Python 3 Script: {dedicated.raw[:200]}")
 
 
 @check("types-refused", "an unclear type is refused with choices and adds nothing", ["018.2", "018.3", "018.4"])
