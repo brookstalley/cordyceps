@@ -118,6 +118,8 @@ STEPS = {
             ("archive", "an archive comparison", "the harness compares what the tools report, not the .ghx archives")],
     "025": [("3", "revert in place, and its reply", "the probe records the reply on an unsaved definition; the entry asks for a saved one"),
             ("rest", "two saved definitions with a bridge each", TWO_DOCS)],
+    "026": [("1", "every outline view maps printed ids to nicknames", None), ("2", "a listed id resolves", None),
+            ("3", "a shared nickname is refused with every id", None), ("4", "labels is absent when nothing needs it", None)],
 }
 
 

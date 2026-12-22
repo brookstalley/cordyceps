@@ -838,8 +838,21 @@ class Fake:
     # outline
 
     def label(self, o):
+        """The nickname when it can be printed and is one object's alone, else the short id."""
+        if isinstance(o, dict):
+            return o["name"] if " · " not in o["name"] else o["id"][:8]
+        shared = sum(other.nick == o.nick for other in self.objects.values()) > 1
         clean = o.nick and not self.is_default(o) and "(" not in o.nick and " · " not in o.nick
-        return o.nick if clean else o.id[:8]
+        return o.nick if clean and not shared else o.id[:8]
+
+    def labelled(self, reply):
+        """Adds `labels`: each id printed in place of a nickname, back to that nickname."""
+        printed = set(re.split(r"[^0-9A-Za-z-]+", json.dumps(reply)))
+        labels = {o.id[:8]: o.nick for o in self.objects.values()
+                  if o.nick and not self.is_default(o) and self.label(o) != o.nick and o.id[:8] in printed}
+        labels.update({g["id"][:8]: g["name"] for g in self.groups.values()
+                       if self.label(g) != g["name"] and g["id"][:8] in printed})
+        return {**reply, "labels": labels} if labels else reply
 
     def line(self, o):
         text = f"{self.label(o)} · {o.kind.name}"
@@ -877,6 +890,10 @@ class Fake:
     def gh_canvas__outline(self, a):
         self.busy()
         with self.ui:
+            return self.labelled(self.outlined(a))
+
+    def outlined(self, a):
+        with self.ui:
             depth = a.get("depth", 0)
             if depth and not a.get("id"):
                 raise Refusal("depth only applies with id (an object's neighbourhood)")
@@ -905,7 +922,7 @@ class Fake:
                     "ungrouped": [self.line(o) for o in things if o.enabled and o.kind.name != "Number Slider"], "next": "…"}
 
     def group_line(self, g):
-        text = f"{g['name']} · group"
+        text = f"{self.label(g)} · group"
         for m in g["members"]:
             if m in self.groups:
                 text += f" · contains: {self.groups[m]['name']} ({len(self.groups[m]['members'])} objects)"
@@ -920,7 +937,7 @@ class Fake:
         for spec in specs:
             g = self.group(spec)
             parent = next((p["name"] for p in self.groups.values() if g["id"] in p["members"]), None)
-            out.append({"group": g["name"], "id": g["id"][:8],
+            out.append({"group": self.label(g), "id": g["id"][:8],
                         "summary": f"{len(g['members'])} objects" + (f" · inside {parent}" if parent else ""),
                         "objects": [self.line(self.objects[m]) for m in g["members"] if m in self.objects]})
         return {"success": True, "groups": out}
@@ -1227,8 +1244,7 @@ class Fake:
 
     def layer(self, spec):
         if spec in self.rhino["layers"]:
-            if "::" in spec or sum(p.split("::")[-1] == spec for p in self.rhino["layers"]) == 1:
-                return spec
+            return spec
         hits = [p for p in self.rhino["layers"] if p.split("::")[-1] == spec]
         if len(hits) > 1:
             raise Refusal(f"Layer name '{spec}' is ambiguous — multiple layers share it. Use a full path: {', '.join(hits)}")

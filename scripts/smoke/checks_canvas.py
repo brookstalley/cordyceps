@@ -662,6 +662,33 @@ def outline(ctx):
         ctx.expect(ctx.canvas("info", id=odd).get("id") == a, f"{odd!r} does not resolve")
 
 
+@check("outline-labels", "outline maps ids printed in place of nicknames back to them",
+       ["026.1", "026.2", "026.3", "026.4"], needs=["empty"])
+def outline_labels(ctx):
+    slider = ctx.add("slider")
+    sums = [ctx.add("Addition"), ctx.add("Addition")]
+    for i in sums:
+        ctx.connect(slider, i, "A")
+    group = ctx.ok(ctx.canvas("group_create", name=ctx.n("PLAIN"), ids=[slider, *sums]), "group_create")["id"]
+    ctx.expect("labels" not in ctx.ok(ctx.canvas("outline"), "outline"), "labels is present with nothing to map")
+
+    wide, shared, odd = f"Width (m) {ctx.run.tag}", ctx.n("SUM"), f"A · B {ctx.run.tag}"
+    ctx.ok(ctx.canvas("rename", id=slider, nickname=wide), "rename")
+    for i in sums:
+        ctx.ok(ctx.canvas("rename", id=i, nickname=shared), "rename")
+    ctx.ok(ctx.canvas("group_rename", id=group, name=odd), "group_rename")
+    wanted = {slider: wide, sums[0]: shared, sums[1]: shared, group: odd}
+    for view, arguments, whose in (("the overview", {}, [slider, group]), ("group=", {"group": group}, list(wanted)),
+                                   ("id=", {"id": slider}, [slider])):
+        labels = ctx.ok(ctx.canvas("outline", **arguments), f"outline {view}").get("labels") or {}
+        for i in whose:
+            printed = next((k for k in labels if i.startswith(k)), None)
+            if ctx.expect(printed and labels[printed] == wanted[i], f"{view}: no label for {wanted[i]!r} in {labels}") \
+                    and i != group:
+                ctx.expect(ctx.canvas("info", id=printed).get("id") == i, f"the listed id {printed!r} does not resolve")
+    ctx.refused(ctx.canvas("info", id=shared), *(i[:8] for i in sums))
+
+
 @check("status", "status lists parameters and agrees with outline", ["021.14", "021.17", "021.18", "021.21", "021.4"])
 def status(ctx):
     slider, bad, note = ctx.add("slider"), ctx.add("num"), ctx.add("Panel")

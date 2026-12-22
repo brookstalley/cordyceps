@@ -48,19 +48,21 @@ def select(ctx):
 def nested_layers(ctx):
     a, b = ctx.n("LA"), ctx.n("LB")
     ids = bake_points(ctx, layer(ctx, ctx.n("LH")))
-    deep = f"{a}::{b}::C"
+    leaf = ctx.n("LEAF")
+    deep = f"{a}::{b}::{leaf}"
     ctx.run.layers += [a, f"{a}::{b}", deep]
     ctx.expect(ctx.ok(ctx.scene("set_layer", ids=ids, layer=deep), "set_layer")["layer"] == deep, "set_layer's path")
     ctx.expect({a, f"{a}::{b}", deep} <= set(layers(ctx)), "the hierarchy is not in the layer table")
-    other = f"{b}::{b}2::D"
-    ctx.run.layers += [b, f"{b}::{b}2", other]
+    other = f"{b}::{leaf}"
+    ctx.run.layers += [b, other]
     picture = os.path.join(ctx.run.workdir, "one.png")
     with open(picture, "wb") as file:
         file.write(PNG)
     placed = ctx.ok(ctx.scene("place_image", path=picture, x=0, y=0, z=0, width=1, height=1, layer=other), "place_image")
-    ctx.expect(placed["layer"] == "D", f"place_image used {placed['layer']!r}")
-    # b now exists at the top level and under a.
-    ctx.refused(ctx.scene("set_layer", ids=ids, layer=b), "ambiguous", f"{a}::{b}")
+    ctx.expect(placed["layer"] == leaf, f"place_image used {placed['layer']!r}")
+    # The leaf now has two parents. A name that is itself a top-level layer would not be ambiguous:
+    # it is an exact full path.
+    ctx.refused(ctx.scene("set_layer", ids=ids, layer=leaf), "ambiguous", deep, other)
 
 
 @check("stale-ids", "actions on ids that no longer exist fail and list them", ["008.notfound"], needs=["rhino"])
