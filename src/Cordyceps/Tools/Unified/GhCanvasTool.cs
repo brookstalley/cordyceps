@@ -48,7 +48,7 @@ namespace Cordyceps.Tools.Unified
                         "Nothing is created unless the name resolves. An ambiguous name returns code='ambiguous_name' with every match and a 'use' spelling for each; an unknown name returns code='unknown_type' with 'suggestions' (each with a 'use' spelling). Retry with one of those, or browse with action='search'.",
                         "A GUID is always exact.",
                         "Adding a slider: pass min/max/value/decimals to configure it in one call (e.g. type='slider', min=0, max=100, value=50, decimals=2). Non-slider components ignore these.",
-                        "Set min/max before value: value is clamped to the range. Same slider config as action='config'.",
+                        "value must lie within the range the call leaves the slider with: the min/max you pass, else the new slider's default 0-1. Outside it the call is refused ('Value V out of range [min, max]') and nothing is added. Same slider config as action='config'.",
                         "A slider value that doesn't parse as a number is an error — the component is NOT added (parity with action='config').",
                         "Also refused before anything is added: decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the new slider's default 0-1 range, so pass both to move the range; min equal to max is allowed.",
                         "Leave 'nickname' unset during normal building — renamed components are hard to find on the canvas. Annotate with labeled groups (group_create) instead and track the returned id.",
@@ -216,7 +216,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "For value lists, items is required: items='[{\"name\":\"A\",\"value\":\"0\"}]'. It must be a non-empty array of objects with only the keys name and value (a missing one defaults to 'Item' / '0'); one bad item refuses the whole list before the list is touched",
                         "A value list keeps its selection by item name where that item still exists; otherwise item 0 is selected",
-                        "Refused before anything is applied: a non-numeric 'value' (parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
+                        "Refused before anything is applied: a non-numeric 'value' or one outside the range the call leaves the slider with ('Value V out of range [min, max]', parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
                         "Settings equal to the current ones record nothing; a call that changes nothing returns no undo"
                     }
                 },
@@ -309,7 +309,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Move all components in a group by offset",
                     Required = new[] { "id", "dx", "dy" },
                     Example = "action='group_move', id='abc', dx=100, dy=50",
-                    Tips = new[] { GroupIdTip, "movedCount counts the members with a position on the canvas. dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, offset and bounds" }
+                    Tips = new[] { GroupIdTip, "movedCount counts the members with a position on the canvas. A member that cannot be moved (no object with its id is on the canvas, or it has no canvas attributes) is listed in notMoved [{id, error}] with failedCount, and success is false: the other members still move, as one undo step, so do not repeat the call", "dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, notMoved, offset and bounds" }
                 },
                 ["zoomable"] = new ActionInfo
                 {
@@ -793,7 +793,7 @@ namespace Cordyceps.Tools.Unified
                     var component = resolved[guid];
                     if (component.Attributes == null)
                     {
-                        results.Add(new { success = false, id = outcome.Text, error = $"'{component.NickName}' ({guid}) has no canvas attributes, so it has no position to set" });
+                        results.Add(new { success = false, id = outcome.Text, error = IdBatch.NoPositionError(component.NickName, guid) });
                         failCount++;
                         continue;
                     }

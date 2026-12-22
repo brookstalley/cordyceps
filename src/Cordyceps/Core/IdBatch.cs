@@ -109,6 +109,10 @@ namespace Cordyceps.Core
         public static IReadOnlyList<Guid> DistinctIds(IReadOnlyList<IdOutcome> outcomes) =>
             (outcomes ?? Array.Empty<IdOutcome>()).Where(o => o.ActOn).Select(o => o.Id.Value).ToList();
 
+        /// <summary>Why a move cannot take an object that has no canvas attributes.</summary>
+        public static string NoPositionError(string nickname, Guid id) =>
+            $"'{nickname}' ({id}) has no canvas attributes, so it has no position to set";
+
         /// <summary><c>field[i]: same object as entry j</c> for every repeated entry; empty when there are none.</summary>
         public static IReadOnlyList<string> DuplicateNotes(IReadOnlyList<IdOutcome> outcomes, string field) =>
             (outcomes ?? Array.Empty<IdOutcome>()).Where(o => o.DuplicateOf.HasValue).Select(o => $"{field}[{o.Index}]: {o.Note}").ToList();

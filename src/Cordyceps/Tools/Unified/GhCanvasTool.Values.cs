@@ -90,7 +90,7 @@ namespace Cordyceps.Tools.Unified
                         return ToolHelpers.ErrorResponse($"Invalid number: {value}");
 
                     if (numValue < (double)slider.Slider.Minimum || numValue > (double)slider.Slider.Maximum)
-                        return ToolHelpers.ErrorResponse($"Value {numValue} out of range [{slider.Slider.Minimum}, {slider.Slider.Maximum}]");
+                        return ToolHelpers.ErrorResponse(SliderConfig.OutOfRangeError(numValue, slider.Slider.Minimum, slider.Slider.Maximum));
 
                     // Within the slider's decimal range, so the conversion cannot overflow.
                     var target = (decimal)numValue;

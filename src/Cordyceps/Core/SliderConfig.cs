@@ -42,7 +42,8 @@ namespace Cordyceps.Core
         /// above <see cref="MaxDecimals"/>; and a range whose minimum exceeds its maximum. The range
         /// is checked on what the slider would hold: a bound not given is the slider's current one
         /// when <paramref name="currentMinimum"/>/<paramref name="currentMaximum"/> are passed, and
-        /// unchecked when they are not.</para>
+        /// unchecked when they are not. Also refused: a <c>value</c> outside that range, which the
+        /// slider would clamp to a number the caller did not ask for.</para>
         /// </summary>
         /// <param name="min">Requested minimum, or <c>double.NaN</c> if not provided.</param>
         /// <param name="max">Requested maximum, or <c>double.NaN</c> if not provided.</param>
@@ -88,12 +89,25 @@ namespace Cordyceps.Core
             if ((setMin || setMax) && lower.HasValue && upper.HasValue && lower.Value > upper.Value)
                 return SliderConfigPlan.Refused(RangeError(setMin, setMax, lower.Value, upper.Value));
 
+            // Skipped when the range is inverted, which only a call moving no bound can reach: there
+            // is no range to be outside of.
+            if (setValue && lower.HasValue && upper.HasValue && lower.Value <= upper.Value
+                && (target < lower.Value || target > upper.Value))
+                return SliderConfigPlan.Refused(OutOfRangeError(parsedValue, lower.Value, upper.Value));
+
             return new SliderConfigPlan(
                 setMin, minimum,
                 setMax, maximum,
                 setDecimals, setDecimals ? decimals : 0,
                 setValue, target);
         }
+
+        /// <summary>
+        /// The refusal for a value outside a slider's range, shared by <c>set</c>, <c>add</c> and
+        /// <c>config</c> so all three word it, and name the range, alike.
+        /// </summary>
+        public static string OutOfRangeError(double value, decimal minimum, decimal maximum) =>
+            string.Format(CultureInfo.InvariantCulture, "Value {0} out of range [{1}, {2}]", value, minimum, maximum);
 
         /// <summary>
         /// Convert to the decimal a slider holds: false for NaN, infinity and anything beyond

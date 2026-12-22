@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cordyceps.Core;
 using Xunit;
 
@@ -284,6 +285,84 @@ namespace Cordyceps.Tests
 
             Assert.Null(plan.Error);
             Assert.True(plan.SetValue);
+        }
+
+        // Grasshopper clamps a value into the slider's range, so one outside the range the call
+        // leaves the slider with is refused: the slider would hold a number nobody asked for.
+
+        [Theory]
+        [InlineData("50", "Value 50 out of range [0, 1]")]
+        [InlineData("-0.5", "Value -0.5 out of range [0, 1]")]
+        [InlineData("1.0001", "Value 1.0001 out of range [0, 1]")]
+        public void Plan_ValueOutsideTheCurrentRange_IsRefusedWithTheRange(string value, string error)
+        {
+            var plan = SliderConfig.Plan(NoMin, NoMax, value, NoDecimals, currentMinimum: 0m, currentMaximum: 1m);
+
+            Assert.Equal(error, plan.Error);
+            Assert.False(plan.HasAny);
+        }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData("1")]
+        [InlineData("0.5")]
+        public void Plan_ValueWithinTheCurrentRange_BoundsIncluded_IsAccepted(string value)
+        {
+            var plan = SliderConfig.Plan(NoMin, NoMax, value, NoDecimals, currentMinimum: 0m, currentMaximum: 1m);
+
+            Assert.Null(plan.Error);
+            Assert.True(plan.SetValue);
+        }
+
+        [Fact]
+        public void Plan_ValueIsJudgedAgainstThePassedRange_NotTheOneItReplaces()
+        {
+            var inside = SliderConfig.Plan(0, 100, "50", NoDecimals, 0m, 1m);
+            var outside = SliderConfig.Plan(0, 100, "150", NoDecimals, 0m, 1m);
+
+            Assert.Null(inside.Error);
+            Assert.Equal(50m, inside.Value);
+            Assert.Equal("Value 150 out of range [0, 100]", outside.Error);
+            Assert.False(outside.HasAny);
+        }
+
+        [Fact]
+        public void Plan_ValueIsJudgedAgainstOnePassedBoundAndOneCurrent()
+        {
+            Assert.Null(SliderConfig.Plan(NoMin, 10, "5", NoDecimals, 0m, 1m).Error);
+            Assert.Equal("Value 0.2 out of range [0.5, 1]",
+                SliderConfig.Plan(0.5, NoMax, "0.2", NoDecimals, 0m, 1m).Error);
+        }
+
+        [Fact]
+        public void Plan_PassedRange_JudgesTheValue_WithNoCurrentBounds()
+        {
+            Assert.Equal("Value 11 out of range [0, 10]", SliderConfig.Plan(0, 10, "11", NoDecimals).Error);
+        }
+
+        [Fact]
+        public void Plan_InvertedRequestedRange_IsReportedBeforeTheValue()
+        {
+            var plan = SliderConfig.Plan(min: 10, max: 5, value: "7", decimals: NoDecimals, 0m, 1m);
+
+            Assert.StartsWith("min (10) is greater than max (5)", plan.Error);
+        }
+
+        [Fact]
+        public void OutOfRangeError_ReadsTheSameUnderACommaDecimalCulture()
+        {
+            var before = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+                Assert.Equal("Value 2.5 out of range [0.25, 1.5]", SliderConfig.OutOfRangeError(2.5, 0.25m, 1.5m));
+                Assert.Equal("Value 2.5 out of range [0.25, 1.5]",
+                    SliderConfig.Plan(NoMin, NoMax, "2.5", NoDecimals, 0.25m, 1.5m).Error);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = before;
+            }
         }
 
         [Fact]
