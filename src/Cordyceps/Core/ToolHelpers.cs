@@ -745,6 +745,17 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Whether a wire can end at this param. It is the canvas's own test: a control such as a
+        /// slider or toggle draws no input grip, so nothing can be dropped on it, though
+        /// <c>AddSource</c> would accept the wire. A param with no attributes has not been drawn and
+        /// is taken at its word. A panel does have the grip, so "free-floating" is not the test.
+        /// </summary>
+        public static bool TakesInput(IGH_Param param) => param.Attributes == null || param.Attributes.HasInputGrip;
+
+        /// <summary>Whether a wire can start at this param; the output half of <see cref="TakesInput"/>.</summary>
+        public static bool GivesOutput(IGH_Param param) => param.Attributes == null || param.Attributes.HasOutputGrip;
+
+        /// <summary>
         /// Report a parameter's data modifiers — the Flatten/Graft/Simplify/Reverse options
         /// Grasshopper puts on a port's right-click menu. Without this, a document round-tripped
         /// through the API silently loses them and a caller cannot even detect that a Graft exists.

@@ -52,7 +52,8 @@ type, and runs `search`.
 **Core/Canvas/** - The host-free canvas model. `CanvasReader.cs` is the only Grasshopper adapter:
 it reads the document once into a `CanvasSnapshot` that outline and the id lookups read.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
-case-sensitive nickname; group names in the Groups scope). `Core/DataTrees/` holds the
+case-sensitive nickname; group names in the Groups scope). `WireRules.cs` decides whether a wire
+would close a loop, for `gh_wire` `connect` and `validate`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries.
 
 **Core/UnifiedToolHelpers.cs** - Shared utilities for the unified tool architecture including

@@ -58,6 +58,20 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
   3. In a bulk call, entries are judged in order, each against the canvas plus the entries accepted
      before it. The entry that would close the loop fails and the earlier ones are wired. Why: they
      are valid wires, and bulk `connect` already wires what passes and reports the rest per entry.
+- **Decisions made mid-build:**
+  - (02) The refusal text for a free-floating param lists `0` and the names that resolve, and does not
+    say "omit it", because `disconnect` requires both specs. Settled by "every spelling offered works"
+    (`src/Cordyceps/Core/ParamSpecLookup.cs`).
+  - (03) The grip is tested only on free-floating objects. A component's port is always given linked
+    attributes that carry the grip for its side (`GH_ComponentParamServer.RepairParamAttributes`), so
+    the test could only misreport there. It runs before the port spec is reported on, so a slider
+    target answers "takes no input" at once.
+  - (03) A wire that already exists and is part of a loop is refused too, though connecting it again
+    would change nothing. `validate` and `connect` then need no special case, and the answer is true.
+  - (03) `validate` without a target lists no output for a source that gives none, matching `connect`.
+  - (03) Objects from a plugin that is not installed (`GH_PlaceholderParameter`) are also skipped by
+    the canvas's grip search. They are left as they were, and reported, because #115 does not cover
+    them and their behaviour was not checked.
 - **Tradeoffs accepted:** some third-party feedback components are meant to sit in a wired loop
   (HoopSnake is the one known by reputation; not checked). `connect` will refuse that one wire, and a
   person has to draw it. Nothing in the SDK marks a loop as intended. Revisit if a user reports it.
