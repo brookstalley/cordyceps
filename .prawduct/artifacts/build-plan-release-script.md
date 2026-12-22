@@ -126,6 +126,7 @@ The entries below are this track's, to be copied as written.
 **Fixed**
 
 - **`release.sh publish` refuses a version tag that names another commit** - It reused an existing local `vX.Y.Z` tag without checking it, so a leftover tag could have attached the new binary to a tag showing different source. It now checks the tag on origin and locally before building, and stops with both commits named. Re-running to finish a failed publish of the same commit still works.
+- **Re-running `release.sh publish` publishes a Release left as a draft** - GitHub's CLI holds a new Release as a draft until its asset is up, so a run interrupted there left one that a re-run marked latest but did not publish.
 - **`release.sh` refuses a second command and names an unknown option** - `prep publish` used to run `publish`. A mistyped option such as `--dryrun` was read as a version number and refused as a malformed one; the error now says the option is unknown.
 
 ### Operator verification entry

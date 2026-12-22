@@ -40,7 +40,7 @@ Two ways to hand someone a `.gha` that is not a release — neither touches `mai
   ```bash
   ./scripts/release.sh prerelease                       # next patch's next rc, from HEAD
   ./scripts/release.sh prerelease 2.0.0                 # next rc of 2.0.0
-  ./scripts/release.sh prerelease 2.0.0-rc.3 --commit origin/develop
+  git fetch && ./scripts/release.sh prerelease 2.0.0-rc.3 --commit origin/develop
   ./scripts/release.sh prerelease 2.0.0 --dry-run       # preview, no changes
   ```
 
@@ -159,7 +159,8 @@ as a new version.
 
 Re-running `publish` for a version whose Release already exists is **not** a no-op: it reconciles
 that Release rather than skipping it — `gh release upload --clobber` re-attaches the `.gha` and
-`gh release edit --latest` re-marks it latest, and either failing aborts the run. Skipping would
+`gh release edit --latest --draft=false` publishes it if an interrupted run left a draft and
+re-marks it latest, and either failing aborts the run. Skipping would
 leave a Release with no asset, and the README's manual-install link resolves to that asset.
 
 `publish` builds rather than reusing whatever is in `releases/`, so the binary it ships to both

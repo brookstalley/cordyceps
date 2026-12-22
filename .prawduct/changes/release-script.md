@@ -19,7 +19,8 @@ a temporary worktree of the commit, tags `vX.Y.Z-rc.N` on it, pushes only that t
 GitHub pre-release, never marked latest. A second subcommand or an unknown option is now refused
 (`prep publish` used to run `publish`). `publish` now checks, before building, which
 commit an existing `vX.Y.Z` tag names on origin and locally, and refuses one that is not the commit
-being published; it used to reuse a local tag unchecked. The runbook said re-running `publish` after a failed Yak
+being published; it used to reuse a local tag unchecked. Re-running it also publishes a Release that
+an interrupted run left as a draft. The runbook said re-running `publish` after a failed Yak
 push would stop at the tag step; it does not, and the runbook now says to re-run it.
 
 **Decisions** (inferred by the coordinator under the owner's 2026-12-22 ruling): a pre-release

@@ -602,7 +602,8 @@ create_github_release() {
             log_error "The README download link resolves to that asset - attach it manually."
             exit 1
         fi
-        if ! gh release edit "v$version" --latest; then
+        # gh creates a Release as a draft until its asset is up, so an interrupted run leaves one.
+        if ! gh release edit "v$version" --latest --draft=false; then
             log_error "Could not mark Release v$version as latest."
             log_error "/releases/latest/download/Cordyceps.gha serves whichever Release is latest."
             exit 1

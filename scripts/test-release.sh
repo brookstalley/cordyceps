@@ -372,7 +372,8 @@ test_args_unknown_option_is_refused() {
 test_publish_releases_in_order() {
     release publish
     assert_succeeded
-    assert_order "dotnet build" "git tag -a v1.2.3"
+    assert_order "dotnet build" "yak build"
+    assert_order "yak build" "git tag -a v1.2.3"
     assert_called "git tag -a v1.2.3 -m Release v1.2.3 $HEAD_COMMIT"
     assert_count "git push" 1
     assert_order "git push origin refs/tags/v1.2.3" "gh release create v1.2.3"
@@ -413,6 +414,62 @@ test_publish_without_a_changelog_entry_is_refused() {
     release publish
     assert_refused
     assert_not_called "dotnet build"
+    assert_nothing_published
+}
+
+test_publish_of_a_version_main_is_not_at_is_refused() {
+    release publish 1.2.4
+    assert_refused
+    assert_output "Requested 1.2.4 but main csproj is at 1.2.3"
+    assert_not_called "dotnet build"
+    assert_not_called "git tag"
+    assert_nothing_published
+}
+
+test_publish_without_a_tool_it_needs_is_refused() {
+    local tool
+    for tool in dotnet gh; do
+        # hides $tool from the script's own lookup; the stub stays first on PATH
+        sourced eval 'command() { [[ "$*" != "-v '$tool'" ]] && builtin command "$@"; }; main publish'
+        assert_refused
+        assert_output "not found"
+    done
+    # A run without yak on PATH would find an installed one at its fixed path, so the lookup is replaced.
+    sourced eval 'find_yak() { return 1; }; main publish'
+    assert_refused
+    assert_output "Yak CLI not found"
+    assert_not_called "dotnet build"
+    assert_not_called "git tag"
+    assert_nothing_published
+}
+
+test_publish_without_github_login_is_refused() {
+    fail_on "gh auth status"
+    release publish
+    assert_refused
+    assert_output "GitHub CLI is not authenticated"
+    assert_not_called "dotnet build"
+    assert_not_called "git tag"
+    assert_nothing_published
+}
+
+test_publish_failed_yak_login_publishes_nothing() {
+    rm "$CASE/home/Documents/.mcneel/yak.yml"
+    fail_on "yak login"
+    release publish
+    assert_refused
+    assert_called "yak login"
+    assert_not_called "dotnet build"
+    assert_not_called "git tag"
+    assert_nothing_published
+}
+
+test_publish_failed_yak_build_publishes_nothing() {
+    fail_on "yak build"
+    release publish
+    assert_refused
+    assert_called "yak build"
+    assert_not_called "git tag"
     assert_nothing_published
 }
 
@@ -519,6 +576,7 @@ test_publish_existing_release_gets_the_asset_and_latest() {
     assert_called "--clobber"
     assert_order "gh release upload v1.2.3" "gh release edit v1.2.3 --latest"
     assert_order "gh release edit v1.2.3 --latest" "yak push"
+    assert_called "--draft=false"   # an upload interrupted midway leaves the Release a draft
 }
 
 test_publish_failed_asset_upload_stops() {
