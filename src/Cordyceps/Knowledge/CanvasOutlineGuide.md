@@ -46,8 +46,9 @@ character, does not start with `[` or `+`, and contains none of the sequences ou
 to a name: ` · `, `, `, `; `, ` ← `, ` → `, ` (`, ` [`, ` = `. Nor may one of those form where the
 name meets what is printed beside it, so a name ending in `,` or `;`, or starting with `(` or
 `= `, is not printable either. A group name also contains no `]`.
-So an object nicknamed `Width (m)` is printed by its id. The nickname still works as an id where it
-is unique; outline just does not print it. (A group name that starts with `[` is passed inside a
+So an object nicknamed `Width (m)` is printed by its id in every line, and `labels` says which id
+that is: `"labels": {"a1b2c3d4": "Width (m)"}`. The nickname also still works as an id where it is
+unique. (A group name that starts with `[` is passed inside a
 JSON array, as in the table above.)
 
 | Mark | Meaning |
@@ -126,6 +127,7 @@ From a canvas with four groups (two of them overlapping), an error, a warning an
 | `disabled` | Locked objects |
 | `more` | How many entries each capped field left out; absent when nothing was capped |
 | `unread` | Only when Cordyceps could not read some wires (in all three views): `N wire(s) could not be read, so some inputs may show as unfed; gh_inspect(action='log') names them`. Treat an unfed input as unknown, not as unwired, when this is present |
+| `labels` | In all three views: an object mapping each printed id to the nickname it stands in for, for objects and groups whose own nickname was not printed (unprintable or shared). Default nicknames, the group name `Group` and blank nicknames are not listed, nor is anything a cap left out. One entry does not mean the nickname is unique: another object with the same nickname may not be printed in this response. To act on a name the user said, pass the nickname itself: if several objects share it, nothing is changed and the error lists every candidate's id. A nickname missing from `labels` may still be on the canvas, just not printed here. Absent when there is nothing to list |
 | `next` | What to call next. When `problems` is capped it also says to run `gh_inspect(action='status')`, which lists every object's status, parameter objects included |
 
 `controls`, `groups`, `ungrouped`, `problems` and `disabled` are left out when they would be empty (`networks` and `unconnected` likewise on a canvas with no groups). `summary`, `solver` and `next` are always present.

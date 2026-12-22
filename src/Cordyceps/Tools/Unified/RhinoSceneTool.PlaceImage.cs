@@ -116,38 +116,28 @@ namespace Cordyceps.Tools.Unified
         }
 
         /// <summary>
-        /// Find a layer by exact full path ("Parent::Child"), then by case-insensitive short
-        /// name, creating it (default color) if absent. A multi-segment path that doesn't exist
-        /// is created segment by segment ("::" is illegal inside a layer NAME, so passing the
-        /// whole path to Layers.Add would fail); each missing segment is parented to the one
-        /// before it via <see cref="Layer.ParentLayerId"/>. A bare short name matching multiple
-        /// existing layers is ambiguous and returns -1 with <paramref name="error"/> listing the
-        /// candidate full paths. Shared by set_layer and place_image.
+        /// Find a layer as <see cref="ResolveLayerIndex"/> does, creating it (default color) if
+        /// no layer matches. A multi-segment path that doesn't exist is created segment by
+        /// segment ("::" is illegal inside a layer NAME, so passing the whole path to
+        /// Layers.Add would fail); each missing segment is parented to the one before it via
+        /// <see cref="Layer.ParentLayerId"/>. An ambiguous short name creates nothing and
+        /// returns -1 with <paramref name="error"/> listing the candidate full paths. Shared by
+        /// set_layer and place_image.
         /// </summary>
         private static int FindOrCreateLayer(RhinoDoc doc, string layer, out string error)
         {
             error = null;
 
-            var layerIndex = doc.Layers.FindByFullPath(layer, -1);
+            var layerIndex = ResolveLayerIndex(doc, layer, out var lookupError, out var ambiguous);
             if (layerIndex >= 0)
                 return layerIndex;
+            if (ambiguous)
+            {
+                error = lookupError;
+                return -1;
+            }
 
             var segments = layer.Split(new[] { "::" }, StringSplitOptions.None);
-
-            if (segments.Length == 1)
-            {
-                // Short name: match an existing layer anywhere in the hierarchy before creating.
-                var matches = doc.Layers
-                    .Where(l => !l.IsDeleted && l.Name.Equals(layer, StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-                if (matches.Count == 1)
-                    return matches[0].Index;
-                if (matches.Count > 1)
-                {
-                    error = $"Layer name '{layer}' is ambiguous — multiple layers share it. Use a full path: {string.Join(", ", matches.Select(l => l.FullPath))}";
-                    return -1;
-                }
-            }
 
             // Create the (remaining) hierarchy: find or create each segment under its parent.
             // The per-segment lookup is scoped to the parent and case-insensitive, so an

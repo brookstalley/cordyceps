@@ -814,13 +814,86 @@ namespace Cordyceps.Tests
             var snap = c.Build();
 
             var o = OutlineView.Overview(snap);
-            var all = o.ToString();
+            // labels is the one place an unprintable name may appear; no other field carries it.
+            Assert.Equal(new Dictionary<string, string> { [Short(a)] = "Width (m)", [Short(b)] = "r, s", [Short(g)] = "IN · OUT" }, Labels(o));
+            var rest = (JObject)o.DeepClone();
+            rest.Remove("labels");
+            var all = rest.ToString();
             Assert.DoesNotContain("Width (m)", all);
             Assert.DoesNotContain("r, s", all);
             Assert.DoesNotContain("IN · OUT", all);
             Assert.Equal($"{Short(g)} · 1 object · out: {Short(a)} Number (1) → SINK", Lines(o["groups"])[0]);
             Assert.Equal($"{Short(b)} · Circle [SINK] · error: boom", Lines(o["problems"]).Single());
             Assert.Equal($"{Short(a)} · Number [{Short(g)}]", Lines(OutlineView.Around(snap, b.Id, 1)["objects"])[0]);
+        }
+
+        // ---- labels --------------------------------------------------------------------------------
+
+        private static Dictionary<string, string> Labels(JObject o) =>
+            (o["labels"] as JObject)?.Properties().ToDictionary(p => p.Name, p => (string)p.Value)
+            ?? new Dictionary<string, string>();
+
+        [Fact]
+        public void Labels_MapEachHandleToTheNicknameThatDidNotPrint_InEveryView()
+        {
+            var c = new Canvas();
+            var width = c.Slider("Width (m)", "4", "0", "10", x: 0);
+            var first = c.Comp("Addition", "SUM", x: 100).In("A").Out("Result", "R");
+            var second = c.Comp("Addition", "SUM", x: 200).In("A").Out("Result", "R");
+            var unique = c.Comp("Series", "COUNT", x: 300).In("Start", "S").Out("Series", "S");
+            var plain = c.Comp("Circle", x: 400).In("Radius", "R", optional: true).Out("Circle", "C");
+            c.Wire(width, 0, first, 0);
+            c.Wire(first, 0, second, 0);
+            c.Wire(second, 0, unique, 0);
+            c.Wire(unique, 0, plain, 0);
+            var group = c.Group("Set [out]", 0, 0, width, first, second, unique, plain);
+            var snap = c.Build();
+
+            var expected = new Dictionary<string, string>
+            {
+                [Short(width)] = "Width (m)",
+                [Short(first)] = "SUM",
+                [Short(second)] = "SUM",
+                [Short(group)] = "Set [out]"
+            };
+
+            var overview = OutlineView.Overview(snap);
+            // The overview names no member of this group but its control.
+            Assert.Equal(new Dictionary<string, string> { [Short(width)] = "Width (m)", [Short(group)] = "Set [out]" }, Labels(overview));
+            // The line grammar is as it was: the handle, not the nickname.
+            Assert.Equal($"{Short(width)} · Number Slider = 4 (0..10) [{Short(group)}]", Lines(overview["controls"]).Single());
+            Assert.Equal(expected, Labels(OutlineView.Groups(snap, new[] { group.Id })));
+            Assert.Equal(expected, Labels(OutlineView.Around(snap, second.Id, 5)));
+        }
+
+        [Fact]
+        public void Labels_AreLeftOut_WhenEveryNicknamePrintsOrIsADefaultOrIsBlank()
+        {
+            var c = new Canvas();
+            var count = c.Slider("COUNT", "4", "0", "10");
+            var plain = c.Comp("Circle", x: 100).In("Radius", "R").Out("Circle", "C");
+            var blank = c.Comp("Series", "  ", x: 200).In("Start", "S").Out("Series", "S");
+            c.Wire(count, 0, plain, 0);
+            c.Wire(plain, 0, blank, 0);
+            var group = c.Group("Group", 0, 0, count, plain, blank);
+            var snap = c.Build();
+
+            Assert.Null(OutlineView.Overview(snap)["labels"]);
+            Assert.Null(OutlineView.Groups(snap, new[] { group.Id })["labels"]);
+            Assert.Null(OutlineView.Around(snap, plain.Id, 2)["labels"]);
+        }
+
+        [Fact]
+        public void Labels_ListOnlyHandlesThatWerePrinted_NotThoseACapLeftOut()
+        {
+            var c = new Canvas();
+            var sliders = Enumerable.Range(0, OutlineView.MaxControls + 3)
+                .Select(i => c.Slider($"Len (mm) {i}", "1", "0", "2", x: i)).ToList();
+            c.Group("IN", 0, 0, sliders.ToArray<object>());
+
+            var labels = Labels(OutlineView.Overview(c.Build()));
+
+            Assert.Equal(sliders.Take(OutlineView.MaxControls).Select(Short), labels.Keys);
         }
 
         [Fact]
