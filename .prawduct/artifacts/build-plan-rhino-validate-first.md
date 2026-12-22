@@ -112,3 +112,53 @@ Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` o
 `.prawduct/operator-verification.md`, because several pull requests appending to those two files at
 once collide at merge; the coordinator applies the entries below in one records commit after the
 wave merges, before any release.
+
+### CHANGELOG, under Changed
+
+- **Breaking: a Rhino bulk action that Rhino partly refuses answers `success: false`** - `set_layer`, `set_name`, `set_color`, `hide`, `show`, `delete` (`rhino_scene`) and `light_delete` (`rhino_render`) reported only a count, so a call that left a locked object unchanged read as success. They now list those objects in a new `failed` array (`<id>: Rhino refused the change`), as do `hide selected=true` and `show all=true`, and `select` and `light_set` keep `notSelectable` and `failed`. Any entry makes the reply `success: false` with an `error`; the other objects stay changed, so read the list and retry only those ids. A `failed` entry for a light the table refused now carries that reason after the id ([#130](https://github.com/brookstalley/cordyceps/issues/130)).
+- **Breaking: `light_set` fails when a light takes none of the given properties** - `spotAngle` over a spot and a point light answered `success: true` with the point light in `failed`; it is now `success: false`, and `modified` names only what some light accepted.
+- **Breaking: a repeated id in a Rhino bulk action counts once** - The second attempt on one object could read as a refusal, so the counts and `notFound` no longer include repeats. A deleted object is reported in `notFound`.
+
+### CHANGELOG, under Fixed
+
+- **Refused layer calls change nothing** - `layer_set` recoloured the layer and then refused a bad `visible` or `locked`; a path such as `New::` created `New` and then refused; `set_layer` with only stale ids created the missing layer. All three now check everything first. `set_layer` with an empty `ids` list creates no layer either ([#128](https://github.com/brookstalley/cordyceps/issues/128)).
+- **`light_set` says why no light changed** - When no given property applied to the light type, the error said the light table had rejected every change. It now says the properties do not apply ([#129](https://github.com/brookstalley/cordyceps/issues/129)).
+
+### Operator verification
+
+## VRF-NNN — rhino-validate-first Chunks 01–03 — layer refusals change nothing; refused objects are listed
+
+**Status:** pending
+**Added:** 2026-12-22 (rhino-validate-first)
+**Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
+
+**Why this needs a human:** the parsing, the order of the layer checks and the bulk replies are
+unit-tested host-free (`Core/LayerInputs`, `Core/BulkOutcome`), but which objects Rhino refuses, that
+a refused call leaves the layer table unchanged, and that the tools feed the helpers correctly are
+facts of the running host.
+
+**Verify** (in an empty Rhino document with a few boxes):
+
+1. **layer_set refuses whole:** `layer_create name='L' color='#000000'`, then `rhino_scene(action='layer_set',
+   name='L', color='#FF0000', visible='maybe')` answers `Invalid visible: maybe`; `layers` shows `L`
+   still black. Same with `locked='maybe'`.
+2. **Bad path creates nothing:** `set_layer ids='["<box>"]' layer='New::'` and `place_image … layer='New::'`
+   answer `Invalid layer path 'New::': empty segment`; `layers` has no `New`.
+3. **Stale ids create nothing:** `set_layer ids='["<unused GUID>"]' layer='Ghost'` answers
+   `success: false` with the id in `notFound`; `layers` has no `Ghost`. `set_layer ids='["<box>"]'
+   layer='Real::Sub'` still creates both and moves the box.
+4. **Locked object:** lock one box (Rhino `Lock`). With its id and a free box's id, run `set_name`,
+   `set_color`, `set_layer`, `hide`, `delete` in turn (undo `delete`). Record for each whether Rhino
+   refused the locked box: a refusal answers `success: false`, the free box changed, and the locked
+   id in `failed`. A `success: true` must mean the locked box really changed.
+5. **Locked layer:** repeat step 4 with an unlocked box on a locked layer, and run `select
+   type='all'`: it answers `success: false` with that box in `notSelectable`, the others selected.
+6. **show:** hide a box, lock its layer, `show ids='["<box>"]'`; then `show all=true` with one other
+   hidden box. Record whether `show all` reports the box it showed in `shownCount` (it enumerates the
+   object table, which may leave hidden objects out) and whether a refusal appears in `failed`.
+7. **Deleted and repeated ids:** `delete ids='["<box>","<box>"]'` answers `deletedCount: 1`,
+   `success: true`; running it again answers `success: false` with the id in `notFound`, not `failed`.
+8. **Lights:** add a point light and a spot light. `light_set ids='["<point>"]' spotAngle=30` answers
+   `success: false`, "none of the requested properties apply", and does not mention the light table.
+   With both ids it answers `success: false`, `modifiedCount: 1`, `modified: ["spotAngle"]`.
+   `light_delete` with both ids and a repeat answers `deletedCount: 2`.
