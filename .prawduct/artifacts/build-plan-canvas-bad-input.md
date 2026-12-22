@@ -1,0 +1,102 @@
+---
+artifact: build-plan
+version: 2
+scope: canvas-bad-input
+branch: fix/canvas-bad-input
+base: develop
+working-branches: []
+last_validated: 2026-12-22
+depends_on: []
+governed_by: [.prawduct/artifacts/project-preferences.md, .prawduct/artifacts/boundary-patterns.md, .prawduct/artifacts/api-contract.md]
+partition: serial, delegated — one Sonnet delegate in an isolated worktree builds the chunks in order, because all three edit GhCanvasTool and its partials; the coordinator owns integration, the combined run, the review and the records
+---
+
+# Build Plan — the canvas says what it did and did not do
+
+Branch: `fix/canvas-bad-input` (off `develop` at 997d36b). One PR.
+Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
+
+## Goals
+
+- **Response taken:** proceed, citing #35, #116 (its canvas half) and #105, and the owner's ruling of
+  2026-12-22 that the coordinator uses best judgment (`.prawduct/owner-rulings.md`).
+- **Product:** an AI agent drives the canvas through these actions and knows only what the reply
+  says. A group move that leaves members behind, or a slider that holds a different value from the
+  one asked for, must not read as done.
+- **Constraints:**
+  - The two refactors (#35, #105) change no reply. The `delete` repeat text ("which was not
+    deleted") and the `preview` and `enable` text ("which failed") stay different.
+  - Rows of `src/Cordyceps/Tools/Unified/GhCanvasTool.cs` that other tracks own (the `python`
+    shorthand tip and the `param:` tip of `modifier`) stay as they are.
+  - The Rhino half of #116 is another track's. Group colours are already refused.
+- **Governing norms:** few tools, many actions: conforms (no new action). Tool methods return
+  `success` JSON: conforms. Validate every input before the first mutation: conforms.
+- **Inferences**, each inferred by the coordinator under the owner's 2026-12-22 ruling:
+  1. `group_move` moves what it can and lists the rest with a reason, with overall `success` false,
+     as `delete` does. Why: a stale member id is not the caller's mistake, and refusing the whole
+     call could make the group impossible to move.
+  2. A slider `value` outside the effective range is refused on `add` and `config`, in the words
+     `set` uses, which gives the range. Why: `set` already refuses it, and a silent clamp leaves the
+     agent believing in a value the slider does not hold. This is a breaking change.
+- **Decisions made mid-build:**
+  1. The range check on `value` is skipped when the effective range is already inverted (only
+     possible when no bound is passed). Settled by the existing contract test that a value still
+     applies to such a slider.
+  2. `set` and the slider plan share one out-of-range message, formatted in the invariant culture.
+     Settled by the learnings rule on machine-facing text.
+  3. A `group_move` that moves every member keeps its reply as it was. `failedCount`, `notMoved`
+     and `error` appear only when a member was left behind, as `group_remove` does with
+     `notMembers`.
+- **Level:** High. No live Rhino, so the host half is verified by reading and queued for a person.
+
+## Verification
+
+Host-free rules are unit-tested. Reply shapes are pinned as literal JSON. The Grasshopper halves
+(the slider apply, the member moves) need a running Rhino and are queued as operator verification.
+
+## Status
+
+- [ ] Chunk 01: one slider-apply path
+- [ ] Chunk 02: refuse or report instead of silently dropping
+- [ ] Chunk 03: one per-entry loop
+
+### Chunk 01: one slider-apply path
+
+Closes #35.
+
+- `src/Cordyceps/Tools/Unified/GhCanvasTool.Values.cs`: one host-side helper applies a
+  `SliderConfigPlan` to a slider: minimum, maximum, decimals, then value.
+- `src/Cordyceps/Tools/Unified/GhCanvasTool.cs` `ActionAdd` and `ActionConfig` call it.
+
+Done when: neither action sets a slider property itself, and no reply changes.
+
+### Chunk 02: refuse or report instead of silently dropping
+
+Closes the canvas half of #116.
+
+- `src/Cordyceps/Core/SliderConfig.cs`: the plan refuses a `value` outside the effective range.
+  `set` words its refusal through the same function.
+- new `src/Cordyceps/Core/GroupMove.cs`: split a group's member ids into those that can move and
+  those that cannot, each with a reason, and write the reply. Tests in new
+  `src/Cordyceps.Tests/GroupMoveTests.cs`.
+- `src/Cordyceps/Tools/Unified/GhCanvasTool.Groups.cs` `ActionGroupMove` uses it.
+- Docs: `ActionInfo` for `add`, `config` and `group_move`; slider and group rows in
+  `src/Cordyceps/Knowledge/CommonErrorsGuide.md`.
+
+Done when: the new tests pass, the `add` tip no longer says a value is clamped, and the live checks
+are written for the queue.
+
+### Chunk 03: one per-entry loop
+
+Type: cumulative-final
+
+Closes #105.
+
+- `src/Cordyceps/Core/IdBatch.cs`: one host-free loop (unresolved, repeat, act) and the per-entry
+  result shapes. Tests in `src/Cordyceps.Tests/IdBatchTests.cs` pin each shape as literal JSON,
+  including both repeat wordings and the success-first order of `move`.
+- `delete` and `move` in `src/Cordyceps/Tools/Unified/GhCanvasTool.cs`, `preview` and `enable` in
+  `src/Cordyceps/Tools/Unified/GhCanvasTool.Values.cs` call it.
+
+Done when: none of the four keeps its own loop, the pinned shapes pass, and the cumulative review
+passes.
