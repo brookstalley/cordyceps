@@ -11,7 +11,8 @@ and no caller, two wrong or unfounded csproj comments, an SDK pin with its reaso
 and a test stack several versions behind.
 
 **What changed:** `Core/RequestValidator` is deleted with `RequestValidatorTests.cs`, the test
-project's link to it and its mention in the tests learnings file. The 45 removed
+project's link to it and its mention in the tests learnings file,
+whose entry is condensed to a one-line rule. The 45 removed
 tests, all of that file, exercised only the removed class. The plugin csproj comments now name net8.0 and drop the MCP SDK reason (there is
 no such dependency); the Rhino 8.21+ claim stays as the runtime floor. The pin's reason is written
 beside the pin and under README Requirements. Test packages: `Microsoft.NET.Test.Sdk` 17.8.0 to
@@ -29,3 +30,6 @@ stays off.
 
 **Verification:** whole test project green before and after the bump, with the same number of tests
 discovered under the old and new packages; plugin Release build with no warnings.
+
+## Consumer note
+none: build files, dead code and test packages only; the plugin behaves the same and the supported Rhino version is unchanged
