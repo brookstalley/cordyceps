@@ -5,16 +5,7 @@ paths:
 ---
 # Learnings — tests
 
-## Code linked into `Cordyceps.Tests` must stay host-free — can't call `DebugLog`
-
-The test project links specific `Core/*.cs` files individually (`RequestValidator`,
-`UnifiedToolHelpers`, `ScriptDirective`, `McpResultFormatter`, `JsonTypeConverter`) to avoid
-pulling in the Grasshopper/Rhino runtime. `Core/DebugLog.cs` uses `RhinoApp.WriteLine`, so it is
-**host-coupled and not linkable**. Therefore: when de-silencing a `catch` (or adding any logging)
-in one of those linked files, you can't add a `DebugLog` call — it won't compile in the test
-project. **Narrow the catch to the expected exception type instead** (e.g. `GetParam` →
-`FormatException`/`InvalidCastException`/`OverflowException`/`JsonException`). Narrowing is usually
-the better fix anyway: unexpected errors surface instead of being swallowed.
+- A `Core/` file linked into `Cordyceps.Tests` stays host-free: `DebugLog` uses `RhinoApp`, so it won't compile there. To de-silence a `catch`, narrow it to the expected exception types (e.g. `FormatException`), so unexpected errors surface.
 
 ## Test parallelization is disabled on purpose — don't re-enable it naively
 
