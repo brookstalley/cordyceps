@@ -137,6 +137,29 @@ leave a Release with no asset, and the README's manual-install link resolves to 
 GitHub and Yak is provably compiled from the commit being released, and a fresh clone of `main`
 can publish.
 
+## Testing the release script
+
+A release cannot be taken back, so `release.sh` is tested without performing one:
+
+```bash
+bash scripts/test-release.sh            # every case
+bash scripts/test-release.sh publish    # cases whose name contains "publish"
+```
+
+It is plain bash (nothing to install) and CI runs it on every `build-test`. Each case runs a copy
+of the script in a throwaway copy of the repo layout, with an empty environment and a `PATH`
+holding only stub `git`, `gh`, `dotnet` and `yak` and a few text utilities. A command the stubs
+do not expect fails the case. The cases cover the points where a run has to stop: a failed build,
+no built `.gha`, an existing Release, a failed asset upload, a failed `--latest`, a failed tag
+push.
+
+The script runs a command only when executed. Sourcing it defines its functions and does nothing
+else, which is how a case can call one of them alone.
+
+A change to `release.sh` comes with a case that fails without it. The stubs stand in for the real
+tools, so they do not show that `gh` or `yak` accept the arguments they are given; only a real
+release does.
+
 ## Governance bookkeeping (Prawduct)
 
 Pending work is recorded as one fragment per scope in `.prawduct/changes/<scope>.md`. A

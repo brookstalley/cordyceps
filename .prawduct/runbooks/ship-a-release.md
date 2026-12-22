@@ -55,9 +55,9 @@ expired token therefore passes its check and fails at `yak push` — the very la
    **Expected:** the `status` line prints **nothing**.
    **If it prints anything:** commit or stash first — `prep` refuses a dirty tree.
 
-2. Run the suite:
-   `dotnet test src/Cordyceps.Tests/Cordyceps.Tests.csproj -c Release`
-   **Expected:** `Failed: 0` on the summary line.
+2. Run the suite and the release script's tests:
+   `dotnet test src/Cordyceps.Tests/Cordyceps.Tests.csproj -c Release && bash scripts/test-release.sh`
+   **Expected:** `Failed: 0` on the `dotnet` summary line, and `0 failed` on the last line.
    **If anything failed:** stop. Fix it on `develop` first — the release PR does **not** re-run
    feature review gates, so this is the last gate that catches it.
 
@@ -171,7 +171,7 @@ The script reports its own success. These three check the systems it wrote to.
 - **`publish` aborts with "Requested X.Y.Z but main csproj is at ..."** — the release PR is not
   merged, or `main` is not pulled. Return to step 8.
 - **Yak push failed but the tag and Release are live** — users can download from GitHub; the Package
-  Manager is stale. Re-running `publish` will fail at the tag step, so push the package by hand:
-  `yak push dist/*.yak`, then re-check step 14.
+  Manager is stale. Fix the cause (usually `yak login`) and re-run step 11: it keeps the existing
+  tag, reconciles the existing Release and pushes to Yak. Then re-check step 14.
 - **Anything else, or the version is already burned on Yak** — stop and pick it up with a fresh
   version number. There is no rush that justifies improvising here; nothing is on fire.

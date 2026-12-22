@@ -731,59 +731,77 @@ do_publish() {
     echo ""
 }
 
-# Parse arguments: <subcommand> [VERSION] [--dry-run]
-while [[ $# -gt 0 ]]; do
-    case $1 in
-        --dry-run)
-            DRY_RUN=true
-            shift
-            ;;
-        --help|-h)
-            usage
-            exit 0
-            ;;
-        prep|publish)
-            SUBCOMMAND="$1"
-            shift
-            ;;
-        *)
-            if [[ -z "$NEW_VERSION" ]]; then
-                NEW_VERSION="$1"
-            else
-                log_error "Unexpected argument: $1"
+# Parse arguments (<subcommand> [VERSION] [--dry-run]) and run the command
+main() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --dry-run)
+                DRY_RUN=true
+                shift
+                ;;
+            --help|-h)
+                usage
+                exit 0
+                ;;
+            prep|publish)
+                # A second command must not silently replace the first: publish is irreversible.
+                if [[ -n "$SUBCOMMAND" ]]; then
+                    log_error "Only one command is allowed, got '$SUBCOMMAND' and '$1'"
+                    usage
+                    exit 1
+                fi
+                SUBCOMMAND="$1"
+                shift
+                ;;
+            -*)
+                log_error "Unknown option: $1"
                 usage
                 exit 1
-            fi
-            shift
+                ;;
+            *)
+                if [[ -z "$NEW_VERSION" ]]; then
+                    NEW_VERSION="$1"
+                else
+                    log_error "Unexpected argument: $1"
+                    usage
+                    exit 1
+                fi
+                shift
+                ;;
+        esac
+    done
+
+    # Default PLATFORM for sed_inplace when publish's find_yak hasn't run (prep path)
+    case "$(uname -s)" in
+        Darwin*) PLATFORM="${PLATFORM:-mac}" ;;
+        MINGW*|MSYS*|CYGWIN*) PLATFORM="${PLATFORM:-windows}" ;;
+        *) PLATFORM="${PLATFORM:-unknown}" ;;
+    esac
+
+    # Prerequisites common to both halves
+    if [[ ! -f "$CSPROJ" ]]; then
+        log_error "Cannot find $CSPROJ"
+        exit 1
+    fi
+
+    case "$SUBCOMMAND" in
+        prep) do_prep ;;
+        publish) do_publish ;;
+        "")
+            log_error "Missing command. Expected 'prep' or 'publish'."
+            echo ""
+            usage
+            exit 1
+            ;;
+        *)
+            log_error "Unknown command: $SUBCOMMAND"
+            usage
+            exit 1
             ;;
     esac
-done
+}
 
-# Default PLATFORM for sed_inplace when publish's find_yak hasn't run (prep path)
-case "$(uname -s)" in
-    Darwin*) PLATFORM="${PLATFORM:-mac}" ;;
-    MINGW*|MSYS*|CYGWIN*) PLATFORM="${PLATFORM:-windows}" ;;
-    *) PLATFORM="${PLATFORM:-unknown}" ;;
-esac
-
-# Prerequisites common to both halves
-if [[ ! -f "$CSPROJ" ]]; then
-    log_error "Cannot find $CSPROJ"
-    exit 1
+# Sourcing the script (scripts/test-release.sh does) defines its functions and runs nothing.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
 fi
-
-case "$SUBCOMMAND" in
-    prep) do_prep ;;
-    publish) do_publish ;;
-    "")
-        log_error "Missing command. Expected 'prep' or 'publish'."
-        echo ""
-        usage
-        exit 1
-        ;;
-    *)
-        log_error "Unknown command: $SUBCOMMAND"
-        usage
-        exit 1
-        ;;
-esac
