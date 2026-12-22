@@ -189,7 +189,8 @@ a second Addition named `SUM2`, a Quick Graph named `QG`, and a Point parameter 
 6. **Bulk loop:** disconnect the wire from step 5. Send both wires of step 5 as one `connections`
    array. Expect `success: false`, `succeeded: 1`, `failed: 1`. Entry 0 is wired; entry 1 is refused
    and says part of the loop is wired by earlier entries of this call; `results` is in the order sent. One Cmd+Z removes the one wire.
-7. **validate agrees:** run `validate` with the arguments of steps 1, 3, 4 and 5: the same `error`
+7. **validate agrees:** first `connect` `SUM` `R` → `SUM2` `A` again (step 6 undid it), so the loop in
+   step 5 can form. Run `validate` with the refused arguments of steps 1, 3, 4 and 5: the same `error`
    text each time, and nothing changes. On a wire that `connect` accepts it answers `valid: true`.
 8. **An existing impossible wire can be removed:** in a C# script component, or with a build older than
    this change, make a wire into `R` (`slider.AddSource(...)`). `gh_wire(action='clear', id='R')`
