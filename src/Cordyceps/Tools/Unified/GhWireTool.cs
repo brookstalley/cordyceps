@@ -509,49 +509,12 @@ namespace Cordyceps.Tools.Unified
             return ("unknown", "Compatibility unknown, Grasshopper will attempt conversion");
         }
 
-        private IGH_Param GetOutputParameter(IGH_DocumentObject obj, string paramSpec,
+        private static IGH_Param GetOutputParameter(IGH_DocumentObject obj, string paramSpec,
             string specArgName, out string error)
-            => GetParameter(obj, paramSpec, isInput: false, specArgName, out error);
+            => ToolHelpers.ResolveParamOnObject(obj, paramSpec, isInput: false, "wire", specArgName, out error);
 
-        private IGH_Param GetInputParameter(IGH_DocumentObject obj, string paramSpec,
+        private static IGH_Param GetInputParameter(IGH_DocumentObject obj, string paramSpec,
             string specArgName, out string error)
-            => GetParameter(obj, paramSpec, isInput: true, specArgName, out error);
-
-        /// <summary>
-        /// Resolve the port a wiring call names on one side of an object, reporting why when it
-        /// cannot. The spec is read by <see cref="ParamSpecLookup"/>, shared with
-        /// <c>gh_canvas(action='modifier')</c>: a numeric spec is an index and nothing else, so an
-        /// index past the end of the list is refused with the valid range rather than falling
-        /// through to a name search that can land on an unrelated digit-bearing port.
-        /// </summary>
-        private IGH_Param GetParameter(IGH_DocumentObject obj, string paramSpec, bool isInput,
-            string specArgName, out string error)
-        {
-            error = null;
-
-            if (obj is IGH_Param param) return param;
-
-            if (!(obj is IGH_Component comp))
-            {
-                error = $"Object '{obj.NickName}' has no parameters to wire";
-                return null;
-            }
-
-            var list = isInput ? comp.Params.Input : comp.Params.Output;
-            var lookup = ParamSpecLookup.Resolve(
-                paramSpec,
-                list.Select(p => new ParamIdentity(p.Name, p.NickName)).ToList(),
-                isInput,
-                comp.NickName,
-                specArgName);
-
-            if (!lookup.IsResolved)
-            {
-                error = lookup.Error;
-                return null;
-            }
-
-            return list[lookup.Index];
-        }
+            => ToolHelpers.ResolveParamOnObject(obj, paramSpec, isInput: true, "wire", specArgName, out error);
     }
 }
