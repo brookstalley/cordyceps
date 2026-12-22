@@ -49,6 +49,11 @@ Critic mode: one `cumulative` review at the end (Chunk 03 is `cumulative-final`)
      Why: revert replaces the whole document, so it may only touch one made for the run.
   6. The probes report what they saw and never pass or fail. Why: they inform #52 and #121, whose
      answers are decisions.
+- **What the result JSON answers** (its consumers are the operator pasting into the queue, the
+  coordinator updating entries, and an agent reading a run it did not watch): which build and
+  platform ran? Did it run to the end, and is anything left behind? For each queue entry, which
+  steps passed, failed, were not decided, or still need a person, and why? What did a failed check
+  expect and get? What did the probes see? Which pending entries does the harness not know?
 - **Not in scope:** steps that need a wedged or restarted Rhino, a second bridge, a cluster editor
   or a third-party plugin. The map names each with its reason.
 - **Level:** Medium. The reply shapes are known from the code; the host's behaviour is not. The

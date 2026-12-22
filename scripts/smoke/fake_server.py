@@ -1,0 +1,1463 @@
+"""An in-process stand-in for the bridge, so the harness can be tested without Rhino.
+
+It keeps a small canvas and answers in the shapes and words of the tool code under
+src/Cordyceps/Tools/Unified. It proves the harness, never the product: a check that passes here has
+only been shown to ask well-formed questions and to read the answers it expects.
+
+Two things come from the source instead of being copied: each tool's argument names and its action
+list are parsed from the C# signatures, so a check that sends an argument no tool declares fails.
+"""
+
+import copy
+import functools
+import http.server
+import json
+import pathlib
+import re
+import threading
+import time
+import uuid
+
+TOOLS = pathlib.Path(__file__).resolve().parents[2] / "src" / "Cordyceps" / "Tools" / "Unified"
+
+
+def read_contract():
+    """{tool: (argument names, actions)} from the [McpServerTool] methods."""
+    contract = {}
+    for path in sorted(TOOLS.glob("*.cs")):
+        source = path.read_text(encoding="utf-8")
+        for match in re.finditer(r'\[McpServerTool, Description\("[^"]*Actions: ([\w|]+)"\)\]\s*public string (\w+)\((.*?)\n        \{',
+                                 source, re.S):
+            body = re.sub(r'"(?:[^"\\]|\\.)*"', '""', match.group(3))
+            names = re.findall(r"\b(?:string|double|int|bool)\s+(\w+)\s*(?:=|,|\))", body)
+            tool = re.sub(r"(?<!^)(?=[A-Z])", "_", match.group(2)).lower()
+            contract[tool] = (names, set(match.group(1).split("|")))
+    return contract
+
+
+def ports(text):
+    """'Plane/P Radius/R' -> [(name, nickname)]; '_' stands for a space."""
+    return [tuple(p.replace("_", " ").split("/")) for p in text.split()]
+
+
+# name, category, subcategory, default nickname, inputs, outputs, deprecated
+CATALOGUE = [
+    ("Number Slider", "Params", "Input", "Slider", None, None, False),
+    ("Panel", "Params", "Input", "Panel", None, None, False),
+    ("Boolean Toggle", "Params", "Input", "Toggle", None, None, False),
+    ("Value List", "Params", "Input", "List", None, None, False),
+    *[(n, "Params", "Geometry", k, None, None, False) for n, k in
+      (("Point", "Pt"), ("Curve", "Crv"), ("Circle", "Circle"), ("Line", "Line"), ("Rectangle", "Rec"), ("Box", "Box"))],
+    *[(n, "Params", "Primitive", k, None, None, False) for n, k in
+      (("Number", "Num"), ("Integer", "Int"), ("Boolean", "Bool"), ("Text", "Txt"))],
+    ("Circle", "Curve", "Primitive", "Cir", "Plane/P Radius/R", "Circle/C", False),
+    ("Line", "Curve", "Primitive", "Ln", "Start_Point/A End_Point/B", "Line/L", False),
+    ("Rectangle", "Curve", "Primitive", "Rectangle", "Plane/P", "Rectangle/R", False),
+    ("Interpolate", "Curve", "Spline", "IntCrv", "Vertices/V", "Curve/C", False),
+    ("Length", "Curve", "Analysis", "Len", "Curve/C", "Length/L", False),
+    ("Merge", "Sets", "Tree", "Merge", "Data_1/D1 Data_2/D2", "Result/R", False),
+    ("Merge", "Sets", "Tree", "Merge", "A/A B/B", "Result/R", True),
+    ("Old Merge", "Sets", "Tree", "M", "A/A", "R/R", True),
+    ("Stream Filter", "Sets", "Tree", "Filter", "Gate/G", "Stream/S", False),
+    ("Series", "Sets", "Sequence", "Series", "Start/S Step/N Count/C", "Series/S", False),
+    ("Range", "Sets", "Sequence", "Range", "Domain/D Steps/N", "Range/R", False),
+    ("Repeat Data", "Sets", "Sequence", "Repeat", "Data/D Length/L", "Data/D", False),
+    ("Cull Pattern", "Sets", "Sequence", "Cull", "List/L Cull_Pattern/P", "List/L", False),
+    ("Partition List", "Sets", "List", "Partition", "List/L Size/S", "Chunks/C", False),
+    ("Cross Reference", "Sets", "List", "CrossRef", "List_(A)/A List_(B)/B", "List_(A)/A List_(B)/B", False),
+    ("Addition", "Maths", "Operators", "A+B", "A/A B/B", "Result/R", False),
+    ("Addition", "Maths", "Operators", "Add", "A/A B/B", "Result/R", True),
+    ("C# Script", "Maths", "Script", "C#", "x/x y/y", "out/out a/a", False),
+    ("Script", "Maths", "Script", "Script", "x/x y/y", "out/out a/a", False),
+    ("Python 3 Script", "Maths", "Script", "Py3", "x/x y/y", "out/out a/a", False),
+    ("Move", "Transform", "Euclidean", "Move", "Geometry/G Motion/T", "Geometry/G Transform/X", False),
+    ("Rotate", "Transform", "Euclidean", "Rotate", "Geometry/G Angle/A Plane/P", "Geometry/G", False),
+    ("Mirror", "Transform", "Euclidean", "Mirror", "Geometry/G Plane/P", "Geometry/G", False),
+    ("Mirror", "Transform", "Euclidean", "Mirror", "Geometry/G", "Geometry/G", True),
+    ("Scale", "Transform", "Affine", "Scale", "Geometry/G Center/C Factor/F", "Geometry/G", False),
+    ("Rotate", "Vector", "Vector", "VRot", "Vector/V", "Vector/V", False),
+    ("Unit X", "Vector", "Vector", "X", "Factor/F", "Unit_vector/V", False),
+    ("Construct Point", "Vector", "Point", "Pt", "X_coordinate/X Y_coordinate/Y Z_coordinate/Z", "Point/Pt", False),
+    ("Distance", "Vector", "Point", "Dist", "Point_A/A Point_B/B", "Distance/D", False),
+    *[(f"{n} Plane", "Vector", "Plane", n, "Origin/O", "Plane/P", False) for n in ("XY", "XZ", "YZ")],
+    ("Rectangular", "Vector", "Grid", "RecGrid", "Plane/P Size_X/Sx Size_Y/Sy Extent_X/Ex Extent_Y/Ey", "Cells/C Points/P", False),
+    ("Hexagonal", "Vector", "Grid", "HexGrid", "Plane/P Size/S Extent_X/Ex Extent_Y/Ey", "Cells/C Points/P", False),
+    ("Cylinder", "Surface", "Primitive", "Cyl", "Base/B Radius/R Length/L", "Cylinder/C", False),
+    ("Sphere", "Surface", "Primitive", "Sph", "Base/B Radius/R", "Sphere/S", False),
+    ("Center Box", "Surface", "Primitive", "Box", "Base/B X/X Y/Y Z/Z", "Box/B", False),
+    ("Revolution", "Surface", "Freeform", "RevSrf", "Profile_curve/P Axis/A", "Surface/S", False),
+    ("Area", "Surface", "Analysis", "Area", "Geometry/G", "Area/A Centroid/C", False),
+    ("Solid Union", "Intersect", "Shape", "SUnion", "Breps/B", "Result/R", False),
+]
+GUIDS = {("Panel", "Params"): "59e0b89a-e487-49f8-bab8-b5bab16be14c",
+         ("Number Slider", "Params"): "57da07bd-ecab-415d-9d86-af36d7073abc",
+         ("C# Script", "Maths"): "b6ba1144-02d6-4a2d-b53c-ec62e290eeb7",
+         ("Script", "Maths"): "c9b2d725-6f87-4b07-af90-bd9aefef68eb"}
+ALIAS = {"python": "Maths/Script", "python script": "Maths/Script", "ghpython": "Maths/Script", "python 3 script": "Maths/Script",
+         "c#": "C# Script", "csharp": "C# Script", "csharp script": "C# Script", "slider": "Number Slider",
+         "numberslider": "Number Slider", "plane": "XY Plane", "xyplane": "XY Plane", "xy": "XY Plane", "xzplane": "XZ Plane",
+         "xz": "XZ Plane", "yzplane": "YZ Plane", "yz": "YZ Plane", "cube": "Params/Box", "rect": "Params/Rectangle",
+         "circ": "Params/Circle", "ln": "Params/Line", "cyl": "Cylinder", "pt": "Params/Point", "crv": "Params/Curve",
+         "num": "Number", "int": "Integer", "bool": "Boolean", "str": "Text", "string": "Text", "filter": "Stream Filter",
+         "streamfilter": "Stream Filter"}
+SCRIPTS = ("C# Script", "Script", "Python 3 Script")
+VARIABLE = SCRIPTS + ("Merge",)
+
+
+class Kind:
+    def __init__(self, row):
+        self.name, self.category, self.sub, self.nick, inputs, outputs, self.deprecated = row
+        self.is_param = inputs is None
+        self.inputs, self.outputs = ports(inputs or ""), ports(outputs or "")
+        key = (self.name, self.category)
+        self.guid = GUIDS.get(key) if not self.deprecated and key in GUIDS else \
+            str(uuid.uuid5(uuid.NAMESPACE_OID, "/".join(map(str, row))))
+
+    def card(self):
+        return {"name": self.name, "use": f"{self.category}/{self.name}", "category": self.category, "subcategory": self.sub,
+                "role": "parameter" if self.is_param else "component", "plugin": None, "guid": self.guid,
+                "deprecated": self.deprecated, "description": self.name, "upgradeTo": None, "upgradeToGuid": None}
+
+
+KINDS = [Kind(row) for row in CATALOGUE]
+
+
+class Refusal(Exception):
+    def __init__(self, error, **extra):
+        super().__init__(error)
+        self.reply = {"success": False, "error": error, **extra}
+
+
+def new_port(name, nick=None):
+    return {"name": name, "nick": nick or name, "sources": [], "mapping": "none", "simplify": False, "reverse": False,
+            "type": "object"}
+
+
+class Obj:
+    def __init__(self, kind, x, y):
+        self.id, self.kind, self.x, self.y = str(uuid.uuid4()), kind, x, y
+        self.nick, self.enabled, self.hidden = kind.nick, True, False
+        self.inputs = [new_port(*p) for p in kind.inputs] or ([new_port(kind.name)] if kind.is_param else [])
+        self.outputs = [new_port(*p) for p in kind.outputs]
+        self.value = {"Number Slider": 0.5, "Boolean Toggle": False, "Panel": ""}.get(kind.name)
+        self.low, self.high, self.decimals = 0.0, 1.0, 3
+        self.items = [{"name": n, "value": v} for n, v in (("One", "1"), ("Two", "2"), ("Three", "3"))]
+        self.source = ""
+        self.level, self.message, self.trees = "Blank", None, []
+
+    @property
+    def is_script(self):
+        return self.kind.name in SCRIPTS
+
+
+def branches(sources):
+    out = {}
+    for tree in sources:
+        for path, items in tree.items():
+            out.setdefault(path, []).extend(items)
+    return out
+
+
+def modified(tree, port):
+    if port["mapping"] == "graft":
+        return {path + (i,): [item] for path, items in tree.items() for i, item in enumerate(items)}
+    if port["mapping"] == "flatten":
+        return {(0,): [item for items in tree.values() for item in items]} if tree else {}
+    return tree
+
+
+def matched(a, b, combine):
+    out = {}
+    pa, pb = list(a.items()), list(b.items())
+    if not pa or not pb:
+        return {}
+    longer = pa if len(pa) >= len(pb) else pb
+    for i in range(len(longer)):
+        left, right = pa[min(i, len(pa) - 1)][1], pb[min(i, len(pb) - 1)][1]
+        out[longer[i][0]] = [combine(left[min(k, len(left) - 1)], right[min(k, len(right) - 1)])
+                             for k in range(max(len(left), len(right)))]
+    return out
+
+
+def show(item):
+    return f"{item:g}" if isinstance(item, float) else str(item)
+
+
+def number(item):
+    try:
+        return float(item)
+    except (TypeError, ValueError):
+        return None
+
+
+def path_text(path):
+    return "{" + ";".join(map(str, path)) + "}"
+
+
+def reads(function):
+    """Runs on the fake's UI thread, so it waits out a solve."""
+    @functools.wraps(function)
+    def inner(self, a):
+        with self.ui:
+            return function(self, a)
+    return inner
+
+
+def edits(function):
+    """An edit: one undo step, rolled back on a refusal, then a solve."""
+    @functools.wraps(function)
+    def inner(self, a):
+        with self.ui:
+            before = copy.deepcopy((self.objects, self.groups))
+            try:
+                reply = function(self, a)
+            except Refusal:
+                self.objects, self.groups = before
+                raise
+            if self.state((self.objects, self.groups)) != self.state(before):
+                self.undo_stack.append(before)
+                self.redo_stack.clear()
+                reply["undo"] = f"Cordyceps: {self.tool} {self.action}"
+                if self.solver_on and not self.locked:
+                    self.solve_now()
+                else:
+                    reply["solve"] = {"state": self.refusal_state(), "remedy": "gh_document(action='solver', enabled=true)"}
+            return reply
+    return inner
+
+
+class Fake:
+    """The simulated host. `faults` plants a defect by name, to prove a check would catch it."""
+
+    def __init__(self, faults=(), pace=0.05):
+        self.faults, self.pace = set(faults), pace
+        self.contract = read_contract()
+        self.ui = threading.RLock()
+        self.document = {"id": str(uuid.uuid4()), "name": "Untitled"}
+        self.path = None
+        self.objects, self.groups = {}, {}
+        self.undo_stack, self.redo_stack, self.snapshots = [], [], {}
+        self.solver_on, self.locked, self.aborted = True, False, False
+        self.solving_since, self.escape = None, threading.Event()
+        self.commands, self.log, self.calls = 0, [], []
+        self.rhino, self.rhino_undo = {"objects": {}, "layers": ["Default"], "current": "Default"}, []
+        self.locked_layers, self.lights, self.materials = set(), {}, {}
+        self.drop_next_reply = False
+
+    # ---- plumbing ----
+
+    @staticmethod
+    def state(pair):
+        objects, groups = pair
+        keep = ("nick", "x", "y", "enabled", "hidden", "inputs", "outputs", "value", "low", "high", "decimals", "items", "source")
+        return {i: {k: getattr(o, k) for k in keep} for i, o in objects.items()}, groups
+
+    def refusal_state(self):
+        return "solutions_locked" if self.locked else "solver_disabled"
+
+    def handle(self, tool, a):
+        self.commands += "lost-count" not in self.faults or self.commands % 5 != 0
+        self.calls.append((tool, dict(a)))
+        if tool not in self.contract:
+            raise LookupError(f"Tool not found: {tool}")
+        names, actions = self.contract[tool]
+        unknown = [k for k in a if k not in names]
+        if unknown:
+            told = ", ".join(f"'{k}'" + next((f" (did you mean '{n}'?)" for n in names if n.lower() == k.lower()), "") for k in unknown)
+            return {"success": False, "error": f"Unknown argument{'s' if len(unknown) > 1 else ''}: {told}. Valid parameters: {', '.join(names)}"}
+        action = a.get("action")
+        if action not in actions:
+            return {"success": False, "error": f"Unknown action: '{action}'"}
+        method = getattr(self, f"{tool}__{action}", None)
+        if method is None:
+            raise LookupError(f"the fake does not implement {tool} {action}")
+        self.tool, self.action = tool, action
+        try:
+            reply = method(a)
+        except Refusal as ex:
+            reply = ex.reply
+        reply = json.loads(json.dumps(reply))
+        if (tool, action) != ("gh_inspect", "connection"):
+            block = {"document": self.document["name"], "ui": "responsive", "solving": self.solving_since is not None}
+            reply["host_status" if "status" in reply else "status"] = block
+        return reply
+
+    # ---- solving ----
+
+    def evaluate(self, delay=0.0):
+        done, visiting = {}, set()
+
+        def output(obj, index):
+            run(obj)
+            return obj.trees[index] if index < len(obj.trees) else {}
+
+        def gather(port):
+            return modified(branches([output(self.objects[s], i) for s, i in port["sources"] if s in self.objects]), port)
+
+        def run(obj):
+            nonlocal delay
+            if obj.id in done or obj.id in visiting:
+                return
+            visiting.add(obj.id)
+            obj.level, obj.message = "Blank", None
+            inputs = [gather(p) for p in obj.inputs]
+            if obj.enabled:
+                obj.trees = self.compute(obj, inputs)
+                delay = max(delay, getattr(obj, "delay", 0) if obj.source.find("Sleep") >= 0 else 0)
+            obj.input_trees = inputs
+            done[obj.id] = True
+        for obj in list(self.objects.values()):
+            run(obj)
+        return delay
+
+    def compute(self, obj, trees):
+        name = obj.kind.name
+        one = lambda v: {(0,): [v]}
+        if obj.kind.is_param:
+            if obj.inputs[0]["sources"]:
+                tree = trees[0]
+                if name == "Number":
+                    if any(number(i) is None for items in tree.values() for i in items):
+                        obj.level, obj.message = "Error", "Data conversion failed from Text to Number"
+                        return [{}]
+                return [tree]
+            if name in ("Number Slider", "Boolean Toggle"):
+                return [one(obj.value)]
+            if name == "Value List":
+                return [one(obj.items[0]["value"])]
+            return [one(obj.value)] if name == "Panel" and obj.value else [{}]
+        if name == "Series":
+            got = [next(iter(t.values()))[0] if t else d for t, d in zip(trees, (0.0, 1.0, 10.0))]
+            return [{(0,): [float(got[0]) + i * float(got[1]) for i in range(int(float(got[2])))]}]
+        if name == "Partition List" and all(trees):
+            items = [i for v in trees[0].values() for i in v]
+            sizes, out, at, k = [int(s) for v in trees[1].values() for s in v], {}, 0, 0
+            while at < len(items):
+                out[(0, k)] = items[at:at + sizes[k % len(sizes)]]
+                at += sizes[k % len(sizes)]
+                k += 1
+            return [out]
+        if name == "Addition" and all(trees):
+            return [matched(trees[0], trees[1], lambda p, q: (number(p) or 0) + (number(q) or 0))]
+        if name == "Construct Point":
+            return [{p: [f"{{{show(i)}, 0, 0}}" for i in v] for p, v in (trees[0] or {(0,): [0.0]}).items()}]
+        if name == "Unit X":
+            return [{p: [f"{{{show(i)}, 0, 0}}" for i in v] for p, v in (trees[0] or {(0,): [1.0]}).items()}]
+        if name == "Move":
+            if not trees[0]:
+                obj.level, obj.message = "Warning", "Input parameter G failed to collect data"
+                return [{}, {}]
+            return [matched(trees[0], trees[1] or {(0,): ["z"]}, lambda p, q: f"{p}+{q}"), {}]
+        if name == "Circle":
+            return [{p: [f"Circle(R:{show(i)})" for i in v] for p, v in (trees[1] or {(0,): [1.0]}).items()}]
+        if name == "Merge":
+            return [branches(trees)]
+        if obj.is_script:
+            return self.run_script(obj, trees)
+        return [{} for _ in obj.outputs]
+
+    def run_script(self, obj, trees):
+        first = {p["nick"]: (next(iter(t.values()))[0] if t else None) for p, t in zip(obj.inputs, trees)}
+        match = re.search(r"\ba = (.*?);?\s*$", obj.source, re.M)
+        value = None
+        if match:
+            text = match.group(1)
+            literal = re.fullmatch(r'"(.*)"', text)
+            told = re.fullmatch(r'str\((\w+)\) \+ "(.*)"', text)
+            if literal:
+                value = literal.group(1)
+            elif told:
+                value = str(first.get(told.group(1))) + told.group(2)
+            elif re.fullmatch(r"\w+", text):
+                value = first.get(text)
+            elif re.fullmatch(r"\w+( \+ \w+)+", text):
+                value = sum(float(first.get(n) or 0) for n in text.split(" + "))
+        if "TryGetCode" in obj.source:
+            return [{(0,): self.probe_lines()} if p["name"] == "a" else {} for p in obj.outputs]
+        if "DOES_NOT_COMPILE" in obj.source:
+            obj.level, obj.message = "Error", "CS0103 The name 'DOES_NOT_COMPILE' does not exist in the current context"
+            value = None
+        obj.delay = float(first.get("x") or 0) if "Sleep" in obj.source else 0
+        return [{(0,): [value]} if p["name"] == "a" and value is not None else {} for p in obj.outputs]
+
+    def probe_lines(self):
+        """What the #52 probe script would print if diagnostics are filled in by the rebuild."""
+        for obj in self.objects.values():
+            if "DOES_NOT_COMPILE" in obj.source:
+                return ["TryGetCode: True", "diagnostics: 1", "Error CS0103 the name does not exist"]
+        return ["TryGetCode: True", "diagnostics: 0"]
+
+    def solve_now(self):
+        self.evaluate()
+        self.aborted = False
+
+    def start_solve(self):
+        """Begin a solve on its own thread, holding the UI for as long as its scripts sleep."""
+        started, finished = threading.Event(), threading.Event()
+        result = {}
+
+        def body():
+            with self.ui:
+                self.solving_since = time.time()
+                self.escape.clear()
+                started.set()
+                delay = self.evaluate()
+                result["aborted"] = self.escape.wait(delay * self.pace) if delay else False
+                self.aborted = result["aborted"]
+                result["ms"] = int(delay * 1000) + 5
+                self.solving_since = None
+                finished.set()
+        threading.Thread(target=body, daemon=True).start()
+        started.wait()
+        return finished, result
+
+    def waited(self, a):
+        if self.locked or not self.solver_on:
+            return {"state": self.refusal_state(), "remedy": "a human must unlock it" if self.locked else "solver enabled=true"}
+        finished, result = self.start_solve()
+        if not finished.wait(float(a.get("timeout") or 30) * self.pace):
+            return {"state": "over_budget", "remedy": "Cordyceps cannot cancel a solve"}
+        if result["aborted"]:
+            return {"state": "aborted", "remedy": "a human stopped it with Escape", "elapsedMs": result["ms"]}
+        counts = self.counts()
+        return {"state": "completed", "elapsedMs": result["ms"], "solveMs": result["ms"] - 1,
+                "errors": counts["error"], "warnings": counts["warning"]}
+
+    # ---- resolving ----
+
+    def is_default(self, thing):
+        return thing.nick == thing.kind.nick
+
+    def find(self, spec, removing=False, groups=False):
+        spec = "" if spec is None else str(spec)
+        if spec in self.objects:
+            return self.objects[spec]
+        if spec in self.groups:
+            if groups:
+                return self.groups[spec]
+            raise Refusal(f"'{spec}' is a group; this action works on components and parameters, not groups")
+        if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f-]{27}", spec):
+            raise Refusal(f"Component not found: {spec}")
+        if re.fullmatch(r"[0-9a-f]{8,}", spec):
+            hits = [o for o in list(self.objects.values()) + list(self.groups.values())
+                    if (o["id"] if isinstance(o, dict) else o.id).startswith(spec)]
+            if len(hits) == 1:
+                return self.find(hits[0]["id"] if isinstance(hits[0], dict) else hits[0].id, removing, groups)
+        hits = [o for o in self.objects.values() if o.nick == spec]
+        defaults = [o for o in hits if self.is_default(o)]
+        if len(hits) > 1:
+            raise Refusal(f"'{spec}' is the nickname of {len(hits)} objects: "
+                          + ", ".join(f"{o.id[:8]} {o.kind.name}" for o in hits) + "; name one by its id")
+        if hits and removing and defaults and "default-removes" not in self.faults:
+            short = hits[0].id[:8]
+            raise Refusal(f"'{spec}' is the default nickname of {short} {hits[0].kind.name}, which every new {hits[0].kind.name} "
+                          f"gets, so it never selects what this action removes. Pass id '{short}', or name it first")
+        if hits:
+            return hits[0]
+        if any(g["name"] == spec for g in self.groups.values()):
+            raise Refusal(f"'{spec}' is a group; group actions take its name, and delete, move, rename take its id")
+        near = [o.nick for o in self.objects.values() if spec and (o.nick.startswith(spec) or spec.startswith(o.nick))
+                and not (removing and self.is_default(o))]
+        raise Refusal(f"No object named '{spec}'." + (f" Did you mean '{near[0]}'?" if near else ""))
+
+    def group(self, spec):
+        spec = str(spec)
+        hits = [g for g in self.groups.values() if g["name"] == spec or g["id"].startswith(spec)]
+        if len(hits) == 1:
+            return hits[0]
+        if spec in self.objects:
+            raise Refusal(f"Object is not a group: {spec}")
+        near = [g["name"] for g in self.groups.values() if g["name"].lower() == spec.lower()]
+        raise Refusal(f"No group named '{spec}'." + (f" Did you mean '{near[0]}'?" if near else ""))
+
+    def port(self, obj, spec, inputs=True, prefix=""):
+        side = obj.inputs if inputs else (obj.outputs or obj.inputs)
+        word = "input" if inputs else "output"
+        spec = "" if spec is None else str(spec)
+        if not spec:
+            if obj.kind.is_param:
+                return 0
+            raise Refusal(f"{prefix}'{'targetParam' if inputs else 'sourceParam'}' is required for a component — name a port")
+        listing = ", ".join(f"{i} {p['nick']} ({p['name']})" for i, p in enumerate(side))
+        if re.fullmatch(r"-?\d+", spec):
+            if 0 <= int(spec) < len(side):
+                return int(spec)
+            raise Refusal(f"{prefix}Parameter index {spec} is out of range for the {word} side (0-{len(side) - 1}). Available: {listing}")
+        for i, p in enumerate(side):
+            if spec.lower() in (p["nick"].lower(), p["name"].lower()):
+                return i
+        for i, p in enumerate(side):
+            if spec.lower() in p["name"].lower():
+                if "partial-ports" in self.faults:
+                    return i
+                raise Refusal(f"{prefix}Parameter '{spec}' not found on the {word} side of '{obj.nick}'. … partial names are not "
+                              f"matched. Did you mean '{p['nick']}' ({i} {p['nick']} ({p['name']}))? Available: {listing}")
+        raise Refusal(f"{prefix}Parameter '{spec}' not found on the {word} side of '{obj.nick}'. Available: {listing}")
+
+    def kind(self, spec):
+        spec = str(spec)
+        if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f-]{27}", spec):
+            hit = [k for k in KINDS if k.guid == spec]
+            if hit:
+                return hit[0]
+            raise Refusal("not installed", code="guid_not_installed", matchCount=0, matches=[], suggestions=[])
+        spec = ALIAS.get(spec.lower(), spec)
+        qualified = re.fullmatch(r"(.+) \((\w+)\)", spec)
+        parts = [qualified.group(2), qualified.group(1)] if qualified else spec.split("/")
+        if len(parts) > 1 and parts[0].lower() not in {k.category.lower() for k in KINDS}:
+            raise Refusal(f"No category {parts[0]}", code="unknown_category", matchCount=0, matches=[], suggestions=[])
+        hits = [k for k in KINDS if k.name.lower() == parts[-1].lower()
+                and (len(parts) < 2 or k.category.lower() == parts[0].lower()) and (len(parts) < 3 or k.sub.lower() == parts[1].lower())]
+        hits = [k for k in hits if not k.deprecated] or hits
+        if len(hits) == 1:
+            return hits[0]
+        if hits:
+            raise Refusal(f"'{spec}' is ambiguous", code="ambiguous_name", matchCount=len(hits),
+                          matches=[k.card() for k in hits], suggestions=[k.card() for k in hits])
+        near = [k.card() for k in KINDS if parts[-1].lower() in k.name.lower()]
+        raise Refusal(f"No type named '{spec}'", code="unknown_type", matchCount=0, matches=[], suggestions=near)
+
+    # ---- gh_canvas ----
+
+    def card(self, o):
+        card = {"id": o.id, "name": o.kind.name, "nickname": o.nick, "type": o.kind.name.replace(" ", ""), "x": o.x, "y": o.y,
+                "category": o.kind.category, "subcategory": o.kind.sub, "role": "parameter" if o.kind.is_param else "component"}
+        if o.kind.is_param:
+            card.update(sourceCount=len(o.inputs[0]["sources"]), recipientCount=self.recipients(o.id))
+        else:
+            card.update(inputCount=len(o.inputs), outputCount=len(o.outputs), runtimeMessageLevel=o.level)
+        return card
+
+    def recipients(self, id_, index=0):
+        return sum((id_, index) in map(tuple, p["sources"]) for o in self.objects.values() for p in o.inputs)
+
+    @staticmethod
+    def mods(p):
+        return {k: p[k] for k in ("mapping", "simplify", "reverse")}
+
+    @edits
+    def gh_canvas__add(self, a):
+        kind = self.kind(a["type"])
+        o = Obj(kind, a["x"], a["y"])
+        o.nick = a.get("nickname") or o.nick
+        self.objects[o.id] = o
+        if kind.name == "Number Slider":
+            self.configure_slider(o, a)
+        return {"success": True, "id": o.id, "type": kind.name, "nickname": o.nick, "category": kind.category,
+                "subcategory": kind.sub, "role": "parameter" if kind.is_param else "component", "x": o.x, "y": o.y,
+                **({"deprecated": True, "warning": "deprecated"} if kind.deprecated else {})}
+
+    def configure_slider(self, o, a):
+        o.low, o.high = float(a.get("min", o.low)), float(a.get("max", o.high))
+        o.decimals = a.get("decimals", o.decimals)
+        value = float(a.get("value", o.value))
+        o.value = 0.5 if "slider-value" in self.faults and "min" in a else min(max(value, o.low), o.high)
+        return {"success": True, "id": o.id, "type": "slider", "min": o.low, "max": o.high, "value": o.value, "decimals": o.decimals}
+
+    @edits
+    def gh_canvas__constant(self, a):
+        o = Obj(self.kind("Panel"), a["x"], a["y"])
+        o.value, o.nick = str(a["value"]), a.get("nickname") or o.nick
+        self.objects[o.id] = o
+        return {"success": True, "id": o.id, "type": "Panel", "value": o.value, "nickname": o.nick, "x": o.x, "y": o.y}
+
+    def many(self, specs, act, removing=False, groups=True):
+        results, seen = [], {}
+        for i, spec in enumerate(specs):
+            try:
+                thing = self.find(spec, removing, groups)
+                id_ = thing["id"] if isinstance(thing, dict) else thing.id
+                entry = {"id": id_, "success": True}
+                if id_ in seen:
+                    entry["note"] = f"same object as entry {seen[id_]}"
+                seen.setdefault(id_, i)
+                results.append((entry, thing if "note" not in entry else None))
+            except Refusal as ex:
+                results.append(({"id": spec, "success": False, "error": str(ex)}, None))
+        for _, thing in results:
+            if thing is not None:
+                act(thing)
+        entries = [e for e, _ in results]
+        good = sum(e["success"] for e in entries)
+        ok = good == len(entries) or "silent-ids" in self.faults
+        return {"success": ok, "total": len(entries), "succeeded": good, "failed": len(entries) - good, "results": entries,
+                **({} if ok else {"error": next(e["error"] for e in entries if not e["success"])})}
+
+    def specs(self, a):
+        return json.loads(a["ids"]) if a.get("ids") else [a["id"]]
+
+    @edits
+    def gh_canvas__delete(self, a):
+        gone = []
+
+        def drop(thing):
+            id_ = thing["id"] if isinstance(thing, dict) else thing.id
+            gone.append(id_)
+            self.objects.pop(id_, None)
+            self.groups.pop(id_, None)
+        reply = self.many(self.specs(a), drop, removing=True)
+        for o in self.objects.values():
+            for p in o.inputs:
+                p["sources"] = [s for s in p["sources"] if s[0] not in gone]
+        for g in self.groups.values():
+            g["members"] = [m for m in g["members"] if m not in gone]
+        return {**reply, "deletedIds": gone, "deleted": gone[0] if gone else None}
+
+    @edits
+    def gh_canvas__move(self, a):
+        moves = json.loads(a["moves"]) if a.get("moves") else [a]
+        results, seen = [], {}
+        for i, m in enumerate(moves):
+            try:
+                thing = self.find(m["id"], groups=True)
+                id_ = thing["id"] if isinstance(thing, dict) else thing.id
+                if id_ in seen:
+                    raise Refusal(f"same object as entry {seen[id_]}: give one position per object")
+                seen[id_] = i
+                if not isinstance(thing, dict):
+                    thing.x, thing.y = m["x"], m["y"]
+                results.append({"id": id_, "success": True})
+            except Refusal as ex:
+                if not a.get("moves"):
+                    raise
+                results.append({"id": m["id"], "success": False, "error": str(ex)})
+        ok = all(r["success"] for r in results)
+        return {"success": ok, "results": results, "id": results[0]["id"], **({} if ok else {"error": "some entries failed"})}
+
+    @edits
+    def gh_canvas__rename(self, a):
+        o = self.find(a["id"])
+        o.nick = a["nickname"]
+        return {"success": True, "id": o.id, "nickname": o.nick}
+
+    @reads
+    def gh_canvas__search(self, a):
+        hits = [k for k in KINDS if a["query"].lower() in k.name.lower()]
+        return {"success": True, "count": len(hits), "totalMatches": len(hits), "components": [k.card() for k in hits]}
+
+    @reads
+    def gh_canvas__list(self, a):
+        found = list(self.objects.values())
+        if a.get("group"):
+            found = [self.objects[m] for m in self.group(a["group"])["members"] if m in self.objects]
+        return {"success": True, "count": len(found), "components": [self.card(o) for o in found]}
+
+    @reads
+    def gh_canvas__info(self, a):
+        o = self.find(a["id"])
+        card = {"success": True, **self.card(o)}
+        if o.kind.is_param:
+            return {**card, "dataCount": 0, "modifiers": self.mods(o.inputs[0])}
+        card["inputs"] = [{"name": p["name"], "nickname": p["nick"], "type": p["type"], "sourceCount": len(p["sources"]),
+                           "optional": False, "modifiers": self.mods(p)} for p in o.inputs]
+        card["outputs"] = [{"name": p["name"], "nickname": p["nick"], "type": p["type"], "recipientCount": self.recipients(o.id, i),
+                            "modifiers": self.mods(p)} for i, p in enumerate(o.outputs)]
+        return card
+
+    @reads
+    def gh_canvas__get(self, a):
+        o = self.find(a["id"])
+        value = o.items[0]["value"] if o.kind.name == "Value List" else o.value
+        return {"success": True, "id": o.id, "name": o.kind.name, "nickname": o.nick, "valueType": "slider", "value": value}
+
+    @edits
+    def gh_canvas__set(self, a):
+        o = self.find(a["id"])
+        if o.kind.name == "Number Slider":
+            value = float(a["value"])
+            if not o.low <= value <= o.high:
+                raise Refusal(f"Value {value:g} out of range [{o.low:g}, {o.high:g}]")
+            o.value = value
+        else:
+            o.value = a["value"] == "true" if o.kind.name == "Boolean Toggle" else a["value"]
+        return {"success": True, "id": o.id, "type": "slider", "value": o.value}
+
+    @edits
+    def gh_canvas__config(self, a):
+        o = self.find(a["id"])
+        if o.kind.name == "Number Slider":
+            return self.configure_slider(o, a)
+        items = json.loads(a["items"])
+        if not items:
+            raise Refusal("Invalid items JSON: expected an array")
+        o.items = items
+        return {"success": True, "id": o.id, "type": "value_list", "itemCount": len(items), "items": items}
+
+    @edits
+    def gh_canvas__preview(self, a):
+        return self.many(self.specs(a), lambda o: setattr(o, "hidden", a["enabled"] == "false"), groups=False)
+
+    @edits
+    def gh_canvas__enable(self, a):
+        return self.many(self.specs(a), lambda o: setattr(o, "enabled", a["enabled"] != "false"), groups=False)
+
+    @reads
+    def gh_canvas__zoom(self, a):
+        return {"success": True}
+
+    @edits
+    def gh_canvas__modifier(self, a):
+        o = self.find(a["id"])
+        inputs = a.get("side") != "output"
+        p = (o.inputs if inputs or o.kind.is_param else o.outputs)[self.port(o, a.get("param"), inputs)]
+        write = {k: a[k] for k in ("mapping", "simplify", "reverse") if k in a}
+        for k, v in write.items():
+            p[k] = v if k == "mapping" else v == "true"
+        if "partial-resets" in self.faults and write and "mapping" not in write:
+            p["mapping"] = "none"
+        return {"success": True, "id": o.id, "param": p["name"], "mode": "write" if write else "read", "modifiers": self.mods(p)}
+
+    @edits
+    def gh_canvas__zoomable(self, a):
+        operation, index = a["operation"], a.get("index", -1)
+        o = self.find(a["id"])
+        if o.kind.name not in VARIABLE:
+            raise Refusal("Component does not support variable parameters")
+        side = o.inputs
+        if operation == "remove" and index >= len(side):
+            raise Refusal(f"Invalid index {index}", currentCount=len(side), suggestion="use a valid index")
+        count = a.get("count", -1)
+        gone = {"remove": side[index:][:1], "set_count": side[max(count, 0):]}.get(operation, [])
+        self.guard_removal(a["id"], gone)
+        base = {"success": True, "id": o.id, "operation": operation, "side": "input"}
+        script = {} if not o.is_script else {"rebuilt": True, "verified": True}
+        if operation == "add":
+            side.append(new_port(f"Data {len(side) + 1}", f"D{len(side) + 1}") if not o.is_script else new_port("xyzuvw"[len(side)]))
+            return {**base, "index": len(side) - 1, "parameterName": side[-1]["name"], "newCount": len(side), **script}
+        if operation == "remove":
+            side.remove(gone[0])
+            return {**base, "index": index, "removedParameterName": gone[0]["name"], "newCount": len(side), **script}
+        if count == len(side):
+            return {**base, "count": count, "message": "Already at target count",
+                    **({"rebuilt": False, "rebuildSkipped": "nothing changed"} if script else {})}
+        if count == 0 and not o.is_script:
+            if "no-rollback" in self.faults:
+                del side[1:]
+                return {"success": False, "rolledBack": True,
+                        "error": "set_count could not reach 0 input parameters: every change was rolled back."}
+            raise Refusal("set_count could not reach 0 input parameters: 1 left. Nothing was changed: every change this call had made "
+                          "was rolled back.", rolledBack=True)
+        while len(side) > count:
+            side.pop()
+        while len(side) < count:
+            side.append(new_port(f"Data {len(side) + 1}", f"D{len(side) + 1}"))
+        return {**base, "targetCount": count, "actualCount": count, "added": 0, "removed": 0, "errors": None, **script}
+
+    def guard_removal(self, spec, gone, sides="input"):
+        if gone:
+            try:
+                self.find(spec, removing=True)
+            except Refusal as ex:
+                plural = "s" if len(gone) > 1 else ""
+                raise Refusal(f"This call removes {sides}{plural} " + ", ".join(f"'{p['nick']}'" for p in gone)
+                              + f", and every wire on {'them' if plural else 'it'}, so nothing was changed. {ex}") from ex
+
+    @reads
+    def gh_canvas__bake(self, a):
+        o = self.find(a["id"])
+        self.save_rhino()
+        self.make_layer(a.get("layer") or "Default")
+        made = [self.draw(a.get("layer") or "Default") for items in o.trees[0].values() for _ in items]
+        return {"success": True, "bakedCount": len(made), "layer": a.get("layer") or "Default", "objectIds": made}
+
+    # groups
+
+    def members(self, ids):
+        found, bad = [], []
+        for i, spec in enumerate(ids):
+            try:
+                thing = self.find(spec, groups=True)
+                found.append(thing["id"] if isinstance(thing, dict) else thing.id)
+            except Refusal as ex:
+                bad.append(f"ids[{i}] '{spec}': {ex}")
+        if bad:
+            raise Refusal(f"Nothing was changed: {len(bad)} of {len(ids)} ids did not resolve. " + " ".join(bad))
+        return found
+
+    @edits
+    def gh_canvas__group_create(self, a):
+        g = {"id": str(uuid.uuid4()), "name": a["name"], "color": a.get("color"), "members": self.members(json.loads(a["ids"]))}
+        self.groups[g["id"]] = g
+        return {"success": True, "id": g["id"], "name": g["name"], "color": g["color"], "memberCount": len(g["members"]),
+                "memberIds": g["members"]}
+
+    @edits
+    def gh_canvas__group_add(self, a):
+        g, ids = self.group(a["id"]), self.members(json.loads(a["ids"]))
+        if g["id"] in ids:
+            raise Refusal(f"Nothing was changed: ids[{ids.index(g['id'])}] '{g['id']}' is the group itself; a group cannot contain itself")
+        new = [i for i in ids if i not in g["members"]]
+        g["members"] = g["members"] + new
+        return {"success": True, "groupId": g["id"], "groupName": g["name"], "addedCount": len(new), "addedIds": new}
+
+    @edits
+    def gh_canvas__group_remove(self, a):
+        g, ids = self.group(a["id"]), self.members(json.loads(a["ids"]))
+        gone = [i for i in ids if i in g["members"]]
+        g["members"] = [m for m in g["members"] if m not in gone]
+        return {"success": True, "removedCount": len(gone), "removedIds": gone, "notMembers": [i for i in ids if i not in gone]}
+
+    @reads
+    def gh_canvas__group_list(self, a):
+        return {"success": True, "count": len(self.groups), "groups": [
+            {"id": g["id"], "name": g["name"], "color": g["color"], "memberCount": len(g["members"]), "memberIds": g["members"]}
+            for g in self.groups.values()]}
+
+    @edits
+    def gh_canvas__group_rename(self, a):
+        g = self.group(a["id"])
+        old, g["name"] = g["name"], a["name"]
+        return {"success": True, "id": g["id"], "oldName": old, "name": g["name"]}
+
+    @edits
+    def gh_canvas__group_color(self, a):
+        g = self.group(a["id"])
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", a["color"]):
+            raise Refusal(f"Invalid color: {a['color']}")
+        g["color"] = a["color"]
+        return {"success": True, "id": g["id"], "color": g["color"]}
+
+    @edits
+    def gh_canvas__group_move(self, a):
+        g = self.group(a["id"])
+        for m in g["members"]:
+            if m in self.objects:
+                self.objects[m].x += a["dx"]
+                self.objects[m].y += a["dy"]
+        return {"success": True, "groupId": g["id"], "movedCount": len(g["members"])}
+
+    @edits
+    def gh_canvas__group_delete(self, a):
+        g = self.group(a["id"])
+        if a["id"] == "Group":
+            raise Refusal(f"'Group' is the default name of group {g['id'][:8]}, which every new group gets, so it never selects what "
+                          f"this action removes. Pass id '{g['id'][:8]}'")
+        del self.groups[g["id"]]
+        return {"success": True, "deleted": g["id"]}
+
+    # outline
+
+    def label(self, o):
+        clean = o.nick and not self.is_default(o) and "(" not in o.nick and " · " not in o.nick
+        return o.nick if clean else o.id[:8]
+
+    def line(self, o):
+        text = f"{self.label(o)} · {o.kind.name}"
+        if o.kind.name == "Number Slider":
+            text += f" = {show(float(o.value))} ({show(o.low)}..{show(o.high)})"
+        if o.kind.name == "Panel" and o.value and not o.inputs[0]["sources"]:
+            text += f' = "{o.value}"'
+        return text + (" · [disabled]" if not o.enabled else "") + (" · [preview off]" if o.hidden else "")
+
+    def health(self, o):
+        if o.level == "Error":
+            return "ERROR"
+        if o.level == "Warning":
+            return "WARNING"
+        if not o.kind.is_param and o.inputs and not any(p["sources"] for p in o.inputs) and o.kind.name == "Move":
+            return "DISCONNECTED"
+        return "OK"
+
+    def counts(self):
+        found = [self.health(o) for o in self.objects.values()]
+        return {"total": len(found), "ok": found.count("OK"), "error": found.count("ERROR"), "warning": found.count("WARNING"),
+                "disconnected": found.count("DISCONNECTED")}
+
+    def solver_text(self):
+        reasons = (["this document's solver is disabled"] if not self.solver_on else []) \
+            + (["Grasshopper's solver is disabled"] if self.locked else [])
+        if reasons:
+            return "off: " + " and ".join(reasons)
+        return "on; the last solution was aborted" if self.aborted else None
+
+    def busy(self):
+        if self.solving_since is not None:
+            raise Refusal("Grasshopper is solving; try again when it ends", solving=True, solving_since=self.solving_since, status={})
+
+    def gh_canvas__outline(self, a):
+        self.busy()
+        with self.ui:
+            depth = a.get("depth", 0)
+            if depth and not a.get("id"):
+                raise Refusal("depth only applies with id (an object's neighbourhood)")
+            if a.get("id"):
+                thing = self.find(a["id"], groups=True)
+                if isinstance(thing, dict):
+                    if depth:
+                        raise Refusal("depth only applies when id names an object; this id is a group, so omit depth")
+                    return self.group_detail([thing["id"]])
+                return {"success": True, "around": self.label(thing), "depth": depth or 1, "objects": [self.line(thing)]}
+            if a.get("group"):
+                text = str(a["group"])
+                return self.group_detail(json.loads(text) if text.startswith("[") else [text])
+            c, off = self.counts(), self.solver_text()
+            things = list(self.objects.values())
+            stale = (not self.solver_on or self.locked)
+            parts = [(len(things), "object"), (len(self.groups), "group"), (c["error"], "error"), (c["warning"], "warning")]
+            summary = " · ".join([f"{n} {w}{'' if n == 1 else 's'}" for n, w in parts] + [
+                f"{c['disconnected']} disconnected", f"{sum(not o.enabled for o in things)} disabled",
+                f"{len(things)} stale" if stale else "0 not solved", f"{sum(o.hidden for o in things)} preview off"])
+            return {"success": True, "document": self.document["name"], "summary": summary, "solver": off or "on",
+                    **({"note": "counts are from the last solution and may be out of date"} if stale else {}),
+                    "controls": [self.line(o) for o in things if o.kind.name == "Number Slider"],
+                    "groups": [self.group_line(g) for g in self.groups.values()],
+                    "disabled": [self.line(o) for o in things if not o.enabled],
+                    "ungrouped": [self.line(o) for o in things if o.enabled and o.kind.name != "Number Slider"], "next": "…"}
+
+    def group_line(self, g):
+        text = f"{g['name']} · group"
+        for m in g["members"]:
+            if m in self.groups:
+                text += f" · contains: {self.groups[m]['name']} ({len(self.groups[m]['members'])} objects)"
+        for other in self.groups.values():
+            both = set(g["members"]) & set(other["members"])
+            if other is not g and both:
+                text += f" · shares {len(both)} objects with {other['name']}"
+        return text
+
+    def group_detail(self, specs):
+        out = []
+        for spec in specs:
+            g = self.group(spec)
+            parent = next((p["name"] for p in self.groups.values() if g["id"] in p["members"]), None)
+            out.append({"group": g["name"], "id": g["id"][:8],
+                        "summary": f"{len(g['members'])} objects" + (f" · inside {parent}" if parent else ""),
+                        "objects": [self.line(self.objects[m]) for m in g["members"] if m in self.objects]})
+        return {"success": True, "groups": out}
+
+    # ---- gh_wire ----
+
+    def join(self, c):
+        ends = []
+        for word, key, inputs in (("Source: ", "source", False), ("Target: ", "target", True)):
+            try:
+                o = self.find(c[f"{key}Id"])
+            except Refusal as ex:
+                raise Refusal(word + str(ex)) from ex
+            ends.append((o, self.port(o, c.get(f"{key}Param"), inputs, word)))
+        (s, si), (t, ti) = ends
+        if (s.id, si) not in t.inputs[ti]["sources"]:
+            t.inputs[ti]["sources"] = t.inputs[ti]["sources"] + [(s.id, si)]
+        return {"success": True, "source": {"id": s.id}, "target": {"id": t.id}}
+
+    @edits
+    def gh_wire__connect(self, a):
+        if not a.get("connections"):
+            return self.join(a)
+        results = []
+        for c in json.loads(a["connections"]):
+            try:
+                results.append(self.join(c))
+            except Refusal as ex:
+                results.append({"success": False, "error": str(ex)})
+        ok = all(r["success"] for r in results)
+        return {"success": ok, "results": results, **({} if ok else {"error": "some connections failed"})}
+
+    @edits
+    def gh_wire__disconnect(self, a):
+        s = self.find(a["sourceId"])
+        si = self.port(s, a.get("sourceParam"), False, "Source: ")
+        try:
+            t = self.find(a["targetId"], removing=True)
+        except Refusal as ex:
+            raise Refusal(f"Target: {ex}") from ex
+        p = t.inputs[self.port(t, a.get("targetParam"), True, "Target: ")]
+        if (s.id, si) not in p["sources"]:
+            raise Refusal("No wire from that source", currentSources=[
+                {"componentId": i, "componentName": self.objects[i].kind.name, "param": "0"} for i, _ in p["sources"]])
+        p["sources"] = [x for x in p["sources"] if x != (s.id, si)]
+        return {"success": True, "disconnected": True}
+
+    @reads
+    def gh_wire__list(self, a):
+        only = self.find(a.get("componentId") or a["id"]).id if a.get("componentId") or a.get("id") else None
+        found = [{"source": {"componentId": s, "name": "", "param": str(i)}, "target": {"componentId": o.id, "name": "", "param": p["name"]}}
+                 for o in self.objects.values() for p in o.inputs for s, i in p["sources"] if only in (None, s, o.id)]
+        return {"success": True, "count": len(found), "connections": found}
+
+    @edits
+    def gh_wire__clear(self, a):
+        o = self.find(a["id"], removing=True)
+        cleared = sum(len(p["sources"]) for p in o.inputs)
+        for p in o.inputs:
+            p["sources"] = []
+        return {"success": True, "componentId": o.id, "clearedCount": cleared}
+
+    # ---- gh_document ----
+
+    @reads
+    def gh_document__info(self, a):
+        return {"success": True, "displayName": self.document["name"], "filePath": self.path, "isModified": True,
+                "solverEnabled": self.solver_on, "solutionsLocked": self.locked, "objectCount": len(self.objects),
+                "groupCount": len(self.groups), "snapshotCount": len(self.snapshots)}
+
+    @edits
+    def gh_document__clear(self, a):
+        count = len(self.objects)
+        self.objects, self.groups = {}, {}
+        return {"success": True, "removedCount": count, "solve": {"state": "scheduled"}}
+
+    def gh_document__solver(self, a):
+        with self.ui:
+            self.solver_on = a["enabled"] == "true"
+        if not self.solver_on:
+            return {"success": True, "solverEnabled": False}
+        solve = self.waited(a)
+        ok = solve["state"] == "completed"
+        return {"success": ok, "solverEnabled": True, "solve": solve, **({} if ok else {"error": f"it is {solve['state']}"})}
+
+    def gh_document__recompute(self, a):
+        self.busy()
+        solve = self.waited(a)
+        ok = solve["state"] == "completed"
+        return {"success": ok, "recomputed": ok, "solve": solve,
+                **({} if ok else {"error": f"The solve did not complete: it is {solve['state']}. See solve.remedy."})}
+
+    @reads
+    def gh_document__snapshot(self, a):
+        self.snapshots[a["name"]] = copy.deepcopy((self.objects, self.groups))
+        return {"success": True, "name": a["name"], "document": self.document["name"], "sizeBytes": 100,
+                "totalSnapshots": len(self.snapshots), "maxSnapshots": 20, "evicted": []}
+
+    def gh_document__snapshots(self, a):
+        return {"success": True, "count": len(self.snapshots), "maxSnapshots": 20, "snapshots": [
+            {"name": n, "document": self.document["name"], "documentId": self.document["id"], "focused": True, "sizeBytes": 100,
+             "createdAtUtc": "2026-01-01T00:00:00Z"} for n in list(self.snapshots)]}
+
+    @reads
+    def gh_document__snapshot_delete(self, a):
+        if self.snapshots.pop(a["name"], None) is None:
+            raise Refusal(f"Snapshot '{a['name']}' not found")
+        return {"success": True, "deleted": a["name"], "totalSnapshots": len(self.snapshots)}
+
+    @reads
+    def gh_document__revert(self, a):
+        self.objects, self.groups = copy.deepcopy(self.snapshots[a["name"]])
+        self.undo_stack.clear()
+        self.solve_now()
+        self.drop_next_reply = "lost-revert" in self.faults
+        return {"success": True, "revertedTo": a["name"], "solve": {"state": "completed", "elapsedMs": 5}}
+
+    # ---- gh_inspect ----
+
+    def gh_inspect__connection(self, a):
+        solving = self.solving_since is not None
+        document = dict(self.document)
+        return {"success": True, "healthy": not solving, "hint": "solving" if solving else "ok",
+                "rhino": {"alive": True, "ui": "blocked" if solving else "responsive", "ui_responsive": not solving,
+                          "modal_inferred": False, "last_heartbeat": "", "heartbeat_age_ms": 10},
+                "grasshopper": {"solving": solving, "solving_since": self.solving_since, "document": document,
+                                "solving_document": document if solving else {"name": None, "id": None}},
+                "cordyceps": {"listening": True, "port": 0, "in_flight_requests": 1, "uptime_seconds": 1, "command_count": self.commands}}
+
+    def gh_inspect__status(self, a):
+        self.busy()
+        with self.ui:
+            found = [o for o in self.objects.values() if a.get("category") in (None, o.kind.category)]
+            return {"success": True, "summary": self.counts(), "components": [
+                {"id": o.id, "name": o.nick or o.kind.name, "type": o.kind.name, "status": self.health(o), "message": o.message}
+                for o in found]}
+
+    @reads
+    def gh_inspect__outputs(self, a):
+        o = self.find(a["id"])
+        found = [(p["name"], t) for p, t in zip(o.outputs or o.inputs, o.trees)]
+        return {"success": True, "id": o.id, "name": o.nick, "outputs": [
+            {"name": n, "type": "Data", "count": sum(map(len, t.values())), "branches": len(t),
+             "preview": [show(i) for v in t.values() for i in v][:10], "truncated": False} for n, t in found]}
+
+    @reads
+    def gh_inspect__geometry(self, a):
+        return {"success": True, "id": self.find(a["id"]).id}
+
+    @reads
+    def gh_inspect__log(self, a):
+        if a.get("limit", 0) < 0:
+            raise Refusal("limit must be 0 or more")
+        return {"success": True, "count": len(self.log), "total": len(self.log), "cleared": False, "entries": self.log}
+
+    @reads
+    def gh_inspect__disconnected(self, a):
+        found = [{"componentId": o.id, "componentName": o.kind.name, "inputName": o.inputs[0]["name"], "inputIndex": 0, "inputType": ""}
+                 for o in self.objects.values() if o.kind.name == "Move" and not o.inputs[0]["sources"]]
+        return {"success": True, "count": len(found), "disconnected": found}
+
+    @reads
+    def gh_inspect__docs(self, a):
+        return {"success": True, **self.kind(a["component"]).card()}
+
+    def gh_inspect__tree(self, a):
+        self.busy()
+        with self.ui:
+            limit = a.get("limit", 0)
+            if limit < 0:
+                raise Refusal("limit must be between 1 and 500")
+            trees, errors = [], []
+            for spec in json.loads(a["ids"]) if a.get("ids") else [a["id"]]:
+                try:
+                    trees += self.trees_of(self.find(spec), a, limit or 20)
+                except Refusal as ex:
+                    errors.append({"target": spec, "error": re.sub("this action.*", "tree reads components and parameters", str(ex))})
+            solver = self.solver_text()
+            return {"success": not errors, "trees": trees, **({"solver": solver} if solver else {}),
+                    **({"errors": errors, "error": errors[0]["error"]} if errors else {})}
+
+    def trees_of(self, o, a, limit):
+        if o.kind.is_param:
+            found = [("parameter", o.nick, o.trees[0] if o.trees else {})]
+        elif a.get("side") == "input":
+            found = [("input", p["nick"], t) for p, t in zip(o.inputs, o.input_trees)]
+            if a.get("param"):
+                found = [found[self.port(o, a["param"])]]
+        else:
+            found = [("output", p["nick"], t) for p, t in zip(o.outputs, o.trees or [{}] * len(o.outputs))]
+        many = [(n, len(t)) for _, n, t in found if len(t) > 1]
+        out = []
+        for side, name, tree in found:
+            sizes = [len(v) for v in tree.values()]
+            groups = []
+            for path, items in tree.items():
+                if groups and groups[-1][2] == len(items):
+                    groups[-1][1] = path
+                else:
+                    groups.append([path, path, len(items)])
+            paths = [f"{path_text(p)}: {n}" if p == q else f"{path_text(p)}..{path_text(q)}: {n} each" for p, q, n in groups]
+            notes = ["one item per branch (grafted shape)"] if len(tree) > 1 and set(sizes) == {1} else []
+            if len(many) > 1 and len({n for _, n in many}) > 1 and name == many[0][0]:
+                notes.append("inputs don't line up: " + ", ".join(f"{n} has {c} branches" for n, c in many))
+            entry = {"target": o.id, "object": o.nick, "id": o.id, "port": name, "side": side, "type": "Data", "branches": len(tree),
+                     "items": sum(sizes), "paths": paths[:limit], "notes": notes,
+                     "perBranch": sizes[0] if len(set(sizes)) == 1 else {"min": min(sizes, default=0), "max": max(sizes, default=0)}}
+            if len(paths) > limit:
+                entry["morePathGroups"] = len(paths) - limit
+            if not o.enabled:
+                entry.update(solved=False, note="the owner is locked (disabled) and the solver skips it, so this tree is not being updated")
+            if o.message:
+                entry["message"] = f"{o.level}: {o.message}"
+            out.append(entry)
+        return out
+
+    # ---- gh_script ----
+
+    def script(self, spec):
+        o = self.find(spec)
+        if not o.is_script:
+            raise Refusal(f"Component '{o.kind.name}' is not a script component. To add or remove ports use gh_canvas(action='zoomable')")
+        return o
+
+    def reshape(self, o, spec, inputs, outputs):
+        """Ports by name: kept ones keep their wires; the rest are dropped and reported."""
+        lost, skip = [], 1
+        plan = [("input", o.inputs, inputs, 0), ("output", o.outputs, outputs, skip)]
+        gone = [(side, p) for side, have, want, start in plan if want is not None for p in have[start:] if p["nick"] not in want]
+        self.guard_removal(spec, [p for _, p in gone], gone[0][0] if gone else "")
+        for side, have, want, start in plan:
+            if want is None:
+                continue
+            for index, p in list(enumerate(have))[start:]:
+                if p["nick"] in want:
+                    continue
+                if side == "input":
+                    lost += [{"sourceId": s, "sourceParam": str(i), "targetId": o.id, "targetParam": p["nick"],
+                              "removedParam": p["nick"], "side": "input"} for s, i in p["sources"]]
+                else:
+                    for other in self.objects.values():
+                        for q in other.inputs:
+                            if (o.id, index) in q["sources"]:
+                                lost.append({"sourceId": o.id, "sourceParam": p["nick"], "targetId": other.id,
+                                             "targetParam": q["name"], "removedParam": p["nick"], "side": "output"})
+                                q["sources"] = [x for x in q["sources"] if x != (o.id, index)]
+            kept = {p["nick"]: p for p in have[start:]} if "drops-wires" not in self.faults else {}
+            have[start:] = [kept.get(n) or new_port(n) for n in want]
+        return {"lostConnections": lost, "reconnectHint": "These connections were lost due to parameter changes."} if lost else {}
+
+    def write(self, o, code):
+        o.source = code
+        self.log.append({"time": "", "level": "INFO", "message": f"WriteScriptSource: source set on {o.kind.name} via SetSourceMethod"})
+        declared = re.search(r"void RunScript\((.*?)\)", code)
+        if not declared:
+            return None, None
+        names = [(p.strip().startswith("ref"), p.split()[-1]) for p in declared.group(1).split(",")]
+        return [n for r, n in names if not r], [n for r, n in names if r]
+
+    @edits
+    def gh_script__set(self, a):
+        o = self.script(a["id"])
+        lost = self.reshape(o, a["id"], *self.write(o, a["code"]))
+        if "stale-program" in self.faults and getattr(o, "written", False):
+            o.source = o.written
+        o.written = o.source
+        return {"success": True, "id": o.id, "codeSet": True, "rebuilt": True, "verified": True, **lost}
+
+    @edits
+    def gh_script__configure(self, a):
+        o = self.script(a["id"])
+        sides = []
+        for key in ("inputs", "outputs"):
+            try:
+                sides.append([p["name"] for p in json.loads(a[key])] if key in a else None)
+            except ValueError as ex:
+                raise Refusal(f"Invalid {key} JSON: {ex}") from ex
+        lost = self.reshape(o, a["id"], *sides)
+        if "code" in a:
+            self.write(o, a["code"])
+        return {"success": True, "id": o.id, "rebuilt": True, "verified": True, **({"codeSet": True} if "code" in a else {}), **lost}
+
+    @reads
+    def gh_script__get(self, a):
+        o = self.script(a["id"])
+        return {"success": True, "id": o.id, "name": o.nick, "source": o.source, "sourceLength": len(o.source), "sourceDiverged": False}
+
+    # ---- rhino ----
+
+    def save_rhino(self):
+        self.rhino_undo.append(copy.deepcopy(self.rhino))
+
+    def make_layer(self, path):
+        parts = path.split("::")
+        for i in range(len(parts)):
+            full = "::".join(parts[:i + 1])
+            if full not in self.rhino["layers"]:
+                self.rhino["layers"].append(full)
+
+    def draw(self, layer):
+        id_ = str(uuid.uuid4())
+        self.rhino["objects"][id_] = {"id": id_, "type": "Point", "layer": layer, "name": None, "visible": True, "selected": False}
+        return id_
+
+    def layer(self, spec):
+        if spec in self.rhino["layers"]:
+            if "::" in spec or sum(p.split("::")[-1] == spec for p in self.rhino["layers"]) == 1:
+                return spec
+        hits = [p for p in self.rhino["layers"] if p.split("::")[-1] == spec]
+        if len(hits) > 1:
+            raise Refusal(f"Layer name '{spec}' is ambiguous — multiple layers share it. Use a full path: {', '.join(hits)}")
+        return hits[0] if hits else None
+
+    @reads
+    def rhino_scene__objects(self, a):
+        found = [{**o, "layer": o["layer"].split("::")[-1]} for o in self.rhino["objects"].values()][:a.get("limit", 100)]
+        return {"success": True, "count": len(found), "truncated": False, "objects": found}
+
+    @reads
+    def rhino_scene__select(self, a):
+        if not (a.get("ids") or a.get("type") or a.get("layer")):
+            raise Refusal("select requires ids, type, or layer — to select everything pass type='all'")
+        ids = json.loads(a["ids"]) if a.get("ids") else list(self.rhino["objects"])
+        stuck = [i for i in ids if self.rhino["objects"][i]["layer"] in self.locked_layers]
+        return {"success": True, "selectedCount": len(ids) - len(stuck), "notFound": [], "notSelectable": stuck}
+
+    @reads
+    def rhino_scene__deselect(self, a):
+        return {"success": True}
+
+    def on_ids(self, a, act):
+        ids = json.loads(a["ids"])
+        missing = [i for i in ids if i not in self.rhino["objects"]]
+        if len(missing) == len(ids):
+            raise Refusal("No objects were changed: none of the given ids exist in the document", notFound=missing)
+        self.save_rhino()
+        for i in ids:
+            if i not in missing:
+                act(i)
+        return {"success": True, "notFound": missing}
+
+    @reads
+    def rhino_scene__delete(self, a):
+        return self.on_ids(a, lambda i: self.rhino["objects"].pop(i))
+
+    @reads
+    def rhino_scene__hide(self, a):
+        return self.on_ids(a, lambda i: None)
+
+    rhino_scene__show = rhino_scene__set_name = rhino_scene__set_color = rhino_scene__hide
+
+    @reads
+    def rhino_scene__set_layer(self, a):
+        ids = json.loads(a["ids"])
+        if not any(i in self.rhino["objects"] for i in ids):
+            raise Refusal("No objects were moved: none of the given ids exist in the document", notFound=ids)
+        path = self.layer(a["layer"]) or a["layer"]
+        self.save_rhino()
+        self.make_layer(path)
+        for i in ids:
+            self.rhino["objects"][i]["layer"] = path
+        return {"success": True, "movedCount": len(ids), "layer": path, "notFound": []}
+
+    @reads
+    def rhino_scene__layers(self, a):
+        return {"success": True, "count": len(self.rhino["layers"]), "layers": [
+            {"name": p.split("::")[-1], "fullPath": p, "index": i, "visible": True} for i, p in enumerate(self.rhino["layers"])]}
+
+    @reads
+    def rhino_scene__layer_create(self, a):
+        path = f"{a['parent']}::{a['name']}" if a.get("parent") else a["name"]
+        self.make_layer(path)
+        return {"success": True, "created": True, "name": a["name"], "fullPath": path}
+
+    @reads
+    def rhino_scene__layer_set(self, a):
+        (self.locked_layers.add if a.get("locked") == "true" else self.locked_layers.discard)(a["name"])
+        return {"success": True}
+
+    @reads
+    def rhino_scene__layer_delete(self, a):
+        path = self.layer(a["name"])
+        if not path:
+            raise Refusal(f"Layer '{a['name']}' not found")
+        self.save_rhino()
+        target = next(p for p in self.rhino["layers"] if p != path)
+        moved = [o for o in self.rhino["objects"].values() if o["layer"] == path]
+        for o in moved:
+            o["layer"] = target
+        self.rhino["layers"].remove(path)
+        if self.rhino["current"] == path:
+            self.rhino["current"] = target
+        return {"success": True, "layerDeleted": True, "layerName": path, "objectsDeleted": 0, "objectsMoved": len(moved),
+                "movedToLayer": target if moved else None}
+
+    @reads
+    def rhino_scene__place_image(self, a):
+        if not pathlib.Path(a["path"]).read_bytes().startswith(b"\x89PNG"):
+            raise Refusal("The file is not a readable image")
+        self.make_layer(a["layer"])
+        return {"success": True, "objectId": self.draw(a["layer"]), "layer": a["layer"].split("::")[-1], "replaced": False}
+
+    @reads
+    def rhino_scene__script(self, a):
+        command = a["cmd"]
+        current = re.search(r'_Current "(.+)"', command)
+        if command == "_Undo" and "no-rhino-undo" not in self.faults:
+            self.rhino = self.rhino_undo.pop()
+        elif command.startswith("_Point"):
+            self.draw(self.rhino["current"])
+        elif current:
+            self.rhino["current"] = current.group(1)
+        return {"success": True, "cmd": command}
+
+    @reads
+    def rhino_render__modes(self, a):
+        return {"success": True, "modes": ["Shaded"]}
+
+    @reads
+    def rhino_render__render(self, a):
+        if a.get("wait"):
+            raise Refusal("View 'Perspective' is not in Raytraced display mode (current: Shaded) — there are no render passes to wait for.")
+        return {"success": True, "isRaytraced": False, "displayMode": "Shaded"}
+
+    @reads
+    def rhino_render__light_add(self, a):
+        angle = a.get("spotAngle", 45)
+        if not 0 < angle <= 90:
+            raise Refusal(f"Invalid spotAngle: {angle} (must be > 0 and <= 90 degrees)")
+        id_ = str(uuid.uuid4())
+        self.lights[id_] = a.get("name")
+        return {"success": True, "id": id_, "name": a.get("name"), "lightType": a["type"]}
+
+    @reads
+    def rhino_render__light_set(self, a):
+        if a.get("color", "#").find("#") != 0:
+            raise Refusal(f"Invalid color: {a['color']}")
+        ids = json.loads(a["ids"])
+        return {"success": True, "modifiedCount": 1, "notFound": [i for i in ids if i not in self.lights], "failed": []}
+
+    @reads
+    def rhino_render__light_delete(self, a):
+        for i in json.loads(a["ids"]):
+            self.lights.pop(i, None)
+        return {"success": True, "deletedCount": 1, "notFound": []}
+
+    @reads
+    def rhino_render__material_create(self, a):
+        self.materials[a["name"]] = {"id": str(uuid.uuid4()), "name": a["name"], "type": "pbr", "metallic": a["metallic"],
+                                     "roughness": a["roughness"]}
+        return {"success": True, "created": True, "name": a["name"]}
+
+    @reads
+    def rhino_render__material_list(self, a):
+        return {"success": True, "materials": list(self.materials.values())}
+
+    @reads
+    def rhino_render__material_delete(self, a):
+        self.materials.pop(a["name"], None)
+        return {"success": True}
+
+    # ---- a person's hands ----
+
+    def undo(self):
+        with self.ui:
+            self.redo_stack.append(copy.deepcopy((self.objects, self.groups)))
+            self.objects, self.groups = self.undo_stack.pop()
+            self.solve_now()
+
+    def redo(self):
+        with self.ui:
+            self.undo_stack.append(copy.deepcopy((self.objects, self.groups)))
+            self.objects, self.groups = self.redo_stack.pop()
+            self.solve_now()
+
+    def group_by_hand(self):
+        with self.ui:
+            g = {"id": str(uuid.uuid4()), "name": "Group", "color": None, "members": list(self.objects)}
+            self.groups[g["id"]] = g
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_):
+        pass
+
+    def reply(self, body, status=200):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        fake = self.server.fake
+        self.reply({"status": "ok", "server": "Cordyceps MCP", "commandCount": fake.commands} if self.path == "/health" else {},
+                   200 if self.path == "/health" else 405)
+
+    def do_POST(self):
+        fake = self.server.fake
+        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        method, params, answer = message["method"], message.get("params") or {}, {"jsonrpc": "2.0", "id": message["id"]}
+        if not any(t in self.headers.get("Accept", "") for t in ("application/json", "*/*", "application/*")):
+            return self.reply({}, 406)
+        try:
+            if method == "initialize":
+                answer["result"] = {"protocolVersion": "2025-06-18", "serverInfo": {"name": "Cordyceps", "version": "9.9.9+build20260101000000"}}
+            elif method == "resources/read":
+                answer["result"] = {"contents": [{"uri": params["uri"], "mimeType": "text/markdown", "text": "# docs"}]}
+            elif method == "tools/call":
+                result = fake.handle(params["name"], params.get("arguments") or {})
+                answer["result"] = {"content": [{"type": "text", "text": json.dumps(result)}], "isError": result.get("success") is False}
+            else:
+                raise LookupError(f"Method not found: {method}")
+        except LookupError as ex:
+            answer["error"] = {"code": -32603, "message": f"{type(ex).__name__}: {ex}"}
+        if fake.drop_next_reply:
+            fake.drop_next_reply = False
+            self.close_connection = True
+            self.connection.close()
+            return None
+        return self.reply(answer)
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64
+
+    def handle_error(self, request, client_address):
+        """A connection dropped on purpose ends in a write error that is not worth a traceback."""
+
+
+def start(fake):
+    """Serve `fake` on a port the system picks, never the bridge's own; returns the server."""
+    server = Server(("127.0.0.1", 0), Handler)
+    server.fake = fake
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
