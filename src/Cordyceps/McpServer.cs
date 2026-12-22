@@ -46,19 +46,6 @@ namespace Cordyceps
         private DateTime _startTime;
 
         /// <summary>
-        /// This server's identity in the status registry. Cached so publish and withdraw hand over
-        /// the SAME delegate instance — the registry compares by reference, and converting a method
-        /// group creates a fresh delegate every time, which would leave a stopped server's provider
-        /// registered forever.
-        /// </summary>
-        private readonly Func<Core.StatusInputs> _statusProvider;
-
-        public McpServer()
-        {
-            _statusProvider = CurrentStatusInputs;
-        }
-
-        /// <summary>
         /// Lifecycle single source of truth (MCP-9F3Q). All lifecycle reads and writes go
         /// through this field; <see cref="IsRunning"/> is derived from it. Written on the UI
         /// thread (Start, and Stop's synchronous half) and by Stop()'s background teardown task
@@ -148,7 +135,6 @@ namespace Cordyceps
                 // waits in the listener's queue.
                 _startTime = DateTime.UtcNow;
                 _state = Core.ServerState.Running;
-                Core.SolverState.Shared.PublishServerSnapshot(_statusProvider);
 
                 // Start listening in background
                 var token = _cts.Token;
@@ -172,7 +158,6 @@ namespace Cordyceps
                 _listener?.Close();
                 _listener = null;
                 _context = null; // Failed carries the same no-live-plumbing invariant as Stopped
-                Core.SolverState.Shared.ClearServerSnapshot(_statusProvider);
                 _state = Core.ServerState.Failed;
             }
         }
@@ -244,10 +229,6 @@ namespace Cordyceps
                     // State transition BEFORE disposal: if Dispose ever threw, the instance
                     // must not be left stuck in Stopping with the context still pinned.
                     _context = null;
-                    // Withdraws this server only: a replacement on the same port, or a server on
-                    // another, keeps reporting. Before the Stopped transition, so a restart of this
-                    // instance cannot publish and then be withdrawn here.
-                    Core.SolverState.Shared.ClearServerSnapshot(_statusProvider);
                     _state = Core.ServerState.Stopped;
                     Core.DebugLog.WriteLine($"MCP server (port {_port}) stopped", "INFO", 0);
                     cts?.Dispose();
@@ -342,7 +323,7 @@ namespace Cordyceps
 
             // Several servers can run at once and the tool classes hold no server reference, so the
             // request itself carries which server's counters a status reports.
-            using var serving = Core.SolverState.Shared.ServeRequest(_statusProvider);
+            using var serving = Core.SolverState.Shared.ServeRequest(CurrentStatusInputs);
 
             try
             {

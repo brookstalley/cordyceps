@@ -19,12 +19,13 @@ once it is set. A `Disposed` state would not hold: the background teardown write
 expectation, now called with `disposed: false`, and a disposed table joins it.
 
 ### Chunk 02: each request reports its own server
-`SolverState` keeps one source per server, matched by instance, because a stopping server and its
-replacement share a port. `McpServer.HandleRequestAsync` names its server for the length of the
-request (`ServeRequest`, an `AsyncLocal`), and every status derived in that request uses it, even
-when that server is stopping. Outside a request, the newest server that is listening answers. `Start`
-sets the start time, the `Running` state and the source before it accepts a request, and withdraws
-the source when it fails. The existing publish and clear tests are unchanged.
+`McpServer.HandleRequestAsync` names its server for the length of the request (`ServeRequest`, an
+`AsyncLocal`), and every status derived in that request uses it, even when that server is stopping.
+That scope is the only source. The shared slot, `PublishServerSnapshot` and `ClearServerSnapshot` are
+gone: every production read is inside a request, and a fallback to "some running server" would have
+answered a misplaced read with a neighbour's port. Such a read now reports no server. The tests of
+publish and clear went with their subject; the contracts that outlived it moved to the request scope.
+`Start` sets the start time and the `Running` state before it accepts a request.
 
 ### Chunk 03: broad catches and the malformed-request boundary
 New host-free `Core/JsonRpcRequest` reads everything the client could have got wrong before dispatch.
@@ -34,11 +35,13 @@ reply after the tool had run. The listener, request and dispatch catches are wai
 the catch around closing an error response names its exceptions. A failed JSON-RPC method is now
 logged (WARN, level 1).
 
-**Verification:** the rules and the parser are unit-tested, and seven of the new `SolverState` tests
-fail against a single slot. The real `McpServer.cs`, compiled with stubbed host types, was driven over
-HTTP on two ports: it shows the #45 and #47 defects on `develop` and none on this branch. That harness
-is not in the repo. The live check in Rhino is held in
-the build plan for the wave's records commit.
+**Verification:** the rules and the parser are unit-tested. The real `McpServer.cs`, compiled with
+stubbed host types, was driven over HTTP on two ports: it shows the #45 and #47 defects on `develop`
+and none on this branch. In the same run a fault while serializing a reply answered 500 with an empty
+body. When a server stopped under a request in flight, its error reply could not be closed: that was
+logged, and the other server kept serving. So did one whose client reset the connection mid-body.
+That harness is not in the repo. The live check in Rhino is held in the build plan for the wave's
+records commit.
 
 ## Consumer note
 With several Cordyceps components on different ports, each server's `connection`, busy replies and

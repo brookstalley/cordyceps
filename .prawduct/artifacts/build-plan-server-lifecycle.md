@@ -26,9 +26,9 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
   An HTTP 400 means the client's message was wrong, and a server fault says it is one.
 - **Must stay possible:** a later track hands a running server from one bridge component to another
   (#121). It builds on the lifecycle rules here, so the rules stay in `src/Cordyceps/Core/ServerState.cs`
-  as tested predicates, and the snapshot is tied to a server instance, never to a component or a port.
-- **What was checked for #47: every path that publishes, clears or reads the snapshot** (grep over
-  `src/` for `SolverState`, `ServerSnapshot`, `StatusInputs` and `.Derive(`):
+  as tested predicates, and a status is tied to a server instance, never to a component or a port.
+- **What was checked for #47: every path that published, cleared or read the shared slot before this
+  branch** (grep over `src/` for `SolverState`, `ServerSnapshot`, `StatusInputs` and `.Derive(`):
   1. *Publishes:* `McpServer.Start` only, on the UI thread. It publishes after it sets `Running` and
      after the listen loop starts, so an early request can read "not listening", and it sets the
      start time after `Running`, so an early reader can compute an uptime from year 1.
@@ -54,20 +54,24 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
      files other tracks own, for the same answer.
   2. **It is set once, at the top of `HandleRequestAsync`**, so every endpoint is covered, not only
      tool calls.
-  3. **The request's server wins even when it is stopping or already withdrawn.** A handler that
+  3. **The request's server wins even when it is stopping or stopped.** A handler that
      outlives its server reports that server as not listening. It never borrows a neighbour's state.
-  4. **Outside any request, the newest provider that is listening answers**, else the newest one.
-     Nothing in production reads there today. It keeps the published contract true ("a server is
-     listening") when one of several stops.
-  5. **Providers are matched by instance, not by port.** A stopping server and its replacement hold
-     the same port at once.
+  4. **Outside any request there is no server to report**: `listening: false`, port 0. Nothing in
+     production reads there. A guess (the newest server that is listening, say) would be a
+     neighbour's answer whenever a later tool derives a status inside UI-marshaled work, which is #47
+     again and invisible with one bridge. The coordinator's decision of 2026-12-22, on a warning two
+     reviewers raised.
+  5. **No registry of running servers.** The request scope is the only source, so `Start` and `Stop`
+     have nothing to publish or withdraw. The publish and clear tests went with the methods they
+     tested; the contracts that still have a subject (read back, read each time, no server) are kept,
+     now against the request scope.
   6. **A disposed server refuses `Start` through `CanStart(state, disposed)`**, not through a
      `Disposed` state: `Stop`'s background teardown writes `Stopped` after `Dispose` returns and
      would overwrite it. Both arguments are required, so no caller can forget one. The refusal sets
      `StartError`, because a component shows that text and would otherwise show a bare "NOT RUNNING".
 - **Inferences** (inferred by the coordinator under the owner's 2026-12-22 ruling, except where marked):
   1. `CanStart(state, disposed)` for #45. Why: see Decision 6.
-  2. Per-server providers resolved through the current request for #47. Why: see Decision 1.
+  2. The current request names its server, for #47. Why: see Decision 1.
   3. The listener, request and dispatch catches are real boundaries and stay, waived with a reason.
      Why: each keeps one bad request from ending the server.
   4. The builder's: a server fault answers HTTP 500 with no body, matching the contract's other HTTP
@@ -116,18 +120,18 @@ Done when: the table tests pass, and `Start` has no other guard.
 
 Closes #47.
 
-- `src/Cordyceps/Core/SolverState.cs`: a list of providers in publish order, matched by reference,
-  and a scope that names the server handling the current request.
-- `src/Cordyceps.Tests/SolverStateTests.cs`: the existing publish and clear tests stay as they are. New:
-  two servers and either one stops; requests on two servers at once, each across an `await`; a marshal
-  to a thread with no execution context; a request whose server was withdrawn; the fallback order.
+- `src/Cordyceps/Core/SolverState.cs`: a scope that names the server handling the current request, and
+  the only source of server counters for `Derive()`. The shared slot and its publish and clear go.
+- `src/Cordyceps.Tests/SolverStateTests.cs`: requests on two servers at once, each across an `await`; a
+  marshal to a thread with no execution context; a server that stops during its request; no server
+  outside a request.
 - `src/Cordyceps/McpServer.cs`: open the scope in `HandleRequestAsync`; in `Start`, set the start time,
-  then `Running`, then publish, then accept requests; withdraw when `Start` fails.
+  then `Running`, then accept requests.
 - Docs: `.prawduct/artifacts/data-model.md`, `.prawduct/artifacts/observability-strategy.md` and
   `docs/architecture.md` say which server a status block describes. The live check is under "Held for the wave records commit".
 
-Done when: the new tests fail against a single slot, and no production read depends on which server
-published last.
+Done when: a status derived outside a request reports no server, and no production read depends on
+which server started last.
 
 ### Chunk 03: broad catches and the malformed-request boundary
 

@@ -299,11 +299,6 @@ namespace Cordyceps.Core
         // Immutable payload swapped as a whole, so a reader never sees a half-updated pair.
         private ActiveDocumentRef _activeDocument;
 
-        // One counter source per running server, oldest first. Several bridges can run at once, one
-        // per port. Replaced whole under the gate, so a reader walks it without a lock.
-        private Func<StatusInputs>[] _serverSnapshots = Array.Empty<Func<StatusInputs>>();
-        private readonly object _serverSnapshotGate = new object();
-
         // The counter source of the server handling the current request. See ServeRequest.
         private readonly AsyncLocal<Func<StatusInputs>> _requestServer = new AsyncLocal<Func<StatusInputs>>();
 
@@ -524,41 +519,11 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Register a running server's counter source, beside those of any other running server. The
-        /// provider must be cheap and must not throw — it is expected to read volatile counters and
-        /// nothing else; callers that can log guard the call anyway, because a diagnostic must never
-        /// break a tool result. Publishing the same delegate again makes it the newest.
-        /// </summary>
-        public void PublishServerSnapshot(Func<StatusInputs> provider)
-        {
-            if (provider == null) throw new ArgumentNullException(nameof(provider));
-            lock (_serverSnapshotGate)
-            {
-                var kept = Array.FindAll(_serverSnapshots, p => !ReferenceEquals(p, provider));
-                Array.Resize(ref kept, kept.Length + 1);
-                kept[kept.Length - 1] = provider;
-                Volatile.Write(ref _serverSnapshots, kept);
-            }
-        }
-
-        /// <summary>
-        /// Withdraw a previously-published provider and leave every other server's in place. Matched
-        /// by reference, not by port: a server that is still stopping and the replacement that took
-        /// its port are registered at the same time.
-        /// </summary>
-        public void ClearServerSnapshot(Func<StatusInputs> provider)
-        {
-            lock (_serverSnapshotGate)
-            {
-                Volatile.Write(ref _serverSnapshots,
-                    Array.FindAll(_serverSnapshots, p => !ReferenceEquals(p, provider)));
-            }
-        }
-
-        /// <summary>
         /// Name the server handling the current request, until the returned scope is disposed.
         /// Surfaces that hold no server reference (the tool classes) then report that server's
         /// counters from <see cref="Derive()"/>, whatever other servers are doing.
+        /// The provider must be cheap and must not throw: it is expected to read volatile counters
+        /// and nothing else, and it is called each time, so a long request reports current values.
         ///
         /// <para>The value follows the request through <c>await</c> and into the tasks it starts. Work
         /// marshaled to the UI thread need not carry it, so derive a status on the request's own
@@ -591,28 +556,12 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// The server counters to report. Inside a request, those of the server handling it, even
-        /// once that server is stopping or withdrawn: "this server is no longer listening" is true,
-        /// and a neighbour's counters would not be. Outside any request, those of the newest server
-        /// that is listening, else the newest registered. With no server at all, an all-zero "not
-        /// listening" snapshot, which is itself the truthful answer.
+        /// The counters of the server handling the current request, even once that server is
+        /// stopping. Outside a request there is no server to report, so the answer is an all-zero
+        /// "not listening" snapshot. It never offers another running server's counters: with several
+        /// bridges up they would be a neighbour's, and nothing in the reply would show it.
         /// </summary>
-        public StatusInputs ServerSnapshot()
-        {
-            var serving = _requestServer.Value;
-            if (serving != null) return serving() ?? new StatusInputs();
-
-            StatusInputs newest = null;
-            var providers = Volatile.Read(ref _serverSnapshots);
-            for (var i = providers.Length - 1; i >= 0; i--)
-            {
-                var inputs = providers[i]();
-                if (inputs == null) continue;
-                if (inputs.ServerListening) return inputs;
-                newest ??= inputs;
-            }
-            return newest ?? new StatusInputs();
-        }
+        public StatusInputs ServerSnapshot() => _requestServer.Value?.Invoke() ?? new StatusInputs();
 
         /// <summary>
         /// Classify a heartbeat stamp against a clock reading. Pure and static so the staleness

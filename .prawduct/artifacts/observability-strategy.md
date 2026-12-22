@@ -42,7 +42,8 @@ agent to stop and fetch a human (`Core/SolverState.cs`; learning in `.claude/rul
 
 **With several bridges, a status describes the server that sent it.** Each request names its server
 for as long as it runs (`SolverState.ServeRequest`), so `cordyceps.listening` and the counters are
-never a neighbour's. A status must be derived on the request's own thread, not inside UI-marshaled work.
+never a neighbour's. A status must be derived on the request's own thread, not inside UI-marshaled work:
+anywhere else it reports no server (`listening: false`, port 0), never another one's.
 
 ## Log levels and what reaches the user
 
