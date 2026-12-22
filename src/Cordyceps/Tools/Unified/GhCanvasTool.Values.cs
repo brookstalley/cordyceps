@@ -152,10 +152,10 @@ namespace Cordyceps.Tools.Unified
 
                 if (component is GH_NumberSlider slider)
                 {
-                    // Shares Core.SliderConfig with the 'add' action so both configure a slider
-                    // identically. The plan refuses, before any change, whatever the slider cannot
-                    // hold, checking the range against the bounds the call leaves as they are. Range
-                    // is applied before value because SetSliderValue clamps to the current range.
+                    // Shares Core.SliderConfig and ApplySliderPlan with the 'add' action so both
+                    // configure a slider identically. The plan refuses, before any change, whatever
+                    // the slider cannot hold, checking the range against the bounds the call leaves
+                    // as they are.
                     var plan = SliderConfig.Plan(min, max, value, decimals,
                         slider.Slider.Minimum, slider.Slider.Maximum);
                     if (plan.Error != null)
@@ -173,10 +173,7 @@ namespace Cordyceps.Tools.Unified
                         if (changes)
                         {
                             tx.RecordGeneric(slider);
-                            if (plan.SetMinimum) slider.Slider.Minimum = plan.Minimum;
-                            if (plan.SetMaximum) slider.Slider.Maximum = plan.Maximum;
-                            if (plan.SetDecimals) slider.Slider.DecimalPlaces = plan.Decimals;
-                            if (plan.SetValue) slider.SetSliderValue(plan.Value);
+                            ApplySliderPlan(slider, plan);
                         }
 
                         return JsonConvert.SerializeObject(new
@@ -392,6 +389,19 @@ namespace Cordyceps.Tools.Unified
                     });
                 });
             });
+        }
+
+        /// <summary>
+        /// Apply an accepted <see cref="SliderConfigPlan"/> to a slider: the one apply path for
+        /// 'add' and 'config'. The range is set before the value, because
+        /// <c>SetSliderValue</c> clamps to the range the slider has at that moment.
+        /// </summary>
+        private static void ApplySliderPlan(GH_NumberSlider slider, SliderConfigPlan plan)
+        {
+            if (plan.SetMinimum) slider.Slider.Minimum = plan.Minimum;
+            if (plan.SetMaximum) slider.Slider.Maximum = plan.Maximum;
+            if (plan.SetDecimals) slider.Slider.DecimalPlaces = plan.Decimals;
+            if (plan.SetValue) slider.SetSliderValue(plan.Value);
         }
 
         /// <summary>

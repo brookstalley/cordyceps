@@ -573,17 +573,12 @@ namespace Cordyceps.Tools.Unified
                     tx.AddObject(component);
 
                     // Apply slider configuration when the caller passed min/max/value/decimals on add.
-                    // Non-slider components ignore these params. Shares Core.SliderConfig with the
-                    // 'config' action so add and config configure a slider identically. The slider
-                    // is new in this edit, so its range and value need no undo record of their own.
+                    // Non-slider components ignore these params. Shares the plan and the apply step
+                    // with the 'config' action so add and config configure a slider identically. The
+                    // slider is new in this edit, so its range and value need no undo record of
+                    // their own.
                     if (component is GH_NumberSlider addedSlider)
-                    {
-                        var plan = sliderPlan;
-                        if (plan.SetMinimum) addedSlider.Slider.Minimum = plan.Minimum;
-                        if (plan.SetMaximum) addedSlider.Slider.Maximum = plan.Maximum;
-                        if (plan.SetDecimals) addedSlider.Slider.DecimalPlaces = plan.Decimals;
-                        if (plan.SetValue) addedSlider.SetSliderValue(plan.Value);
-                    }
+                        ApplySliderPlan(addedSlider, sliderPlan);
 
                     var bounds = component.Attributes.Bounds;
                     int inputCount = 0, outputCount = 0;
