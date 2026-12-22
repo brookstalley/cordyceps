@@ -699,7 +699,7 @@ namespace Cordyceps.Core
 
         /// <summary>
         /// Resolve the port a call names on one side of an object, or report why it cannot be. A
-        /// free-floating param is itself the target. A component's port is read by
+        /// free-floating param is itself the target, on either side. The spec is read by
         /// <see cref="ParamSpecLookup"/>, so every tool that takes a port spec refuses the same specs
         /// with the same words; what lives here is only the part that needs Grasshopper types.
         /// </summary>
@@ -716,7 +716,10 @@ namespace Cordyceps.Core
             error = null;
 
             if (obj is IGH_Param floating)
-                return floating;
+            {
+                error = ParamSpecLookup.ResolveFloating(paramSpec, new ParamIdentity(floating.Name, floating.NickName)).Error;
+                return error == null ? floating : null;
+            }
 
             if (!(obj is IGH_Component comp))
             {
