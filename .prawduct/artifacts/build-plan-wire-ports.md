@@ -137,7 +137,70 @@ Closes #115. Breaking.
 - `src/Cordyceps/Tools/Unified/GhWireTool.cs`: `connect` and `validate` judge a wire through one
   method, before any edit opens.
 - Docs: `gh_wire` help, `src/Cordyceps/Knowledge/CommonErrorsGuide.md`.
-- Live check queued for the coordinator to add to `.prawduct/operator-verification.md`.
+- Live check: written in "Held for the wave records commit" below.
 
 Done when: the new tests pass, the build is clean, both actions reach every refusal through the one
-method, and the live check is written.
+method, and the live check is in "Held for the wave records commit".
+
+## Held for the wave records commit
+
+The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.md` or
+`.prawduct/operator-verification.md`: several PRs appending to those two files at once collide at
+merge, so the coordinator applies every track's entries in one records commit after the wave merges.
+The entries below are this track's, to be copied as written.
+
+### CHANGELOG entries, under `[Unreleased]`
+
+**Changed**
+
+- **Breaking: `gh_wire(action='connect')` refuses a wire that cannot carry data** - It reported success for a wire into an object that takes no input (slider, toggle, value list, button; a panel still takes one), out of an object that gives no output (Quick Graph, Pie Chart), and for a wire that makes an object depend on itself, directly or through others, including a parameter wired to itself. Each is now refused before anything changes, and a loop error names the objects on the loop. Grasshopper lets a person draw a loop through several objects, but it never solves. In a bulk call, entries are judged in order: of two that only loop together the first is wired and the second refused, with `success: false` and one result per entry in the order sent. Known cost: there is no override, so a third-party feedback component that works through a real wired loop (HoopSnake is the reported example, not verified) cannot have that wire made through `connect`; a person can draw that one wire by hand. `validate` gives the same refusals. `disconnect` and `clear` still remove such a wire where one exists.
+- **Breaking: a port spec that matches nothing is an error on a free-floating parameter too** - `sourceParam` and `targetParam` on `gh_wire` `connect`, `disconnect` and `validate`, and `param` on `gh_canvas(action='modifier')`, were ignored when the object was a slider, panel or other placed parameter, so `targetParam='NoSuchPort'` succeeded. They now accept `0` or the parameter's own name or nickname, or no spec at all (`disconnect` still requires both), and refuse anything else, listing what is accepted.
+
+### Operator verification entry
+
+## VRF-NNN — wire-ports Chunks 01–03 — connect refuses wires that cannot work, and every port spec is checked
+
+**Status:** pending
+**Added:** 2026-12-22 (wire-ports, #83, #81, #115)
+**Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
+
+**Why this needs a human:** the port rule (`Core/ParamSpecLookup`) and the loop walk
+(`Core/Canvas/WireRules`) are unit-tested host-free. What is not is the glue: that
+`Attributes.HasInputGrip`/`HasOutputGrip` answer as the decompiled SDK says for real objects, that the
+walk reads every wire of a live document, and that a refused call leaves the canvas and the Undo list
+untouched.
+
+**Setup:** a Number Slider named `R`, a Panel named `P`, a Circle named `C1`, an Addition named `SUM`,
+a second Addition named `SUM2`, a Quick Graph named `QG`, and a Point parameter named `PT`. Nothing wired.
+
+**Verify:**
+
+1. **Slider as target:** `gh_wire(action='connect', sourceId='C1', sourceParam='C', targetId='R')`.
+   Expect `success: false`, `Target: 'R' is a Number Slider, which takes no input wire…`,
+   `availableInputs: []`, no `undo`, no wire, and no new Undo entry. The same with a Boolean Toggle, a
+   Value List and a Button.
+2. **Panel as target:** `connect` `C1` output `C` into `P` succeeds and the wire is visible.
+3. **Source with no output:** `connect` `QG` into `P` is refused with `Source: 'QG' is a Quick Graph,
+   which gives no output wire…`.
+4. **Into itself:** `connect` `SUM` output `R` into `SUM` input `A` is refused with `This wire would
+   feed SUM (Addition) its own output…`. The same for `PT` into `PT`.
+5. **Longer loop:** `connect` `SUM` `R` → `SUM2` `A` succeeds. `connect` `SUM2` `R` → `SUM` `A` is
+   refused with `This wire closes a loop: SUM (Addition) → SUM2 (Addition) → SUM (Addition)…`.
+6. **Bulk loop:** disconnect the wire from step 5. Send both wires of step 5 as one `connections`
+   array. Expect `success: false`, `succeeded: 1`, `failed: 1`. Entry 0 is wired; entry 1 is refused
+   and says part of the loop is wired by earlier entries of this call; `results` is in the order sent. One Cmd+Z removes the one wire.
+7. **validate agrees:** run `validate` with the arguments of steps 1, 3, 4 and 5: the same `error`
+   text each time, and nothing changes. On a wire that `connect` accepts it answers `valid: true`.
+8. **An existing impossible wire can be removed:** in a C# script component, or with a build older than
+   this change, make a wire into `R` (`slider.AddSource(...)`). `gh_wire(action='clear', id='R')`
+   removes it; make it again and `disconnect` (`targetParam='0'`) removes it.
+9. **Specs on a free-floating param:** `connect` `R` → `C1` `R` with `sourceParam` `'0'`, `'R'`,
+   `'Number Slider'`, and omitted: each succeeds. With `'7'` and `'NoSuchPort'`: each is refused and
+   lists `Available: 0, 'Number Slider', 'R'`.
+   `gh_canvas(action='modifier', id='PT', param='NoSuchPort', mapping='graft')` is refused and the
+   modifier is unchanged; without `param` it works.
+10. **Clusters:** in the parent definition, a wire into a cluster's input port succeeds. Inside the
+    cluster editor, a wire **from** the input hook succeeds and a wire **into** the input hook is
+    refused (the hook has no input grip; on the canvas nothing can be dropped on it either).
+11. **Lost connections still restore:** rename an input in a `gh_script(action='set')`, then pass the
+    reply's `lostConnections`, with the new name, to `connect`. A slider source reconnects.

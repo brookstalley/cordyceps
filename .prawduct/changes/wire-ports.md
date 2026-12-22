@@ -52,7 +52,8 @@ plan's Goals):
 is no override in this change; an issue for an opt-in will be filed.
 
 **Verification:** the rules are unit-tested and the Release build has no warnings. The host half needs
-a running Rhino and is queued for operator verification.
+a running Rhino; its live check is held in the plan ("Held for the wave records commit") with the
+`CHANGELOG.md` entries, for the coordinator's records commit after the wave merges.
 
 ## Consumer note
 Breaking: `gh_wire(action='connect')` now refuses three kinds of wire it used to report as made: into
