@@ -63,7 +63,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "ids", "layer" },
                     Example = "action='set_layer', ids='[\"abc\"]', layer='NewLayer'",
                     Tips = new[] {
-                        "Creates the layer (including 'Parent::Child' hierarchies) if it doesn't exist",
+                        "Creates the layer (including 'Parent::Child' hierarchies) if it doesn't exist and some id names an object; a path with an empty segment is refused and creates nothing",
                         "A bare short name matching multiple existing layers is an error listing the candidate full paths"
                     }
                 },
@@ -95,7 +95,10 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "name" },
                     Optional = new[] { "color", "visible", "locked" },
                     Example = "action='layer_set', name='MyLayer', visible='false'",
-                    Tips = new[] { "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths" }
+                    Tips = new[] {
+                        "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths",
+                        "A color, visible or locked value that does not parse refuses the call and changes nothing"
+                    }
                 },
                 ["layer_delete"] = new ActionInfo
                 {
@@ -469,10 +472,10 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                // Find or create layer (shared with place_image)
-                var layerIndex = FindOrCreateLayer(doc, layer, out var layerError);
-                if (layerIndex < 0)
-                    return ToolHelpers.ErrorResponse(layerError ?? $"Failed to create layer '{layer}'");
+                // A missing layer is created only when some id names an object to put on it.
+                var anyObject = guids.Any(guid => doc.Objects.FindId(guid) != null);
+                if (!LayerTarget.TryResolve(new DocLayers(doc), layer, anyObject, out var target, out var layerError))
+                    return ToolHelpers.ErrorResponse(layerError);
 
                 int movedCount = 0;
                 var outcome = new BulkOutcome(BulkAction.SetLayer);
@@ -486,14 +489,14 @@ namespace Cordyceps.Tools.Unified
                     }
 
                     var attrs = obj.Attributes.Duplicate();
-                    attrs.LayerIndex = layerIndex;
+                    attrs.LayerIndex = target.Index;
                     if (doc.Objects.ModifyAttributes(obj, attrs, true))
                         movedCount++;
                 }
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(guids.Count, movedCount, detail: doc.Layers[layerIndex].FullPath);
+                return outcome.Reply(guids.Count, movedCount, detail: target?.FullPath);
             }));
         }
 

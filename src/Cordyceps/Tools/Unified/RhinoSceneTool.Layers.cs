@@ -19,7 +19,7 @@ namespace Cordyceps.Tools.Unified
         /// instead of nondeterministically picking the first. Returns the layer index, or -1
         /// with <paramref name="error"/> set; <paramref name="ambiguous"/> separates "several
         /// layers have this name" from "none does", which a caller that creates missing layers
-        /// must not confuse. Shared by layer_set, layer_delete and <see cref="FindOrCreateLayer"/>.
+        /// must not confuse. Shared by layer_set, layer_delete and <see cref="DocLayers"/>.
         /// </summary>
         private static int ResolveLayerIndex(RhinoDoc doc, string name, out string error, out bool ambiguous)
         {
@@ -152,40 +152,29 @@ namespace Cordyceps.Tools.Unified
                 if (layerIndex < 0)
                     return ToolHelpers.ErrorResponse(resolveError);
 
+                // Every value is parsed before any of them is applied.
+                if (!LayerSettings.TryParse(color, visible, locked, out var settings, out var valueError))
+                    return ToolHelpers.ErrorResponse(valueError);
+
                 var targetLayer = doc.Layers[layerIndex];
                 var modified = new List<string>();
 
-                if (!string.IsNullOrEmpty(color))
+                if (settings.Color.HasValue)
                 {
-                    if (ToolHelpers.TryParseColor(color, out var parsedColor))
-                    {
-                        targetLayer.Color = parsedColor;
-                        modified.Add("color");
-                    }
-                    else
-                        return ToolHelpers.ErrorResponse($"Invalid color: {color}");
+                    targetLayer.Color = settings.Color.Value;
+                    modified.Add("color");
                 }
 
-                if (!string.IsNullOrEmpty(visible))
+                if (settings.Visible.HasValue)
                 {
-                    if (bool.TryParse(visible, out var val))
-                    {
-                        targetLayer.IsVisible = val;
-                        modified.Add("visible");
-                    }
-                    else
-                        return ToolHelpers.ErrorResponse($"Invalid visible: {visible}");
+                    targetLayer.IsVisible = settings.Visible.Value;
+                    modified.Add("visible");
                 }
 
-                if (!string.IsNullOrEmpty(locked))
+                if (settings.Locked.HasValue)
                 {
-                    if (bool.TryParse(locked, out var val))
-                    {
-                        targetLayer.IsLocked = val;
-                        modified.Add("locked");
-                    }
-                    else
-                        return ToolHelpers.ErrorResponse($"Invalid locked: {locked}");
+                    targetLayer.IsLocked = settings.Locked.Value;
+                    modified.Add("locked");
                 }
 
                 doc.Views.Redraw();
