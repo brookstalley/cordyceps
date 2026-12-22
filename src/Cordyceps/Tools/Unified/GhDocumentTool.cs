@@ -593,8 +593,8 @@ namespace Cordyceps.Tools.Unified
 
                 // Without a canvas there is nothing to install the reverted document into —
                 // fail up front instead of deserializing and silently reporting success.
-                if (Instances.ActiveCanvas == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper canvas");
+                if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
+                    return ToolHelpers.ErrorResponse(canvasError);
 
                 // Revert replaces the focused tab, so only a snapshot taken of that document may
                 // go into it; another document's snapshot would overwrite this one's work.
@@ -634,7 +634,6 @@ namespace Cordyceps.Tools.Unified
                 // is removed (removing the canvas's own document makes the canvas jump to another
                 // tab); its file path is set only after the old document is gone (the server
                 // refuses a second document with the same path).
-                var canvas = Instances.ActiveCanvas;
                 var filePath = current.FilePath;
                 var oldName = SnapshotDocumentName(current);
                 DebugLog.WriteLine($"Revert '{name}': replacing '{oldName}' ({current.DocumentID}) through the document server", "INFO", 1);
@@ -728,9 +727,8 @@ namespace Cordyceps.Tools.Unified
             // UI thread; with no document open every snapshot is listed as not focused.
             return _context.ExecuteOnUiThread(() =>
             {
-                Guid? focusedId = ToolHelpers.TryGetActiveDocument(_context, out var doc, out _)
-                    ? doc.DocumentID
-                    : (Guid?)null;
+                // The list spans documents and changes none, so a pin does not refuse it.
+                Guid? focusedId = _context.FocusedDocumentIgnoringPin()?.DocumentID;
 
                 var snapshots = _snapshots.ListFor(focusedId).Select(s => new
                 {

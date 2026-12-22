@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using Grasshopper;
+using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
 using Rhino;
 
@@ -136,12 +139,82 @@ namespace Cordyceps.Core
             => ExecuteOnUiThread(() => Edits.EditTransaction.Run(doc, name, body, reportScheduledSolve));
 
         /// <summary>
-        /// Get the active Grasshopper document
-        /// Must be called from UI thread
+        /// The focused Grasshopper document, for a tool to act on. This and
+        /// <see cref="TryGetActiveCanvas"/> are the only ways a tool reaches a document or the
+        /// canvas: both ask the pin first (<see cref="DocumentPinRule"/>), so a call made after the
+        /// human switched tabs is refused instead of landing on another definition. Reading
+        /// <c>Instances.ActiveCanvas</c> in a tool skips that, and a test fails on it.
+        /// Must be called on the UI thread, in the same UI call as the work it guards.
         /// </summary>
-        public GH_Document GetActiveDocument()
+        internal bool TryGetActiveDocument(out GH_Document doc, out string error)
         {
-            return Instances.ActiveCanvas?.Document;
+            doc = null;
+            if (!TryCheckPin(out error))
+                return false;
+
+            doc = FocusedDocumentIgnoringPin();
+            if (doc == null)
+            {
+                error = "No active Grasshopper document";
+                return false;
+            }
+            return true;
         }
+
+        /// <summary>
+        /// The canvas, for an action that moves or pictures the view or replaces its document. The
+        /// canvas shows the focused document, so the pin is asked as for the document itself.
+        /// Must be called on the UI thread.
+        /// </summary>
+        internal bool TryGetActiveCanvas(out GH_Canvas canvas, out string error)
+        {
+            canvas = null;
+            if (!TryCheckPin(out error))
+                return false;
+
+            canvas = Instances.ActiveCanvas;
+            if (canvas == null)
+            {
+                error = "No active Grasshopper canvas";
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The pin alone, for an action that shows the focused definition without taking it from
+        /// here (the Rhino viewport draws its preview), or that let window messages run and so may
+        /// have let the human change tabs. Must be called on the UI thread.
+        /// </summary>
+        internal bool TryCheckPin(out string error)
+        {
+            error = DocumentPinRule.Refusal(DocumentPin.Shared.Current, Describe(FocusedDocumentIgnoringPin()), OpenDocuments);
+            return error == null;
+        }
+
+        /// <summary>
+        /// The focused document whatever the pin says, only for a reply that reports which document
+        /// is focused and does nothing to it. Null when none is. Must be called on the UI thread.
+        /// </summary>
+        internal GH_Document FocusedDocumentIgnoringPin() => Instances.ActiveCanvas?.Document;
+
+        /// <summary>
+        /// Every open document, one entry each even when two share an id. The focused one is added
+        /// when the document server does not list it. Must be called on the UI thread.
+        /// </summary>
+        internal IReadOnlyList<DocumentRef> OpenDocuments()
+        {
+            var documents = Instances.DocumentServer is IEnumerable<GH_Document> server
+                ? server.Where(d => d != null).ToList()
+                : new List<GH_Document>();
+            var focused = FocusedDocumentIgnoringPin();
+            if (focused != null && !documents.Any(d => ReferenceEquals(d, focused)))
+                documents.Add(focused);
+            return documents.Select(Describe).ToList();
+        }
+
+        /// <summary>A document as the pin sees it; null for none.</summary>
+        internal static DocumentRef Describe(GH_Document doc) =>
+            doc == null ? null : new DocumentRef(doc.DocumentID, doc.DisplayName, doc.FilePath);
     }
 }
