@@ -28,6 +28,16 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-22.** On the open backlog and the items left open by earlier sessions: "please orient
+and get substantially all backlog and open items using subagents, as many as will be efficient.
+Use prawduct delegation protocol and keep your context light. I'll be away so I need you to
+proceed autonomously. Use best judgment and only stop for something truly irreversible and
+expensive to get wrong. Subagents can be any model, any effort, as appropriate". The agent's
+reading (its own, not the owner's words): this covers opening and merging feature PRs into
+`develop` and deciding requirements-stage items by inference, each inference written in its
+build plan's Goals; it does not cover the `develop`→`main` release, the net48 offer (#76) or
+norm ratification, which stay with the owner.
+
 **2026-11-11 (later still).** On filing the global-snapshot defect and fixing it together with #113:
 "Yes file and fix". Landed in `.prawduct/artifacts/build-plan-revert-snapshots.md` § Goals. On
 refreshing the CI `claude-review` token (`CLAUDE_CODE_OAUTH_TOKEN`): "Yes but I can't today" —
