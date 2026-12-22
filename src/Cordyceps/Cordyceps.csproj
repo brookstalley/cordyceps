@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- Cross-platform Rhino 8.21+ (macOS + Windows) - .NET 8 for MCP SDK -->
+    <!-- Cross-platform (macOS + Windows). Rhino 8.21+ is the oldest supported runtime (README,
+         Requirements); the Grasshopper package version below is a separate API floor. -->
     <TargetFramework>net8.0</TargetFramework>
     <OutputType>Library</OutputType>
     <EnableDynamicLoading>true</EnableDynamicLoading>
@@ -39,14 +40,18 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Grasshopper (Rhino 8) -->
+    <!-- Grasshopper (Rhino 8). Deliberately pinned to the first stable 8.x release, so code
+         cannot start using a newer API by accident and break on an older Rhino. This is what
+         the plugin compiles against, not the oldest Rhino it supports (README, Requirements).
+         Raise it only on purpose. -->
     <PackageReference Include="Grasshopper" Version="8.0.23304.9001" ExcludeAssets="runtime" />
 
     <!-- JSON serialization -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 
-  <!-- Reference WinForms for cross-platform .NET 7.0 -->
+  <!-- WinForms types for the net8.0 build, referenced from the .NET Framework 4.8 reference
+       assemblies so the plugin also compiles on macOS and Linux -->
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" ExcludeAssets="all" GeneratePathProperty="true" />
     <Reference Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net48)\build\.NETFramework\v4.8\System.Windows.Forms.dll" Private="False" />

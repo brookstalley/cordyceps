@@ -65,6 +65,8 @@ Use with `material_instantiate`:
 | Plaster | Matte walls |
 | Emission | Glowing, screens, neon |
 
+When the reply carries `notApplied: ["color"]`, that type did not accept the color and the material exists without it; use `material_create` for a material of that color.
+
 ## Textured PBR Materials
 
 For photorealistic results, assign image textures to PBR material slots using `material_texture`.

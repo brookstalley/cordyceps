@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Cordyceps.Core.DataTrees;
 using Newtonsoft.Json.Linq;
 
@@ -33,6 +34,8 @@ namespace Cordyceps.Core.Canvas
     /// <item>Problems use <see cref="ObjectHealth"/>, the rule <c>status</c> uses, over the same
     /// objects (<see cref="ObjectHealth.IsSubject(CanvasNode)"/>), and are capped; outline orients.
     /// <c>status</c> lists every one of them.</item>
+    /// <item>A handle printed in place of an object's or group's own nickname is mapped back to it in
+    /// <c>labels</c>; the lines themselves never change for it.</item>
     /// <item>Wires the reader could not place are counted in <c>unread</c>, never left silent.</item>
     /// <item>Absent things print nothing.</item>
     /// </list>
@@ -55,6 +58,8 @@ namespace Cordyceps.Core.Canvas
         public const int ValueClip = 30;
         public const int MessageClip = 100;
         public const int PanelClip = 30;
+
+        private static readonly Regex HandleBreak = new Regex("[^0-9A-Za-z-]+");
 
         public const string StaleNote = "counts are from the last solution and may be out of date";
 
@@ -107,6 +112,7 @@ namespace Cordyceps.Core.Canvas
             if (more["problems"] != null)
                 next += "; problems are capped: gh_inspect(action='status') lists every object's status, parameter objects included";
             o["next"] = next;
+            v.AddLabels(o);
             return o;
         }
 
@@ -132,6 +138,7 @@ namespace Cordyceps.Core.Canvas
             v.AddUnread(o);
             o["groups"] = list;
             if (more.Count > 0) o["more"] = more;
+            v.AddLabels(o);
             return o;
         }
 
@@ -174,6 +181,7 @@ namespace Cordyceps.Core.Canvas
             if (feeds.Count > 0) o["feeds"] = Capped(feeds, MaxNames, more, "feeds");
             if (distance.Count > taken.Count) more["objects"] = distance.Count - taken.Count;
             if (more.Count > 0) o["more"] = more;
+            v.AddLabels(o);
             return o;
         }
 
@@ -545,6 +553,29 @@ namespace Cordyceps.Core.Canvas
             {
                 var text = UnreadText(_s.UnreadWires);
                 if (text != null) o["unread"] = text;
+            }
+
+            /// <summary>
+            /// <c>labels</c>: handle to nickname, for each object or group whose own non-default
+            /// nickname did not print. Call it last: it reads the finished response, so a handle that
+            /// a cap left out is not listed.
+            /// </summary>
+            public void AddLabels(JObject o)
+            {
+                // A handle is hex digits and hyphens, so it survives this split whole.
+                var printed = new HashSet<string>(o.Descendants().OfType<JValue>()
+                    .Where(value => value.Type == JTokenType.String)
+                    .SelectMany(value => HandleBreak.Split((string)value)), StringComparer.Ordinal);
+
+                var labels = new JObject();
+                foreach (var id in _s.Nodes.Select(n => n.Id).Concat(_s.Groups.Select(g => g.Id)))
+                {
+                    var entry = _s.Find(id);
+                    if (entry.IsDefaultNickName || string.IsNullOrWhiteSpace(entry.NickName)) continue;
+                    var handle = Name(id);
+                    if (handle != entry.NickName && printed.Contains(handle)) labels[handle] = entry.NickName;
+                }
+                if (labels.Count > 0) o["labels"] = labels;
             }
 
             // ---- lines ----
