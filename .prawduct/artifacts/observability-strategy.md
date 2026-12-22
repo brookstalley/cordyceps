@@ -40,6 +40,11 @@ recorded where `GrasshopperContext` marshals calls onto that thread. The probe's
 not count. That inference is the most safety-relevant signal: a false `modal_inferred` tells an
 agent to stop and fetch a human (`Core/SolverState.cs`; learning in `.claude/rules/learnings/core.md`).
 
+**With several bridges, a status describes the server that sent it.** Each request names its server
+for as long as it runs (`SolverState.ServeRequest`), so `cordyceps.listening` and the counters are
+never a neighbour's. A status must be derived on the request's own thread, not inside UI-marshaled work:
+anywhere else it reports no server (`listening: false`, port 0), never another one's.
+
 ## Log levels and what reaches the user
 
 `DebugLevel` is an input on the component (default **0**):
@@ -47,7 +52,7 @@ agent to stop and fetch a human (`Core/SolverState.cs`; learning in `.claude/rul
 | Message | Level | Buffered | Written to Rhino command history |
 |---|---|---|---|
 | Server started / stopped, start failure | 0 | always | always |
-| Errors (`DebugLog.Error`, tool exceptions with full stack, listener and JSON-RPC errors) | 0 | always | always |
+| Errors (`DebugLog.Error`, tool exceptions with full stack, listener and request errors) | 0 | always | always |
 | Each request line, the first 200 characters of every request and response body, rejected origins, oversize bodies | 1 | always | only at `DebugLevel` ≥ 1 |
 | Shutdown drain details, stack trace on start failure | 1 | always | only at `DebugLevel` ≥ 1 |
 
@@ -57,9 +62,10 @@ detail that the command line did not show.
 **Error conventions.** A tool exception is caught at the tool-invocation boundary. The full
 exception, type and stack, is logged at ERROR. The client gets a message-only `{success:false}`
 result with the status block attached, so the agent sees a failure and the host's state together
-(`McpServer.cs`, tool-invocation catch). The broad catches at the server's start, teardown and
-tool-invocation boundaries are waived inline with their reasons. The request-handling catches in
-the same file log at ERROR but carry no waiver comment.
+(`McpServer.cs`, tool-invocation catch). Every broad catch in that file is a boundary, waived inline
+with its reason. A malformed request is logged at ERROR and answered with HTTP 400; a fault in the
+server is logged at ERROR, its stack at level 1, and answered with HTTP 500. A JSON-RPC error reply
+(an unknown method, say) is logged at WARN, level 1.
 
 ## Correlation
 

@@ -299,8 +299,8 @@ namespace Cordyceps.Core
         // Immutable payload swapped as a whole, so a reader never sees a half-updated pair.
         private ActiveDocumentRef _activeDocument;
 
-        // Supplies the running server's own counters. See PublishServerSnapshot.
-        private Func<StatusInputs> _serverSnapshot;
+        // The counter source of the server handling the current request. See ServeRequest.
+        private readonly AsyncLocal<Func<StatusInputs>> _requestServer = new AsyncLocal<Func<StatusInputs>>();
 
         /// <summary>
         /// Depth of Cordyceps's own work currently occupying the UI thread. A depth, not a flag,
@@ -519,27 +519,49 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Register the running server's counter source, so surfaces that hold no server reference
-        /// (the tool classes) can still report the Cordyceps layer. The provider must be cheap and
-        /// must not throw — it is expected to read volatile counters and nothing else; callers that
-        /// can log guard the call anyway, because a diagnostic must never break a tool result.
+        /// Name the server handling the current request, until the returned scope is disposed.
+        /// Surfaces that hold no server reference (the tool classes) then report that server's
+        /// counters from <see cref="Derive()"/>, whatever other servers are doing.
+        /// The provider must be cheap and must not throw: it is expected to read volatile counters
+        /// and nothing else, and it is called each time, so a long request reports current values.
+        ///
+        /// <para>The value follows the request through <c>await</c> and into the tasks it starts. Work
+        /// marshaled to the UI thread need not carry it, so derive a status on the request's own
+        /// thread, before or after the marshal, and not inside it.</para>
         /// </summary>
-        public void PublishServerSnapshot(Func<StatusInputs> provider)
-            => Volatile.Write(ref _serverSnapshot, provider);
+        public RequestServerScope ServeRequest(Func<StatusInputs> provider)
+        {
+            if (provider == null) throw new ArgumentNullException(nameof(provider));
+            var outer = _requestServer.Value;
+            _requestServer.Value = provider;
+            return new RequestServerScope(this, outer);
+        }
+
+        /// <summary>Ends a <see cref="ServeRequest"/> scope when disposed.</summary>
+        public readonly struct RequestServerScope : IDisposable
+        {
+            private readonly SolverState _state;
+            private readonly Func<StatusInputs> _outer;
+
+            internal RequestServerScope(SolverState state, Func<StatusInputs> outer)
+            {
+                _state = state;
+                _outer = outer;
+            }
+
+            public void Dispose()
+            {
+                if (_state != null) _state._requestServer.Value = _outer;
+            }
+        }
 
         /// <summary>
-        /// Withdraw a previously-published provider. Only clears if <paramref name="provider"/> is
-        /// still the registered one, so a server shutting down cannot unpublish its replacement.
+        /// The counters of the server handling the current request, even once that server is
+        /// stopping. Outside a request there is no server to report, so the answer is an all-zero
+        /// "not listening" snapshot. It never offers another running server's counters: with several
+        /// bridges up they would be a neighbour's, and nothing in the reply would show it.
         /// </summary>
-        public void ClearServerSnapshot(Func<StatusInputs> provider)
-            => Interlocked.CompareExchange(ref _serverSnapshot, null, provider);
-
-        /// <summary>
-        /// The published server counters, or an all-zero "not listening" snapshot when no server
-        /// has published — which is itself the truthful answer.
-        /// </summary>
-        public StatusInputs ServerSnapshot()
-            => Volatile.Read(ref _serverSnapshot)?.Invoke() ?? new StatusInputs();
+        public StatusInputs ServerSnapshot() => _requestServer.Value?.Invoke() ?? new StatusInputs();
 
         /// <summary>
         /// Classify a heartbeat stamp against a clock reading. Pure and static so the staleness
@@ -556,8 +578,8 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Build the three-layer status using whatever server counters have been published. The
-        /// form every surface uses; <see cref="Derive(StatusInputs)"/> is the pure core beneath it.
+        /// Build the three-layer status with the counters <see cref="ServerSnapshot"/> resolves: the
+        /// server handling the current request. The form every tool uses; <see cref="Derive(StatusInputs)"/> is the pure core beneath it.
         /// </summary>
         public HostStatus Derive() => Derive(ServerSnapshot());
 

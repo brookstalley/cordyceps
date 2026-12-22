@@ -880,23 +880,24 @@ namespace Cordyceps.Tests
         // ---------------------------------------------------------------- server snapshot
 
         [Fact]
-        public void ServerSnapshot_WithNoPublisher_ReportsNotListening()
+        public void Derive_OutsideARequest_ReportsNoServer()
         {
-            // The truthful answer before any server has started, not a crash and not a fiction.
+            // No server to report, whatever is running: not a crash, and not a guess.
             var state = NewState(new FakeClock());
 
-            var snapshot = state.ServerSnapshot();
+            Assert.False(state.ServerSnapshot().ServerListening);
+            Assert.Equal(0, state.ServerSnapshot().Port);
 
-            Assert.False(snapshot.ServerListening);
-            Assert.Equal(0, snapshot.Port);
-            Assert.False(state.Derive().ServerListening);
+            var status = state.Derive();
+            Assert.False(status.ServerListening);
+            Assert.Equal(0, status.Port);
         }
 
         [Fact]
-        public void PublishServerSnapshot_IsReadBackByTheNoArgDerive()
+        public void ServeRequest_IsReadBackByTheNoArgDerive()
         {
             var state = NewState(new FakeClock());
-            state.PublishServerSnapshot(() => new StatusInputs
+            using var serving = state.ServeRequest(() => new StatusInputs
             {
                 ServerListening = true,
                 Port = 26929,
@@ -913,34 +914,90 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
-        public void PublishServerSnapshot_IsReadEachTime_NotCached()
+        public void ServeRequest_IsReadEachTime_NotCached()
         {
+            // A request that outlives its server's stop reports the server as it is now.
             var state = NewState(new FakeClock());
-            var commands = 0;
-            state.PublishServerSnapshot(() => new StatusInputs { CommandCount = commands });
+            var listening = true;
+            using var serving = state.ServeRequest(() => new StatusInputs { ServerListening = listening, Port = 26929 });
 
-            Assert.Equal(0, state.Derive().CommandCount);
-            commands = 5;
-            Assert.Equal(5, state.Derive().CommandCount);
+            Assert.True(state.Derive().ServerListening);
+            listening = false;
+            Assert.False(state.Derive().ServerListening);
+            Assert.Equal(26929, state.Derive().Port);
         }
 
         [Fact]
-        public void ClearServerSnapshot_OnlyWithdrawsItsOwnProvider()
+        public void ServeRequest_EndsWithItsScope()
         {
-            // A server shutting down must not unpublish the replacement that started meanwhile.
             var state = NewState(new FakeClock());
-            Func<StatusInputs> oldServer = () => new StatusInputs { Port = 1 };
-            Func<StatusInputs> newServer = () => new StatusInputs { Port = 2 };
 
-            state.PublishServerSnapshot(oldServer);
-            state.PublishServerSnapshot(newServer);
-            state.ClearServerSnapshot(oldServer);
+            using (state.ServeRequest(Server(26929)))
+            {
+                using (state.ServeRequest(Server(26930)))
+                    Assert.Equal(26930, state.Derive().Port);
+                Assert.Equal(26929, state.Derive().Port);
+            }
 
-            Assert.Equal(2, state.ServerSnapshot().Port);
-
-            state.ClearServerSnapshot(newServer);
-            Assert.False(state.ServerSnapshot().ServerListening);
+            Assert.False(state.Derive().ServerListening);
+            Assert.Equal(0, state.Derive().Port);
         }
+
+        [Fact]
+        public async Task ServeRequest_ConcurrentRequestsOnTwoServers_EachReportItsOwn()
+        {
+            // Both requests are inside their scope at once, and each reads again after an await
+            // that resumes on whatever pool thread is free.
+            var state = new SolverState();
+            var bothInside = new CountdownEvent(2);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            async Task<(int before, int after)> Handle(Func<StatusInputs> server)
+            {
+                using (state.ServeRequest(server))
+                {
+                    var before = state.Derive().Port;
+                    bothInside.Signal();
+                    await resume.Task.ConfigureAwait(false);
+                    return (before, state.Derive().Port);
+                }
+            }
+
+            var onFirst = Task.Run(() => Handle(Server(26929)));
+            var onSecond = Task.Run(() => Handle(Server(26930)));
+            Assert.True(bothInside.Wait(TimeSpan.FromSeconds(30)));
+            // Neither request's server is visible from outside them.
+            Assert.False(state.Derive().ServerListening);
+            resume.SetResult();
+
+            Assert.Equal((26929, 26929), await onFirst.WaitAsync(TimeSpan.FromSeconds(30)));
+            Assert.Equal((26930, 26930), await onSecond.WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+
+        [Fact]
+        public void ServeRequest_SurvivesAMarshalToAThreadThatDoesNotSeeIt()
+        {
+            // The host marshal: the worker blocks while another thread, which does not carry the
+            // request, runs the work. A status derived there by mistake reports no server, which
+            // shows with a single bridge; the worker still reports its own.
+            var state = new SolverState();
+
+            using (state.ServeRequest(Server(26929)))
+            {
+                HostStatus seenInside = null;
+                var ui = new Thread(() => seenInside = state.Derive());
+                ui.UnsafeStart(); // no execution context, like a message posted to the UI thread
+                Assert.True(ui.Join(TimeSpan.FromSeconds(30)));
+
+                Assert.False(seenInside.ServerListening);
+                Assert.Equal(0, seenInside.Port);
+                Assert.Equal(26929, state.Derive().Port);
+            }
+        }
+
+        /// <summary>The counters of a listening server on <paramref name="port"/>.</summary>
+        private static Func<StatusInputs> Server(int port)
+            => () => new StatusInputs { ServerListening = true, Port = port };
 
         // ---------------------------------------------------------------- concurrency
 

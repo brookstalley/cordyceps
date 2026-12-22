@@ -94,7 +94,7 @@ Recorded in `project-state.yaml` → `design_decisions.api_error_model_approach`
 
 | Layer | When | Shape |
 |---|---|---|
-| HTTP | Bad origin (403), wrong `Accept` (406), no `Content-Length` (411), body > 10 MB (413), unparseable request (400), wrong method on `/mcp` (405) | Status code, no body |
+| HTTP | Bad origin (403), wrong `Accept` (406), no `Content-Length` (411), body > 10 MB (413), malformed request: not JSON, not one request object, or a `method` or id that cannot be read (400), wrong method on `/mcp` (405), a fault in the server itself (500) | Status code, no body |
 | JSON-RPC error | Unknown method, or `tools/call` naming a tool that does not exist | `{"error": {"code": -32603, "message": "..."}}` |
 | Tool failure | Anything that goes wrong for a known tool: bad arguments, refusals, host errors, exceptions | A normal result with `isError: true` and `{"success": false, "error": "<sentence>", ...}` |
 
