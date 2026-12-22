@@ -371,8 +371,8 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse("No active Rhino document");
 
                 int selectedCount = 0;
-                var notFound = new List<string>();
-                var notSelectable = new List<string>();
+                int requested = 0;
+                var outcome = new BulkOutcome(BulkAction.Select);
 
                 if (!string.IsNullOrEmpty(ids))
                 {
@@ -381,13 +381,14 @@ namespace Cordyceps.Tools.Unified
 
                     // Resolve every id BEFORE UnselectAll: if all ids are stale the call fails
                     // without destroying the user's existing selection as a side effect.
+                    requested = guids.Count;
                     var resolved = new List<Guid>();
                     foreach (var guid in guids)
                     {
                         if (doc.Objects.FindId(guid) != null)
                             resolved.Add(guid);
                         else
-                            notFound.Add(guid.ToString());
+                            outcome.Missing(guid);
                     }
 
                     if (!add && resolved.Count > 0)
@@ -399,7 +400,7 @@ namespace Cordyceps.Tools.Unified
                         if (doc.Objects.Select(guid))
                             selectedCount++;
                         else
-                            notSelectable.Add(guid.ToString());
+                            outcome.Refused(guid.ToString());
                     }
                 }
                 else
@@ -425,36 +426,18 @@ namespace Cordyceps.Tools.Unified
                         if (obj.IsDeleted || obj.IsHidden) continue;
                         if (typeFilter.HasValue && obj.ObjectType != typeFilter.Value) continue;
                         if (layerFilter != null && !layerFilter.Contains(obj.Attributes.LayerIndex)) continue;
+                        // A filter asks for whatever it matches, so that is what was requested.
+                        requested++;
                         if (doc.Objects.Select(obj.Id))
                             selectedCount++;
                         else
-                            notSelectable.Add(obj.Id.ToString());
+                            outcome.Refused(obj.Id.ToString());
                     }
                 }
 
                 doc.Views.Redraw();
 
-                if (selectedCount == 0 && (notFound.Count > 0 || notSelectable.Count > 0))
-                {
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = false,
-                        error = notFound.Count > 0 && notSelectable.Count == 0
-                            ? "No objects selected: none of the given ids exist in the document"
-                            : "No objects selected: the matching objects are locked or hidden",
-                        selectedCount,
-                        notFound = notFound.Count > 0 ? notFound : null,
-                        notSelectable = notSelectable.Count > 0 ? notSelectable : null
-                    });
-                }
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    selectedCount,
-                    notFound = notFound.Count > 0 ? notFound : null,
-                    notSelectable = notSelectable.Count > 0 ? notSelectable : null
-                });
+                return outcome.Reply(requested, selectedCount);
             });
         }
 
@@ -492,13 +475,13 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(layerError ?? $"Failed to create layer '{layer}'");
 
                 int movedCount = 0;
-                var notFound = new List<string>();
+                var outcome = new BulkOutcome(BulkAction.SetLayer);
                 foreach (var guid in guids)
                 {
                     var obj = doc.Objects.FindId(guid);
                     if (obj == null)
                     {
-                        notFound.Add(guid.ToString());
+                        outcome.Missing(guid);
                         continue;
                     }
 
@@ -510,24 +493,7 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                if (movedCount == 0 && guids.Count > 0)
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = false,
-                        error = "No objects were moved: " + (notFound.Count == guids.Count
-                            ? "none of the given ids exist in the document"
-                            : "the attribute change was rejected for every object"),
-                        movedCount,
-                        notFound = notFound.Count > 0 ? notFound : null
-                    });
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    movedCount,
-                    layer = doc.Layers[layerIndex].FullPath,
-                    notFound = notFound.Count > 0 ? notFound : null
-                });
+                return outcome.Reply(guids.Count, movedCount, detail: doc.Layers[layerIndex].FullPath);
             }));
         }
 
@@ -546,13 +512,13 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 int renamedCount = 0;
-                var notFound = new List<string>();
+                var outcome = new BulkOutcome(BulkAction.SetName);
                 foreach (var guid in guids)
                 {
                     var obj = doc.Objects.FindId(guid);
                     if (obj == null)
                     {
-                        notFound.Add(guid.ToString());
+                        outcome.Missing(guid);
                         continue;
                     }
 
@@ -564,24 +530,7 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                if (renamedCount == 0 && guids.Count > 0)
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = false,
-                        error = "No objects were renamed: " + (notFound.Count == guids.Count
-                            ? "none of the given ids exist in the document"
-                            : "the attribute change was rejected for every object"),
-                        renamedCount,
-                        notFound = notFound.Count > 0 ? notFound : null
-                    });
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    renamedCount,
-                    name,
-                    notFound = notFound.Count > 0 ? notFound : null
-                });
+                return outcome.Reply(guids.Count, renamedCount, detail: name);
             }));
         }
 
@@ -603,13 +552,13 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 int coloredCount = 0;
-                var notFound = new List<string>();
+                var outcome = new BulkOutcome(BulkAction.SetColor);
                 foreach (var guid in guids)
                 {
                     var obj = doc.Objects.FindId(guid);
                     if (obj == null)
                     {
-                        notFound.Add(guid.ToString());
+                        outcome.Missing(guid);
                         continue;
                     }
 
@@ -622,24 +571,7 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                if (coloredCount == 0 && guids.Count > 0)
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = false,
-                        error = "No objects were recolored: " + (notFound.Count == guids.Count
-                            ? "none of the given ids exist in the document"
-                            : "the attribute change was rejected for every object"),
-                        coloredCount,
-                        notFound = notFound.Count > 0 ? notFound : null
-                    });
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    coloredCount,
-                    color = ToolHelpers.ColorToHex(parsedColor),
-                    notFound = notFound.Count > 0 ? notFound : null
-                });
+                return outcome.Reply(guids.Count, coloredCount, detail: ToolHelpers.ColorToHex(parsedColor));
             }));
         }
 
@@ -703,20 +635,20 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse("Either 'ids' or 'selected=true' is required for hide action");
 
                 int hiddenCount = 0;
-                int alreadyHidden = 0;
-                var notFound = new List<string>();
 
                 if (!string.IsNullOrEmpty(ids))
                 {
                     if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                         return ToolHelpers.ErrorResponse(error);
 
+                    int alreadyHidden = 0;
+                    var outcome = new BulkOutcome(BulkAction.Hide);
                     foreach (var guid in guids)
                     {
                         var obj = doc.Objects.FindId(guid);
                         if (obj == null)
                         {
-                            notFound.Add(guid.ToString());
+                            outcome.Missing(guid);
                             continue;
                         }
                         if (obj.IsHidden)
@@ -730,24 +662,7 @@ namespace Cordyceps.Tools.Unified
 
                     doc.Views.Redraw();
 
-                    if (hiddenCount == 0 && alreadyHidden == 0 && guids.Count > 0)
-                        return JsonConvert.SerializeObject(new
-                        {
-                            success = false,
-                            error = "No objects were hidden: " + (notFound.Count == guids.Count
-                                ? "none of the given ids exist in the document"
-                                : "the matching objects could not be hidden (e.g. locked)"),
-                            hiddenCount,
-                            notFound = notFound.Count > 0 ? notFound : null
-                        });
-
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = true,
-                        hiddenCount,
-                        alreadyHidden = alreadyHidden > 0 ? (int?)alreadyHidden : null,
-                        notFound = notFound.Count > 0 ? notFound : null
-                    });
+                    return outcome.Reply(guids.Count, hiddenCount, already: alreadyHidden);
                 }
 
                 var selected = doc.Objects.GetSelectedObjects(false, false);
@@ -791,13 +706,13 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 int alreadyVisible = 0;
-                var notFound = new List<string>();
+                var outcome = new BulkOutcome(BulkAction.Show);
                 foreach (var guid in guids)
                 {
                     var obj = doc.Objects.FindId(guid);
                     if (obj == null)
                     {
-                        notFound.Add(guid.ToString());
+                        outcome.Missing(guid);
                         continue;
                     }
                     if (!obj.IsHidden)
@@ -811,24 +726,7 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                if (shownCount == 0 && alreadyVisible == 0 && guids.Count > 0)
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = false,
-                        error = "No objects were shown: " + (notFound.Count == guids.Count
-                            ? "none of the given ids exist in the document"
-                            : "the matching objects could not be shown"),
-                        shownCount,
-                        notFound = notFound.Count > 0 ? notFound : null
-                    });
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    shownCount,
-                    alreadyVisible = alreadyVisible > 0 ? (int?)alreadyVisible : null,
-                    notFound = notFound.Count > 0 ? notFound : null
-                });
+                return outcome.Reply(guids.Count, shownCount, already: alreadyVisible);
             }));
         }
 
@@ -844,12 +742,12 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 int deletedCount = 0;
-                var notFound = new List<string>();
+                var outcome = new BulkOutcome(BulkAction.Delete);
                 foreach (var guid in guids)
                 {
                     if (doc.Objects.FindId(guid) == null)
                     {
-                        notFound.Add(guid.ToString());
+                        outcome.Missing(guid);
                         continue;
                     }
                     if (doc.Objects.Delete(guid, true))
@@ -858,23 +756,7 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                if (deletedCount == 0 && guids.Count > 0)
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = false,
-                        error = "No objects were deleted: " + (notFound.Count == guids.Count
-                            ? "none of the given ids exist in the document"
-                            : "the matching objects could not be deleted (e.g. locked)"),
-                        deletedCount,
-                        notFound = notFound.Count > 0 ? notFound : null
-                    });
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    deletedCount,
-                    notFound = notFound.Count > 0 ? notFound : null
-                });
+                return outcome.Reply(guids.Count, deletedCount);
             }));
         }
 
