@@ -65,7 +65,9 @@ that consumers depend on, so they get the most care below.
   Failed` on a bind or discovery error (with `StartError`).
 - `Running → Stopping` on stop (port is freed before `Stop()` returns); `Stopping → Stopped` when
   in-flight handlers drain or after 2 s.
-- `Failed` and `Stopped` may start again.
+- `Failed` and `Stopped` may start again, unless the server has been disposed. A disposed server
+  never starts, whatever its state: disposal is a flag beside the state, because the background
+  teardown still writes `Stopped` after `Dispose()` returns.
 
 ### Edit transaction (`Core/Edits/EditScope.cs`, `EditJournal.cs`)
 

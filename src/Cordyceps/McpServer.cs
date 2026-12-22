@@ -40,7 +40,9 @@ namespace Cordyceps
         // In-flight request handlers, tracked so Stop() can drain them before tearing down
         // shared state instead of detaching them mid-request.
         private readonly Core.InFlightRequests _inFlight = new Core.InFlightRequests();
-        private bool _disposed;
+        // Set once, on the UI thread. Kept beside _state rather than folded into it: see
+        // ServerStateTransitions.CanStart.
+        private volatile bool _disposed;
         private DateTime _startTime;
 
         /// <summary>
@@ -104,13 +106,18 @@ namespace Cordyceps
         public int Port => _port;
 
         /// <summary>
-        /// Start the MCP server on the specified port
+        /// Start the MCP server on the specified port. Does nothing if the server is already
+        /// started or still stopping; refuses, with <see cref="StartError"/> set, once disposed.
         /// </summary>
         public void Start(int port = DEFAULT_PORT)
         {
-            if (!Core.ServerStateTransitions.CanStart(_state))
+            if (!Core.ServerStateTransitions.CanStart(_state, _disposed))
             {
-                Core.DebugLog.WriteLine($"MCP server Start() ignored: state is {_state}", "INFO", 1);
+                // The host component shows StartError, so a refusal says why instead of leaving a
+                // bare "NOT RUNNING". The other refusals are a server already up or on its way down.
+                if (_disposed)
+                    StartError = $"MCP server could not start on port {port}: this server instance has been disposed. Create a new one.";
+                Core.DebugLog.WriteLine($"MCP server Start() ignored: state is {_state}, disposed is {_disposed}", "INFO", 1);
                 return;
             }
 
@@ -993,12 +1000,13 @@ Resources: gh://docs/getting-started, gh://docs/canvas-outline, gh://docs/data-t
         {
             if (_disposed) return;
 
+            // Before Stop(), so there is no moment at which the server is stopped and startable.
+            _disposed = true;
+
             if (disposing)
             {
                 Stop();
             }
-
-            _disposed = true;
         }
 
         #endregion
