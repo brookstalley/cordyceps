@@ -415,10 +415,11 @@ coverage_required: false
 #   Whitespace-separated test trees for the coverage verifier (default:
 #   `tests`). One verifier run unions discovery across all of them.
 
-# This repo is C#/xUnit, not pytest. Run the real suite with the JunitXml.TestLogger
-# (added to Cordyceps.Tests.csproj) so the hook gets a JUnit XML report. The `;` is
-# intra-token under shlex (no shell), and there is no `#`, so the scalar reader is safe.
-test_command: dotnet test src/Cordyceps.Tests/Cordyceps.Tests.csproj -c Release --logger junit;LogFilePath={junit_xml}
+# This repo is C#/xUnit, not pytest. Evidence is recorded from the testament run
+# (.testament.toml: `dotnet test` with the JunitXml.TestLogger); testament writes the merged
+# JUnit XML report, and runs the same suite on this machine when no coordinator answers. That
+# fallback uses `--no-restore`: in a fresh worktree, `dotnet restore` the test project first.
+test_command: testament run --junit-xml {junit_xml}
 
 # =============================================================================
 # INTEGRATION BASE (gitflow)
