@@ -138,6 +138,15 @@ Raytraced: `wait=100` for preview, `wait=500` for final quality.
 
 All Point3d as comma-separated: `"x,y,z"` (e.g., `"100.5,50.25,30.0"`)
 
+## Bulk Replies
+
+`select`, `set_layer`, `set_name`, `set_color`, `hide`, `show`, `delete`, `light_set` and
+`light_delete` report ids that name nothing in `notFound`, and objects that exist and were not
+changed in `failed` (`notSelectable` for `select`). `hide selected=true` and `show all=true` take
+no ids and report `failed` only. Any refused object makes the reply `success:false` with an
+`error`, and the other objects stay changed: read the counts and the list before retrying. A
+repeated id is acted on once.
+
 ## Undo Behavior
 
 Every mutating `rhino_scene`/`rhino_render` action (objects, layers, lights, materials,

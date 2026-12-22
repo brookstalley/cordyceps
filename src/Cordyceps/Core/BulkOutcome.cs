@@ -5,8 +5,27 @@ using Newtonsoft.Json.Linq;
 
 namespace Cordyceps.Core
 {
+    /// <summary>What one bulk action did about one object.</summary>
+    public enum BulkStep
+    {
+        /// <summary>The host made the change.</summary>
+        Done,
+
+        /// <summary>The object was already as requested, so nothing was asked of the host.</summary>
+        Already,
+
+        /// <summary>The id names nothing in the document.</summary>
+        Missing,
+
+        /// <summary>The host was asked to change the object and refused.</summary>
+        Refused,
+
+        /// <summary>None of the requested properties apply to the object, so the host was not asked.</summary>
+        Inapplicable
+    }
+
     /// <summary>
-    /// What one bulk id action calls the parts of its reply. Callers read these field names and
+    /// What one bulk action calls the parts of its reply. Callers read these field names and
     /// sentences, so changing one changes the tool's contract.
     /// </summary>
     public sealed class BulkAction
@@ -16,51 +35,71 @@ namespace Cordyceps.Core
         private const string AttributesRejected = "the attribute change was rejected for every object";
 
         public static readonly BulkAction Select = new BulkAction(
-            "selectedCount", "No objects selected", NoSuchObjects,
-            "the matching objects are locked or hidden", refusedField: "notSelectable");
+            "selectedCount", "No objects selected", "Not every object was selected", NoSuchObjects,
+            "the matching objects are locked or hidden", refusedField: "notSelectable",
+            refusedReason: null, partlyRefused: "{0} of {1} are locked or hidden");
 
         public static readonly BulkAction SetLayer = new BulkAction(
-            "movedCount", "No objects were moved", NoSuchObjects, AttributesRejected, detailField: "layer");
+            "movedCount", "No objects were moved", "Not every object was moved", NoSuchObjects,
+            AttributesRejected, detailField: "layer");
 
         public static readonly BulkAction SetName = new BulkAction(
-            "renamedCount", "No objects were renamed", NoSuchObjects, AttributesRejected, detailField: "name");
+            "renamedCount", "No objects were renamed", "Not every object was renamed", NoSuchObjects,
+            AttributesRejected, detailField: "name");
 
         public static readonly BulkAction SetColor = new BulkAction(
-            "coloredCount", "No objects were recolored", NoSuchObjects, AttributesRejected, detailField: "color");
+            "coloredCount", "No objects were recolored", "Not every object was recolored", NoSuchObjects,
+            AttributesRejected, detailField: "color");
 
         public static readonly BulkAction Hide = new BulkAction(
-            "hiddenCount", "No objects were hidden", NoSuchObjects,
+            "hiddenCount", "No objects were hidden", "Not every object was hidden", NoSuchObjects,
             "the matching objects could not be hidden (e.g. locked)", alreadyField: "alreadyHidden");
 
+        /// <summary><c>hide selected=true</c>: the caller names no ids, so none can be missing.</summary>
+        public static readonly BulkAction HideSelected = new BulkAction(
+            "hiddenCount", "No objects were hidden", "Not every object was hidden", NoSuchObjects,
+            "the selected objects could not be hidden (e.g. locked)", listsNotFound: false);
+
         public static readonly BulkAction Show = new BulkAction(
-            "shownCount", "No objects were shown", NoSuchObjects,
+            "shownCount", "No objects were shown", "Not every object was shown", NoSuchObjects,
             "the matching objects could not be shown", alreadyField: "alreadyVisible");
 
+        /// <summary><c>show all=true</c>: the caller names no ids, so none can be missing.</summary>
+        public static readonly BulkAction ShowAll = new BulkAction(
+            "shownCount", "No objects were shown", "Not every object was shown", NoSuchObjects,
+            "the hidden objects could not be shown", listsNotFound: false);
+
         public static readonly BulkAction Delete = new BulkAction(
-            "deletedCount", "No objects were deleted", NoSuchObjects,
+            "deletedCount", "No objects were deleted", "Not every object was deleted", NoSuchObjects,
             "the matching objects could not be deleted (e.g. locked)");
 
         public static readonly BulkAction LightSet = new BulkAction(
-            "modifiedCount", "No lights were modified", NoSuchLights,
-            "the light table rejected every change", detailField: "modified", refusedField: "failed",
+            "modifiedCount", "No lights were modified", "Not every light was modified", NoSuchLights,
+            "the light table rejected every change", detailField: "modified",
             noneApply: "none of the requested properties apply to the matching lights' types (see failed)",
             someDoNotApply: "the light table rejected some changes, and none of the requested properties apply to the other lights (see failed)");
 
         public static readonly BulkAction LightDelete = new BulkAction(
-            "deletedCount", "No lights were deleted", NoSuchLights,
+            "deletedCount", "No lights were deleted", "Not every light was deleted", NoSuchLights,
             "the light table rejected every delete");
 
-        private BulkAction(string countField, string nothingDone, string noneExist, string otherwise,
-            string detailField = null, string alreadyField = null, string refusedField = null,
+        private BulkAction(string countField, string nothingDone, string notAllDone, string noneExist,
+            string otherwise, string detailField = null, string alreadyField = null,
+            string refusedField = "failed", string refusedReason = "Rhino refused the change",
+            string partlyRefused = "Rhino refused the change for {0} of {1}", bool listsNotFound = true,
             string noneApply = null, string someDoNotApply = null)
         {
             CountField = countField;
             NothingDone = nothingDone;
+            NotAllDone = notAllDone;
             NoneExist = noneExist;
             Otherwise = otherwise;
             DetailField = detailField;
             AlreadyField = alreadyField;
             RefusedField = refusedField;
+            RefusedReason = refusedReason;
+            PartlyRefused = partlyRefused;
+            ListsNotFound = listsNotFound;
             NoneApply = noneApply;
             SomeDoNotApply = someDoNotApply;
         }
@@ -71,20 +110,32 @@ namespace Cordyceps.Core
         /// <summary>The opening of the error when the call achieved nothing.</summary>
         public string NothingDone { get; }
 
+        /// <summary>The opening of the error when the call achieved something and some object still failed.</summary>
+        public string NotAllDone { get; }
+
         /// <summary>The reason given when every requested id names nothing.</summary>
         public string NoneExist { get; }
 
         /// <summary>The reason given when nothing was done although some id does name something.</summary>
         public string Otherwise { get; }
 
-        /// <summary>A field of the action's own, written on success only; null when it has none.</summary>
+        /// <summary>A field of the action's own, written when something was done; null when it has none.</summary>
         public string DetailField { get; }
 
-        /// <summary>The count of objects already as requested, written on success only; null when the action has none.</summary>
+        /// <summary>The count of objects already as requested; null when the action has none.</summary>
         public string AlreadyField { get; }
 
-        /// <summary>The list of objects the host refused; null when the action keeps none.</summary>
+        /// <summary>The list of objects that exist and were not changed.</summary>
         public string RefusedField { get; }
+
+        /// <summary>What follows the id of a refused object; null when the field name says it all.</summary>
+        public string RefusedReason { get; }
+
+        /// <summary>The reason given when some objects were refused: {0} refused of {1} requested.</summary>
+        public string PartlyRefused { get; }
+
+        /// <summary>Whether the reply has a <c>notFound</c> list: true for the actions given ids.</summary>
+        public bool ListsNotFound { get; }
 
         /// <summary>
         /// The reason given when nothing was done because no requested property applies to any object
@@ -97,15 +148,18 @@ namespace Cordyceps.Core
     }
 
     /// <summary>
-    /// The bookkeeping of one call to an action that takes a list of ids and acts on each: which
-    /// ids name nothing, which objects were refused, whether the call achieved anything, and the
+    /// The bookkeeping of one call to an action that acts on each of a set of objects: which ids
+    /// name nothing, which objects were not changed and why, whether the call succeeded, and the
     /// reply that says so. A list with nothing in it is written as null, never left out.
     /// </summary>
     public sealed class BulkOutcome
     {
         private readonly BulkAction _action;
+        private readonly HashSet<Guid> _requested = new HashSet<Guid>();
         private readonly List<string> _notFound = new List<string>();
-        private readonly List<string> _refused = new List<string>();
+        private readonly List<string> _failed = new List<string>();
+        private int _done;
+        private int _already;
         private int _inapplicable;
 
         public BulkOutcome(BulkAction action)
@@ -113,63 +167,94 @@ namespace Cordyceps.Core
             _action = action ?? throw new ArgumentNullException(nameof(action));
         }
 
-        /// <summary>Record an id that names nothing in the document.</summary>
-        public void Missing(Guid id) => _notFound.Add(id.ToString());
-
-        /// <summary>Record an object the action could not act on, in an action that lists them.</summary>
-        public void Refused(string entry)
-        {
-            if (_action.RefusedField == null)
-                throw new InvalidOperationException($"'{_action.CountField}' replies list no refused objects");
-            _refused.Add(entry);
-        }
+        /// <summary>The step for a change the host was asked to make and answered.</summary>
+        public static BulkStep Changed(bool accepted) => accepted ? BulkStep.Done : BulkStep.Refused;
 
         /// <summary>
-        /// Record an object no requested property applies to. The host was never asked to change it,
-        /// so it is listed with the refused ones under its own reason.
+        /// Act once on each distinct id, in order, and record what happened. A repeated id is not
+        /// acted on again: the second attempt would read as a refusal or a second success.
         /// </summary>
-        public void Inapplicable(Guid id)
+        public void Apply(IEnumerable<Guid> ids, Func<Guid, BulkStep> act)
         {
-            if (_action.NoneApply == null)
-                throw new InvalidOperationException($"every property of a '{_action.CountField}' action applies to every object");
-            _inapplicable++;
-            _refused.Add($"{id}: none of the requested properties apply to this light type");
-        }
-
-        /// <summary>
-        /// The reply. The call failed when it was asked to act on something and no object was
-        /// acted on or already as requested.
-        /// </summary>
-        /// <param name="requested">How many objects the call was asked to act on.</param>
-        /// <param name="done">How many it acted on.</param>
-        /// <param name="already">How many were already as requested.</param>
-        /// <param name="detail">The value of <see cref="BulkAction.DetailField"/>.</param>
-        public string Reply(int requested, int done, int already = 0, object detail = null)
-        {
-            bool failed = done == 0 && already == 0 && requested > 0;
-
-            var reply = new JObject { ["success"] = !failed };
-            if (failed)
+            if (ids == null) throw new ArgumentNullException(nameof(ids));
+            if (act == null) throw new ArgumentNullException(nameof(act));
+            foreach (var id in ids)
             {
-                var reason = _notFound.Count == requested ? _action.NoneExist
-                    : _inapplicable == 0 ? _action.Otherwise
-                    : _inapplicable == _refused.Count ? _action.NoneApply
-                    : _action.SomeDoNotApply;
-                reply["error"] = $"{_action.NothingDone}: {reason}";
+                if (_requested.Add(id))
+                    Record(id, act(id));
             }
-            reply[_action.CountField] = done;
-            if (!failed)
+        }
+
+        private void Record(Guid id, BulkStep step)
+        {
+            switch (step)
+            {
+                case BulkStep.Done:
+                    _done++;
+                    break;
+                case BulkStep.Already when _action.AlreadyField != null:
+                    _already++;
+                    break;
+                case BulkStep.Missing when _action.ListsNotFound:
+                    _notFound.Add(id.ToString());
+                    break;
+                case BulkStep.Refused:
+                    _failed.Add(_action.RefusedReason == null ? id.ToString() : $"{id}: {_action.RefusedReason}");
+                    break;
+                case BulkStep.Inapplicable when _action.NoneApply != null:
+                    _inapplicable++;
+                    _failed.Add($"{id}: none of the requested properties apply to this light type");
+                    break;
+                default:
+                    throw new InvalidOperationException($"a '{_action.CountField}' reply cannot report {step}");
+            }
+        }
+
+        /// <summary>
+        /// The reply. The call failed when any object that exists was not changed as asked, or when
+        /// it was asked to act on something and no object was acted on or already as requested. A
+        /// partly failed call still says what it did.
+        /// </summary>
+        /// <param name="detail">The value of <see cref="BulkAction.DetailField"/>.</param>
+        public string Reply(object detail = null)
+        {
+            bool nothing = _done == 0 && _already == 0 && _requested.Count > 0;
+            bool success = !nothing && _failed.Count == 0;
+
+            var reply = new JObject { ["success"] = success };
+            if (!success)
+                reply["error"] = nothing
+                    ? $"{_action.NothingDone}: {WhyNothing()}"
+                    : $"{_action.NotAllDone}: {WhyNotAll()} (see {_action.RefusedField})";
+            reply[_action.CountField] = _done;
+            if (!nothing)
             {
                 if (_action.AlreadyField != null)
-                    reply[_action.AlreadyField] = already > 0 ? new JValue(already) : JValue.CreateNull();
+                    reply[_action.AlreadyField] = _already > 0 ? new JValue(_already) : JValue.CreateNull();
                 if (_action.DetailField != null)
                     reply[_action.DetailField] = detail == null ? JValue.CreateNull() : JToken.FromObject(detail);
             }
-            reply["notFound"] = ListOrNull(_notFound);
-            if (_action.RefusedField != null)
-                reply[_action.RefusedField] = ListOrNull(_refused);
+            if (_action.ListsNotFound)
+                reply["notFound"] = ListOrNull(_notFound);
+            reply[_action.RefusedField] = ListOrNull(_failed);
 
             return JsonConvert.SerializeObject(reply);
+        }
+
+        private string WhyNothing()
+        {
+            if (_notFound.Count == _requested.Count) return _action.NoneExist;
+            if (_inapplicable == 0) return _action.Otherwise;
+            return _inapplicable == _failed.Count ? _action.NoneApply : _action.SomeDoNotApply;
+        }
+
+        private string WhyNotAll()
+        {
+            if (_inapplicable == 0)
+                return string.Format(_action.PartlyRefused, _failed.Count, _requested.Count);
+            return _inapplicable == _failed.Count
+                ? $"none of the requested properties apply to {_inapplicable} of {_requested.Count}"
+                : $"{_failed.Count} of {_requested.Count} were not changed";
         }
 
         private static JToken ListOrNull(List<string> items) =>

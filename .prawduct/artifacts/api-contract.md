@@ -103,7 +103,7 @@ Patterns). Exceptions become `{success:false, error: <message>}` with the messag
 trace goes to the debug log, never the reply.
 
 Structured failure fields that clients can rely on: `rolledBack` (boolean) and `rollbackFailures`
-(`[{step, kind, id, error}]`) on a failed edit; `notFound` (array) on bulk Rhino id actions;
+(`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for `select`) arrays on bulk Rhino actions;
 per-id result entries on bulk canvas actions; `solve.state` and `solve.remedy`.
 
 **Gap: no stable error codes.** `error` is an English sentence written for the agent to read, and it

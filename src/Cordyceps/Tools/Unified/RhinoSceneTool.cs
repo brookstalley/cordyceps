@@ -46,7 +46,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "add=true adds to selection, false replaces",
                         "At least one of ids/type/layer is required; type='all' explicitly selects everything",
-                        "Locked/hidden objects cannot be selected — they are reported in notSelectable; stale ids in notFound",
+                        "Locked/hidden objects cannot be selected — they are reported in notSelectable and make success:false (the others stay selected); stale ids in notFound",
                         "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
                     }
                 },
@@ -185,7 +185,7 @@ namespace Cordyceps.Tools.Unified
             {
                 "Object IDs are GUIDs that can be used across calls",
                 "Use 'layers' to see valid layer names for filtering",
-                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and return success:false with an error when no requested object was affected",
+                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array, as do hide selected=true and show all=true. success:false with an error when any object was refused (the others stay changed) or when no requested object was affected. A repeated id is acted on once",
                 "Document-mutating actions (objects, layers, place_image) run inside one undo record ('Cordyceps <action>'), so a single Ctrl-Z in Rhino reverts the whole action — including bulk operations. Exceptions: action='script' (native Rhino commands create their own undo records) and select/deselect (selection is not undoable)"
             }
         };
@@ -373,8 +373,6 @@ namespace Cordyceps.Tools.Unified
                 if (doc == null)
                     return ToolHelpers.ErrorResponse("No active Rhino document");
 
-                int selectedCount = 0;
-                int requested = 0;
                 var outcome = new BulkOutcome(BulkAction.Select);
 
                 if (!string.IsNullOrEmpty(ids))
@@ -382,29 +380,15 @@ namespace Cordyceps.Tools.Unified
                     if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                         return ToolHelpers.ErrorResponse(error);
 
-                    // Resolve every id BEFORE UnselectAll: if all ids are stale the call fails
-                    // without destroying the user's existing selection as a side effect.
-                    requested = guids.Count;
-                    var resolved = new List<Guid>();
-                    foreach (var guid in guids)
-                    {
-                        if (doc.Objects.FindId(guid) != null)
-                            resolved.Add(guid);
-                        else
-                            outcome.Missing(guid);
-                    }
-
-                    if (!add && resolved.Count > 0)
+                    // Look before UnselectAll: if all ids are stale the call fails without
+                    // destroying the user's existing selection as a side effect.
+                    if (!add && guids.Any(guid => FindLive(doc, guid) != null))
                         doc.Objects.UnselectAll();
 
-                    foreach (var guid in resolved)
-                    {
-                        // Select() fails for locked/hidden objects — report, don't miscount.
-                        if (doc.Objects.Select(guid))
-                            selectedCount++;
-                        else
-                            outcome.Refused(guid.ToString());
-                    }
+                    // Select() fails for locked/hidden objects.
+                    outcome.Apply(guids, guid => FindLive(doc, guid) == null
+                        ? BulkStep.Missing
+                        : BulkOutcome.Changed(doc.Objects.Select(guid)));
                 }
                 else
                 {
@@ -424,23 +408,19 @@ namespace Cordyceps.Tools.Unified
                     if (!add)
                         doc.Objects.UnselectAll();
 
-                    foreach (var obj in doc.Objects)
-                    {
-                        if (obj.IsDeleted || obj.IsHidden) continue;
-                        if (typeFilter.HasValue && obj.ObjectType != typeFilter.Value) continue;
-                        if (layerFilter != null && !layerFilter.Contains(obj.Attributes.LayerIndex)) continue;
-                        // A filter asks for whatever it matches, so that is what was requested.
-                        requested++;
-                        if (doc.Objects.Select(obj.Id))
-                            selectedCount++;
-                        else
-                            outcome.Refused(obj.Id.ToString());
-                    }
+                    // A filter asks for whatever it matches, so that is what was requested.
+                    var matches = doc.Objects
+                        .Where(obj => !obj.IsDeleted && !obj.IsHidden
+                            && (!typeFilter.HasValue || obj.ObjectType == typeFilter.Value)
+                            && (layerFilter == null || layerFilter.Contains(obj.Attributes.LayerIndex)))
+                        .Select(obj => obj.Id)
+                        .ToList();
+                    outcome.Apply(matches, id => BulkOutcome.Changed(doc.Objects.Select(id)));
                 }
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(requested, selectedCount);
+                return outcome.Reply();
             });
         }
 
@@ -473,30 +453,17 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 // A missing layer is created only when some id names an object to put on it.
-                var anyObject = guids.Any(guid => doc.Objects.FindId(guid) != null);
+                var anyObject = guids.Any(guid => FindLive(doc, guid) != null);
                 if (!LayerTarget.TryResolve(new DocLayers(doc), layer, anyObject, out var target, out var layerError))
                     return ToolHelpers.ErrorResponse(layerError);
 
-                int movedCount = 0;
+                // With no object found, every id is reported missing and no attribute is written.
                 var outcome = new BulkOutcome(BulkAction.SetLayer);
-                foreach (var guid in guids)
-                {
-                    var obj = doc.Objects.FindId(guid);
-                    if (obj == null)
-                    {
-                        outcome.Missing(guid);
-                        continue;
-                    }
-
-                    var attrs = obj.Attributes.Duplicate();
-                    attrs.LayerIndex = target.Index;
-                    if (doc.Objects.ModifyAttributes(obj, attrs, true))
-                        movedCount++;
-                }
+                ModifyEach(doc, outcome, guids, attrs => attrs.LayerIndex = target.Index);
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(guids.Count, movedCount, detail: target?.FullPath);
+                return outcome.Reply(target?.FullPath);
             }));
         }
 
@@ -514,26 +481,12 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                int renamedCount = 0;
                 var outcome = new BulkOutcome(BulkAction.SetName);
-                foreach (var guid in guids)
-                {
-                    var obj = doc.Objects.FindId(guid);
-                    if (obj == null)
-                    {
-                        outcome.Missing(guid);
-                        continue;
-                    }
-
-                    var attrs = obj.Attributes.Duplicate();
-                    attrs.Name = name;
-                    if (doc.Objects.ModifyAttributes(obj, attrs, true))
-                        renamedCount++;
-                }
+                ModifyEach(doc, outcome, guids, attrs => attrs.Name = name);
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(guids.Count, renamedCount, detail: name);
+                return outcome.Reply(name);
             }));
         }
 
@@ -554,28 +507,41 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                int coloredCount = 0;
                 var outcome = new BulkOutcome(BulkAction.SetColor);
-                foreach (var guid in guids)
+                ModifyEach(doc, outcome, guids, attrs =>
                 {
-                    var obj = doc.Objects.FindId(guid);
-                    if (obj == null)
-                    {
-                        outcome.Missing(guid);
-                        continue;
-                    }
-
-                    var attrs = obj.Attributes.Duplicate();
                     attrs.ColorSource = ObjectColorSource.ColorFromObject;
                     attrs.ObjectColor = parsedColor;
-                    if (doc.Objects.ModifyAttributes(obj, attrs, true))
-                        coloredCount++;
-                }
+                });
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(guids.Count, coloredCount, detail: ToolHelpers.ColorToHex(parsedColor));
+                return outcome.Reply(ToolHelpers.ColorToHex(parsedColor));
             }));
+        }
+
+        /// <summary>
+        /// The object an id names, or null. A deleted object stays in the table for undo; to a
+        /// caller it no longer exists.
+        /// </summary>
+        private static RhinoObject FindLive(RhinoDoc doc, Guid id)
+        {
+            var obj = doc.Objects.FindId(id);
+            return obj == null || obj.IsDeleted ? null : obj;
+        }
+
+        private static void ModifyEach(RhinoDoc doc, BulkOutcome outcome, IEnumerable<Guid> ids, Action<ObjectAttributes> change)
+        {
+            outcome.Apply(ids, id =>
+            {
+                var obj = FindLive(doc, id);
+                if (obj == null)
+                    return BulkStep.Missing;
+
+                var attrs = obj.Attributes.Duplicate();
+                change(attrs);
+                return BulkOutcome.Changed(doc.Objects.ModifyAttributes(obj, attrs, true));
+            });
         }
 
         private string ActionBbox(string ids)
@@ -637,46 +603,32 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(ids) && !selectedOnly)
                     return ToolHelpers.ErrorResponse("Either 'ids' or 'selected=true' is required for hide action");
 
-                int hiddenCount = 0;
-
                 if (!string.IsNullOrEmpty(ids))
                 {
                     if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                         return ToolHelpers.ErrorResponse(error);
 
-                    int alreadyHidden = 0;
                     var outcome = new BulkOutcome(BulkAction.Hide);
-                    foreach (var guid in guids)
+                    outcome.Apply(guids, guid =>
                     {
-                        var obj = doc.Objects.FindId(guid);
+                        var obj = FindLive(doc, guid);
                         if (obj == null)
-                        {
-                            outcome.Missing(guid);
-                            continue;
-                        }
-                        if (obj.IsHidden)
-                        {
-                            alreadyHidden++; // idempotent: desired state already holds
-                            continue;
-                        }
-                        if (doc.Objects.Hide(guid, true))
-                            hiddenCount++;
-                    }
+                            return BulkStep.Missing;
+                        // Idempotent: the desired state already holds.
+                        return obj.IsHidden ? BulkStep.Already : BulkOutcome.Changed(doc.Objects.Hide(guid, true));
+                    });
 
                     doc.Views.Redraw();
 
-                    return outcome.Reply(guids.Count, hiddenCount, already: alreadyHidden);
+                    return outcome.Reply();
                 }
 
-                var selected = doc.Objects.GetSelectedObjects(false, false);
-                foreach (var obj in selected)
-                {
-                    if (doc.Objects.Hide(obj.Id, true))
-                        hiddenCount++;
-                }
+                var selected = doc.Objects.GetSelectedObjects(false, false).Select(obj => obj.Id).ToList();
+                var selectedOutcome = new BulkOutcome(BulkAction.HideSelected);
+                selectedOutcome.Apply(selected, id => BulkOutcome.Changed(doc.Objects.Hide(id, true)));
 
                 doc.Views.Redraw();
-                return JsonConvert.SerializeObject(new { success = true, hiddenCount });
+                return selectedOutcome.Reply();
             }));
         }
 
@@ -691,45 +643,32 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(ids) && !showAll)
                     return ToolHelpers.ErrorResponse("Either 'ids' or 'all=true' is required for show action");
 
-                int shownCount = 0;
-
                 if (showAll)
                 {
-                    foreach (var obj in doc.Objects)
-                    {
-                        if (obj.IsHidden && doc.Objects.Show(obj.Id, true))
-                            shownCount++;
-                    }
+                    var hidden = doc.Objects.Where(obj => obj.IsHidden).Select(obj => obj.Id).ToList();
+                    var allOutcome = new BulkOutcome(BulkAction.ShowAll);
+                    allOutcome.Apply(hidden, id => BulkOutcome.Changed(doc.Objects.Show(id, true)));
 
                     doc.Views.Redraw();
-                    return JsonConvert.SerializeObject(new { success = true, shownCount });
+                    return allOutcome.Reply();
                 }
 
                 if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                int alreadyVisible = 0;
                 var outcome = new BulkOutcome(BulkAction.Show);
-                foreach (var guid in guids)
+                outcome.Apply(guids, guid =>
                 {
-                    var obj = doc.Objects.FindId(guid);
+                    var obj = FindLive(doc, guid);
                     if (obj == null)
-                    {
-                        outcome.Missing(guid);
-                        continue;
-                    }
-                    if (!obj.IsHidden)
-                    {
-                        alreadyVisible++; // idempotent: desired state already holds
-                        continue;
-                    }
-                    if (doc.Objects.Show(guid, true))
-                        shownCount++;
-                }
+                        return BulkStep.Missing;
+                    // Idempotent: the desired state already holds.
+                    return obj.IsHidden ? BulkOutcome.Changed(doc.Objects.Show(guid, true)) : BulkStep.Already;
+                });
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(guids.Count, shownCount, already: alreadyVisible);
+                return outcome.Reply();
             }));
         }
 
@@ -744,22 +683,14 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                int deletedCount = 0;
                 var outcome = new BulkOutcome(BulkAction.Delete);
-                foreach (var guid in guids)
-                {
-                    if (doc.Objects.FindId(guid) == null)
-                    {
-                        outcome.Missing(guid);
-                        continue;
-                    }
-                    if (doc.Objects.Delete(guid, true))
-                        deletedCount++;
-                }
+                outcome.Apply(guids, guid => FindLive(doc, guid) == null
+                    ? BulkStep.Missing
+                    : BulkOutcome.Changed(doc.Objects.Delete(guid, true)));
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(guids.Count, deletedCount);
+                return outcome.Reply();
             }));
         }
 

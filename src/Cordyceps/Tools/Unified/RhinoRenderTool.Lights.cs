@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Cordyceps.Core;
 using Newtonsoft.Json;
 using Rhino;
@@ -212,82 +213,70 @@ namespace Cordyceps.Tools.Unified
                 if (!anyProperty)
                     return ToolHelpers.ErrorResponse("light_set requires at least one property to change: location, target, color, intensity, spotAngle, enabled");
 
-                int modifiedCount = 0;
                 var modified = new List<string>();
                 var outcome = new BulkOutcome(BulkAction.LightSet);
 
-                foreach (var guid in guids)
+                outcome.Apply(guids, guid =>
                 {
                     var lightObj = doc.Lights.FindId(guid);
-                    var light = lightObj?.LightGeometry;
+                    var light = lightObj == null || lightObj.IsDeleted ? null : lightObj.LightGeometry;
                     if (light == null)
-                    {
-                        outcome.Missing(guid);
-                        continue;
-                    }
+                        return BulkStep.Missing;
 
-                    bool anyApplied = false;
+                    var applied = new List<string>();
 
                     if (!string.IsNullOrEmpty(location))
                     {
                         light.Location = loc;
-                        if (!modified.Contains("location")) modified.Add("location");
-                        anyApplied = true;
+                        applied.Add("location");
                     }
 
                     if (!string.IsNullOrEmpty(target))
                     {
                         light.Direction = tgt - light.Location;
-                        if (!modified.Contains("target")) modified.Add("target");
-                        anyApplied = true;
+                        applied.Add("target");
                     }
 
                     if (!string.IsNullOrEmpty(color))
                     {
                         light.Diffuse = lightColor;
-                        if (!modified.Contains("color")) modified.Add("color");
-                        anyApplied = true;
+                        applied.Add("color");
                     }
 
                     if (!double.IsNaN(intensity))
                     {
                         light.Intensity = intensity;
-                        if (!modified.Contains("intensity")) modified.Add("intensity");
-                        anyApplied = true;
+                        applied.Add("intensity");
                     }
 
                     if (!double.IsNaN(spotAngle) && light.LightStyle == LightStyle.WorldSpot)
                     {
                         light.SpotAngleRadians = spotAngle * Math.PI / 180.0;
-                        if (!modified.Contains("spotAngle")) modified.Add("spotAngle");
-                        anyApplied = true;
+                        applied.Add("spotAngle");
                     }
 
                     if (!string.IsNullOrEmpty(enabled))
                     {
                         light.IsEnabled = enabledVal;
-                        if (!modified.Contains("enabled")) modified.Add("enabled");
-                        anyApplied = true;
+                        applied.Add("enabled");
                     }
 
                     // A light none of the requested properties apply to (e.g. spotAngle on a
                     // non-spot light) is a per-light failure, not a no-op Modify "success".
-                    if (!anyApplied)
-                    {
-                        outcome.Inapplicable(guid);
-                        continue;
-                    }
+                    if (applied.Count == 0)
+                        return BulkStep.Inapplicable;
 
-                    // Modify can reject the change — only count lights it actually accepted.
-                    if (doc.Lights.Modify(lightObj.Id, light))
-                        modifiedCount++;
-                    else
-                        outcome.Refused(guid.ToString());
-                }
+                    if (!doc.Lights.Modify(lightObj.Id, light))
+                        return BulkStep.Refused;
+
+                    // 'modified' names only what some light actually accepted.
+                    modified.AddRange(applied.Where(property => !modified.Contains(property)).ToList());
+                    return BulkStep.Done;
+                });
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(guids.Count, modifiedCount, detail: modified);
+                return outcome.Reply(modified);
             }));
         }
 
@@ -302,38 +291,26 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                // Collect indices first, then delete in reverse order to avoid index shifting
-                var indicesToDelete = new List<int>();
-                var outcome = new BulkOutcome(BulkAction.LightDelete);
-                foreach (var guid in guids)
+                // The table deletes by index. -1 marks an id that names no light.
+                var indexOf = guids.Distinct().ToDictionary(guid => guid, guid =>
                 {
-                    bool found = false;
                     for (int i = 0; i < doc.Lights.Count; i++)
                     {
                         if (doc.Lights[i].Id == guid && !doc.Lights[i].IsDeleted)
-                        {
-                            indicesToDelete.Add(i);
-                            found = true;
-                            break;
-                        }
+                            return i;
                     }
-                    if (!found)
-                        outcome.Missing(guid);
-                }
+                    return -1;
+                });
 
-                // Sort descending and delete from highest index first
-                indicesToDelete.Sort((a, b) => b.CompareTo(a));
-
-                int deletedCount = 0;
-                foreach (var idx in indicesToDelete)
-                {
-                    if (doc.Lights.Delete(idx, true))
-                        deletedCount++;
-                }
+                // Highest index first, so a delete does not shift the ones still to come.
+                var outcome = new BulkOutcome(BulkAction.LightDelete);
+                outcome.Apply(guids.OrderByDescending(guid => indexOf[guid]), guid => indexOf[guid] < 0
+                    ? BulkStep.Missing
+                    : BulkOutcome.Changed(doc.Lights.Delete(indexOf[guid], true)));
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(guids.Count, deletedCount);
+                return outcome.Reply();
             }));
         }
 
