@@ -56,7 +56,8 @@ and the id lookups read. Those replies are host-free projections of it (`Outline
 throws while being read (`NodeRead.cs`) is reported on its own by `status` and `trace`, which ask the
 reader to keep it, and its exception goes to the log; `outline` fails, naming it.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
-case-sensitive nickname; group names in the Groups scope). `Core/DataTrees/` holds the
+case-sensitive nickname; group names in the Groups scope). `WireRules.cs` decides whether a wire
+would close a loop, for `gh_wire` `connect` and `validate`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and
 `reports` show of a port's values; `DataTreeReader.cs` is the Grasshopper side of both.
 
@@ -78,7 +79,8 @@ host-free `Core/SolvePolicy.cs` maps the solver switches and the wait outcome to
 kept by `Core/SolverState.cs`, fed from Grasshopper's solution events by `Core/SolutionWatcher.cs`, which also watches a scheduled
 document the document server does not know (one put on the canvas directly rather than through
 the server; snapshot revert registers its document, so it is not one), bounded by host-free
-`Core/WatchAdoption.cs`.
+`Core/WatchAdoption.cs`. A request also names
+the server handling it to `Core/SolverState.cs`, so with two bridges on two ports each reply reports its own.
 
 **Core/DebugLog.cs** - Centralized logging with Info, Warn, Error, Debug levels. Logs are
 retrievable via `gh_inspect(action='log')`.

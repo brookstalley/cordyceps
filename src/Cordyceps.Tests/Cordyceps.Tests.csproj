@@ -50,6 +50,7 @@
     <Compile Include="..\Cordyceps\Core\Canvas\NodeRead.cs" Link="Canvas\NodeRead.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\StatusView.cs" Link="Canvas\StatusView.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\TraceView.cs" Link="Canvas\TraceView.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\WireRules.cs" Link="Canvas\WireRules.cs" />
     <Compile Include="..\Cordyceps\Core\ParamSpecLookup.cs" Link="ParamSpecLookup.cs" />
     <Compile Include="..\Cordyceps\Core\Naming\NameSuggestions.cs" Link="Naming\NameSuggestions.cs" />
     <Compile Include="..\Cordyceps\Core\Naming\TypeNameRule.cs" Link="Naming\TypeNameRule.cs" />
@@ -66,6 +67,7 @@
     <Compile Include="..\Cordyceps\Core\PromptTemplate.cs" Link="PromptTemplate.cs" />
     <Compile Include="..\Cordyceps\Core\LogBuffer.cs" Link="LogBuffer.cs" />
     <Compile Include="..\Cordyceps\Core\JsonRpcEnvelope.cs" Link="JsonRpcEnvelope.cs" />
+    <Compile Include="..\Cordyceps\Core\JsonRpcRequest.cs" Link="JsonRpcRequest.cs" />
     <Compile Include="..\Cordyceps\Core\ServerState.cs" Link="ServerState.cs" />
     <Compile Include="..\Cordyceps\Core\SnapshotStore.cs" Link="SnapshotStore.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeSummary.cs" Link="DataTrees\TreeSummary.cs" />

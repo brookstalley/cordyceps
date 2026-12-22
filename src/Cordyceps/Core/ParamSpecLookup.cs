@@ -69,6 +69,8 @@ namespace Cordyceps.Core
     /// used: it is an error that suggests the near ports and lists every port on the side.</item>
     /// </list>
     /// The side is the caller's: a name that exists only on the other side is still not found.
+    /// <para>A free-floating param has one port and no sides, so it is read by
+    /// <see cref="ResolveFloating"/>: the same steps, where no spec at all is also an answer.</para>
     /// </summary>
     public static class ParamSpecLookup
     {
@@ -148,6 +150,41 @@ namespace Cordyceps.Core
                 "leaves one match); partial names are not matched." +
                 DidYouMean(spec, parameters) +
                 $" Available: {available}");
+        }
+
+        /// <summary>
+        /// Read a spec against a free-floating param (a slider, a panel, any placed parameter), which
+        /// is its own single port. No spec, <c>0</c>, and the param's own name or nickname describe
+        /// it. Anything else names a port the caller thinks is there and is not, so it is refused
+        /// rather than ignored: a call that succeeded would report a port nobody asked for.
+        /// </summary>
+        /// <param name="paramSpec">The caller's spec, or null or blank for none.</param>
+        /// <param name="param">The free-floating param's own name and nickname.</param>
+        public static ParamLookupResult ResolveFloating(string paramSpec, ParamIdentity param)
+        {
+            if (string.IsNullOrWhiteSpace(paramSpec))
+                return ParamLookupResult.Resolved(0);
+
+            var self = new[] { param };
+            var spec = paramSpec.Trim();
+            var owner = string.IsNullOrWhiteSpace(param.NickName) ? param.Name : param.NickName;
+
+            bool isIndex = IsAsciiInteger(spec);
+            if (isIndex
+                ? int.TryParse(spec, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) && index == 0
+                : MatchName(spec, self).Index == 0)
+                return ParamLookupResult.Resolved(0);
+
+            // Offer only spellings this rule reads back: a blank or all-digit nickname is not one.
+            var choices = new[] { param.Name, param.NickName }
+                .Distinct()
+                .Where(n => !string.IsNullOrWhiteSpace(n) && n == n.Trim() && !IsAsciiInteger(n))
+                .Select(n => $"'{n}'");
+
+            return ParamLookupResult.Failed(
+                (isIndex ? $"Parameter index {spec} is out of range for '{owner}'" : $"Parameter '{spec}' not found on '{owner}'") +
+                ", a free-floating parameter that is its own single port. Available: " +
+                string.Join(", ", new[] { "0" }.Concat(choices)));
         }
 
         /// <summary>
