@@ -235,6 +235,62 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void DepthLimit_IsSaidOnlyWhenItKeptSomethingOut()
+        {
+            string Limit(IEnumerable<CanvasNode> nodes, int start, string direction) =>
+                (string)TraceView.Reply(TestCanvas.Snap(nodes), TestCanvas.Id(start), direction)["depthLimit"];
+
+            // The last object a trace can list is MaxDepth + 1 wires away: node MaxDepth + 2.
+            int last = TraceView.MaxDepth + 2;
+            Assert.Null(Limit(Chain(last), 1, "downstream"));
+            Assert.Null(Limit(Chain(last), last, "upstream"));
+
+            var stopped = Limit(Chain(last + 1), 1, "downstream");
+            Assert.Contains("the list is not complete", stopped);
+            Assert.EndsWith($"trace from there to go on: {TestCanvas.Id(last)}", stopped);
+            Assert.EndsWith(TestCanvas.Id(2).ToString(), Limit(Chain(last + 1), last + 1, "upstream"));
+
+            // Everything beyond the limit is also wired to the start, so nothing is missing.
+            var both = Chain(last + 1);
+            both[last] = Node(TestCanvas.Id(last + 1), "END", In("X", TestCanvas.Id(last)), In("Y", TestCanvas.Id(1)));
+            Assert.Null(Limit(both, 1, "downstream"));
+        }
+
+        [Fact]
+        public void DepthLimit_NamesTenObjects_AndCountsTheRest()
+        {
+            // Twelve objects hang off the end of a chain, at the limit, and each feeds one more.
+            int last = TraceView.MaxDepth + 1;
+            var nodes = Chain(last);
+            for (int i = 0; i < TraceView.StoppedCap + 2; i++)
+            {
+                nodes.Add(Node(TestCanvas.Id(0x200 + i), $"L{i}", In("X", TestCanvas.Id(last))));
+                nodes.Add(Node(TestCanvas.Id(0x300 + i), $"B{i}", In("X", TestCanvas.Id(0x200 + i))));
+            }
+            var text = (string)TraceView.Reply(TestCanvas.Snap(nodes), TestCanvas.Id(1), "downstream")["depthLimit"];
+            Assert.Contains("12 object(s) at that limit", text);
+            Assert.Contains(TestCanvas.Id(0x209).ToString(), text);
+            Assert.DoesNotContain(TestCanvas.Id(0x20a).ToString(), text);
+            Assert.EndsWith(", and 2 more", text);
+        }
+
+        [Fact]
+        public void AStart_IsNamedTheWayEveryActionTakesAnId_AndAGroupIsRefused()
+        {
+            var snap = TestCanvas.Snap(new[] { Node(A, "A"), Node(B, "B", In("X", A)) },
+                new[] { TestCanvas.Group(TestCanvas.Id(0x101), "GROUP"), TestCanvas.Group(TestCanvas.Id(0x102), "") });
+            JObject Go(string id) => TraceView.Reply(snap, id, "upstream", "not groups");
+
+            foreach (var id in new[] { "nick B", B.ToString(), B.ToString().Substring(0, 8) })
+                Assert.Equal(TraceView.Reply(snap, B, "upstream").ToString(), Go(id).ToString());
+
+            var group = TestCanvas.Id(0x101);
+            Assert.Equal($"'GROUP' ({group}) is a group; not groups", (string)Go(group.ToString())["error"]);
+            Assert.Equal($"{TestCanvas.Id(0x102)} is a group; not groups", (string)Go(TestCanvas.Id(0x102).ToString())["error"]);
+            Assert.StartsWith("No object named 'zzz'.", (string)Go("zzz")["error"]);
+        }
+
+        [Fact]
         public void Infrastructure_IsNeitherListedNorFollowed()
         {
             var snap = TestCanvas.Snap(

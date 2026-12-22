@@ -72,7 +72,8 @@ namespace Cordyceps.Tools.Unified
                         "direction: 'upstream' (default) or 'downstream'",
                         "Each object is listed once, for the first path that reached it: depth and via describe that path, and a shorter one may exist. The start itself is listed only when a wiring loop leads back to it.",
                         "Order: depth-first, port by port. Upstream follows each input's wires in their order on that input; downstream lists the objects on one output in document order, not the order they were wired.",
-                        "unread appears only when some wires or objects on the canvas could not be read, so the list may be missing objects. An object that could not be read has an error field; what feeds it is unknown, so an upstream trace stops there."
+                        "unread appears only when some wires or objects on the canvas could not be read, so the list may be missing objects. An object that could not be read has an error field; what feeds it is unknown, so an upstream trace stops there and a downstream trace never reaches it.",
+                        "depthLimit appears only when the trace stopped at its limit of 51 wires from the start with more beyond; it names the objects to trace from next."
                     }
                 },
                 ["disconnected"] = new ActionInfo
@@ -262,10 +263,10 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
+                if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                return TraceView.Reply(CanvasReader.Read(doc, CanvasDetail.Full, keepUnreadable: true), component.InstanceGuid, direction).ToString(Formatting.None);
+                return TraceView.Reply(CanvasReader.Read(doc, CanvasDetail.Full, keepUnreadable: true), id, direction, ToolHelpers.DefaultGroupRefusal).ToString(Formatting.None);
             });
         }
 

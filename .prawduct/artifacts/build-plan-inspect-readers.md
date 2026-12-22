@@ -29,13 +29,13 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
   side only copies values out. The snapshot gains what these two actions need and nothing else,
   because the second half of #99 extends it again.
 - **Constraint:** replies stay as they are, except the `trace` duplicate and the consequences of
-  one shared reader listed under Inferences 3 to 6 and 8. Each goes in the change fragment.
+  one shared reader listed under Inferences 3 to 6, 8 and 9. Each goes in the change fragment.
 - **Facts this plan rests on** (decompiled from the referenced Grasshopper 8.0.23304 package):
   1. `GH_Structure.AllData(true)` walks branches in path order, items in list order, and leaves out
      nulls. `VolatileDataCount` counts nulls. So `outputs`' `count` can exceed what it can preview.
   2. `Recipients` is appended to as wires are made. When a file is opened it is rebuilt by walking
      the receiving parameters in document order.
-- **Inferences** (all the coordinator's under the owner's 2026-12-22 ruling: 1, 2 and 8 its own;
+- **Inferences** (all the coordinator's under the owner's 2026-12-22 ruling: 1, 2, 8 and 9 its own;
   3 to 7 proposed by the delegate, with 4, 5 and 6 accepted by name and 3 and 7 left standing):
   1. `geometry` and `reports` move to the shared value reader too, because the issue asks for one
      reader of tree data to remain.
@@ -66,6 +66,13 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
      health of the rest. The object is listed with its error (`status` `UNREADABLE` with
      `summary.unreadable`; an `error` field in `trace`) and the reply carries `unread`. These
      appear only on such a failure. `success` stays true, because the read itself was answered.
+     This holds for every member the two actions read, the name included, and an object that throws
+     when asked about a wire costs that wire, not the health of the object at the other end. The
+     object's id is the one member not guarded. An object whose health was readable but which threw
+     from some other member also shows as `UNREADABLE`: the reply says it could not be read, which
+     is true, and keeping half of a failed read is not worth its rules.
+  9. A trace that stopped at its depth limit says so in `depthLimit`, only when something is
+     missing because of it. The limit itself is unchanged.
 - **#100 closes although `bake` still calls `AllData`:** `bake` in
   `src/Cordyceps/Tools/Unified/GhCanvasTool.cs` converts items into Rhino objects. It does not
   describe a tree to the caller, so it is not a second reader of the kind #100 is about, and there
@@ -76,11 +83,20 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
     unreadable object, and another track is changing that format. A caller that hits this has
     `status`, which lists the object.
 - **Out of scope:** `list`, `group_list` and `gh_wire list` (#99 stays open for them); `bake`; new
-  formats, and new fields other than those in Inferences 5 and 8.
+  formats, and new fields other than those in Inferences 5, 8 and 9.
 - **Decisions made mid-build:**
   - A start object the snapshot does not hold is an error, not an empty trace. Only an object with
     no attributes, or one from another document, can be in that state. Settled by the Product goal
     of canvas-read: a result never says less than is true.
+  - `trace` finds its start in the snapshot it walks (`ObjectResolver`, as `outline id=` does)
+    instead of through `ToolHelpers`, whose lookup asks every component its name unguarded. Same
+    rule and messages, one read instead of two. An id of an object Grasshopper holds but the canvas
+    does not show is now `Component not found`, as in every other listing.
+  - `src/Cordyceps/Core/ToolHelpers.cs` belongs to another track in this wave, so its infrastructure
+    scan is wrapped, not changed: when it throws, `CanvasReader` gathers the same inputs with each
+    object guarded and applies the same `InfrastructureIds.Compute`. Moving the guard into
+    `ToolHelpers.GetCordycepsInfrastructureIds` later would remove that second scan and protect
+    every other action too.
 - **Level:** High for the rules. The host side is verified by reading only until the live check runs.
 
 ## Status
@@ -111,14 +127,15 @@ First half of #99.
   of a node; when a parameter object has an input.
 - `src/Cordyceps/Core/Canvas/CanvasReader.cs`: fill them.
 - new `src/Cordyceps/Core/Canvas/NodeRead.cs`: host-free. One object's failed read becomes an
-  unreadable node, or an error naming it for a caller that does not report such nodes.
+  unreadable node, or an error naming it for a caller that does not report such nodes. The
+  exceptions themselves are logged at ERROR, once per read, with type and stack.
 - new `src/Cordyceps/Core/Canvas/StatusView.cs` and new `src/Cordyceps/Core/Canvas/TraceView.cs`:
   host-free projections holding the reply shapes and the walk.
 - `src/Cordyceps/Tools/Unified/GhInspectTool.cs`: both actions become a read plus a projection.
 - Docs: the `trace` tip in `ActionInfo`, and the reader paragraphs in `docs/architecture.md` and
   `.prawduct/artifacts/data-model.md`.
 - Tests: exact reply JSON, the category filter, a diamond, a loop, the depth limit, infrastructure,
-  port order, `unread`, an object that throws (on the canvas, on the path, as the start).
+  port order, `unread`, an object that throws (on the canvas, on the path, as the start), the start by name.
 
 Done when: the tests pass, neither action walks the document itself, and the live check is written
 under "Held for the wave records commit".
@@ -134,8 +151,8 @@ wave merges.
 
 **Changed**
 
-- **`gh_inspect(action='trace')` lists each object once** - An object reached by several paths was listed once per path, so a diamond listed its shared source twice and `count` was too high. Each object now has one row, for the first path that reached it; `depth` and `via` describe that path. The start is listed only when a wiring loop leads back to it. Downstream objects on one output now come in document order instead of the order they were wired. The fields are the same, and `unread` appears when some wires or objects on the canvas could not be read, so a short list is never passed off as complete ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
-- **One object that cannot be read no longer hides the others from `gh_inspect` `status` and `trace`** - When a component (usually a plugin's) threw while `status` was reading it, the whole call failed. `status` now lists it with `status: "UNREADABLE"` and the error as its `message`, reports every other object as usual, and adds `summary.unreadable` and `unread`. `trace` gives it an `error` field and names it in `unread`; an upstream trace stops there, because what feeds it is unknown. `success` stays true, and none of this appears when everything can be read.
+- **`gh_inspect(action='trace')` lists each object once** - An object reached by several paths was listed once per path, so a diamond listed its shared source twice and `count` was too high. Each object now has one row, for the first path that reached it; `depth` and `via` describe that path. The start is listed only when a wiring loop leads back to it. Downstream objects on one output now come in document order instead of the order they were wired. A list that may be short now says so: `unread` appears when some wires or objects on the canvas could not be read, and `depthLimit` when the trace stopped 51 wires from its start with more beyond (the limit is not new, but it used to be silent). The other fields are the same ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
+- **One object that cannot be read no longer hides the others from `gh_inspect` `status` and `trace`** - When a component (usually a plugin's) threw while `status` was reading it, the whole call failed. `status` now lists it with `status: "UNREADABLE"` and the error as its `message`, reports every other object as usual, and adds `summary.unreadable` and `unread`. `trace` gives it an `error` field and names it in `unread`; an upstream trace stops there and a downstream one misses it, because what feeds it is unknown. The full exception is in `gh_inspect(action='log')`. `success` stays true, and none of this appears when everything can be read.
 
 **Fixed**
 
@@ -182,5 +199,7 @@ previous release's `.gha` at hand and run steps 1 to 4 on the same saved definit
    Grasshopper itself does not call while drawing. `status` lists it as `UNREADABLE` with its error
    and reports every other object; `trace` from an object it feeds lists it with `error`, and
    `unread` names it; `outline` fails, naming it. A script component cannot stand in for this: its
-   exceptions become ordinary runtime errors. If there is no such component, record the step as not
-   run.
+   exceptions become ordinary runtime errors. `gh_inspect(action='log')` has the exception with its
+   stack at ERROR. If there is no such component, record the step as not run.
+10. **`trace` by name:** `trace` with a nickname, an 8-digit GUID prefix and a full GUID of one object
+   gives the same reply; a group's GUID is refused as a group.

@@ -23,8 +23,9 @@ describe a tree, so it is not a second reader of the kind #100 is about.
 #99 stays open.
 
 An object that throws while being read is now reported on its own (`Core/Canvas/NodeRead`), so one bad
-third-party component does not hide every other object from `status` and `trace`. `outline` still
-fails, naming it.
+third-party component does not hide every other object from `status` and `trace`. The exception is
+logged at ERROR with its stack. `outline` still fails, naming it. The infrastructure scan in
+`ToolHelpers` is wrapped rather than changed, and `trace` finds its start in the snapshot it walks.
 
 Tests pin the exact JSON of each reply. The Grasshopper side (`CanvasReader`, `DataTreeReader`) was
 checked by reading only; the live check is in the build plan's "Held for the wave records commit".
@@ -42,4 +43,8 @@ so; `unread` appears when some wires or objects could not be read.
 An object that throws while being read no longer fails `status`: it is listed with
 `status: "UNREADABLE"` and the error as its `message`, `summary.unreadable` counts such objects, and
 `unread` says so. In `trace` it has an `error` field, `unread` names it, and an upstream walk stops
-there because what feeds it is unknown. `success` stays true. None of these appear otherwise.
+there (a downstream one misses it) because what feeds it is unknown. `success` stays true. None of
+these appear otherwise.
+
+`trace` always stopped 51 wires from its start without saying so. `depthLimit` now appears when that
+left something out, and names the objects to trace from next.

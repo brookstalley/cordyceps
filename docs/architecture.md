@@ -54,7 +54,7 @@ it reads the document once into a `CanvasSnapshot` that outline, `gh_inspect` `s
 and the id lookups read. Those replies are host-free projections of it (`OutlineView.cs`,
 `StatusView.cs`, `TraceView.cs`), so they cannot describe one object differently. An object that
 throws while being read (`NodeRead.cs`) is reported on its own by `status` and `trace`, which ask the
-reader to keep it; `outline` fails, naming it.
+reader to keep it, and its exception goes to the log; `outline` fails, naming it.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
 case-sensitive nickname; group names in the Groups scope). `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and

@@ -361,7 +361,8 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>
         /// Wire sources the reader found on a port but could not place on the canvas (no owner, an
-        /// owner that is not a canvas node, or a source that is not an output of its owner). Those
+        /// owner that is not a canvas node, a source that is not an output of its owner, or one that
+        /// threw when asked). Those
         /// wires are absent from <see cref="Wires"/>, so an input fed only by them looks unfed;
         /// every view that prints wiring says so when this is not zero. Wires from Cordyceps'
         /// infrastructure are dropped by design and are not counted.

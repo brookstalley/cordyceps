@@ -12,7 +12,7 @@ namespace Cordyceps.Tests
     /// </summary>
     public class UnreadableObjectTests
     {
-        private static readonly Guid A = TestCanvas.Id(1), B = TestCanvas.Id(2), C = TestCanvas.Id(3);
+        private static readonly Guid A = TestCanvas.Id(1), B = TestCanvas.Id(2), C = TestCanvas.Id(3), D = TestCanvas.Id(4);
 
         private static CanvasNode ReadThrowing(Exception thrown, bool keep, Guid? id = null, bool solves = true,
             Func<string> nick = null, Func<string> type = null, Func<string> category = null) =>
@@ -62,6 +62,73 @@ namespace Cordyceps.Tests
             var ex = Assert.Throws<InvalidOperationException>(() => ReadThrowing(thrown, keep: false));
             Assert.Equal($"Could not read canvas object 'BAD' ({B}): boom", ex.Message);
             Assert.Same(thrown, ex.InnerException);
+        }
+
+        [Fact]
+        public void Read_HandsAKeptFailureOverWhole_AndOnlyAKeptOne()
+        {
+            Exception seen = null;
+            var thrown = new InvalidOperationException("boom");
+            CanvasNode Go(bool keep) => NodeRead.Read(B, NodeKind.Component, true, () => throw thrown,
+                () => "BAD", () => "Widget", () => "Plugin", keep, ex => seen = ex);
+
+            // Not kept: the exception travels to the caller, which logs it, so it is not reported twice.
+            Assert.Throws<InvalidOperationException>(() => Go(keep: false));
+            Assert.Null(seen);
+
+            Go(keep: true);
+            Assert.Same(thrown, seen);
+        }
+
+        [Fact]
+        public void Try_ReturnsTheValue_OrTheCallersAnswerToTheException()
+        {
+            Assert.Equal(1, NodeRead.Try(() => 1, _ => 2));
+            Exception seen = null;
+            Assert.Equal(2, NodeRead.Try<int>(() => throw new NotSupportedException("x"), ex => { seen = ex; return 2; }));
+            Assert.IsType<NotSupportedException>(seen);
+        }
+
+        [Fact]
+        public void ReadFailures_LogTheTypeAndStack_CappedPerRead()
+        {
+            var failures = new ReadFailures();
+            Assert.Null(failures.LogText());
+
+            NodeRead.Read(B, NodeKind.Component, true, ThrowFromAPlugin, () => "BAD", () => "", () => "", true,
+                ex => failures.Add("object B", ex));
+            var text = failures.LogText();
+            Assert.Contains("object B: System.NullReferenceException: gone", text);
+            Assert.Contains(nameof(ThrowFromAPlugin), text); // the stack
+            Assert.DoesNotContain("more", text);
+
+            for (int i = 1; i <= ReadFailures.Cap + 1; i++) failures.Add($"n{i}", new Exception("e"));
+            Assert.StartsWith($"{ReadFailures.Cap + 2} canvas read(s) failed", failures.LogText());
+            Assert.EndsWith("+2 more", failures.LogText());
+        }
+
+        private static CanvasNode ThrowFromAPlugin() => throw new NullReferenceException("gone");
+
+        private const string WorksOn = "this works on objects";
+
+        [Fact]
+        public void Trace_FindsItsStartByName_ThoughAnotherObjectsNameThrows()
+        {
+            Func<string> fail = () => throw new Exception("no name");
+            var nameless = ReadThrowing(new Exception("no name"), keep: true, nick: fail, type: fail);
+            var snap = TestCanvas.Snap(new[] { Good(A, "a"), nameless, Good(C, "c", In("X", A)) });
+
+            var reply = TraceView.Reply(snap, "c", "upstream", WorksOn);
+            Assert.True((bool)reply["success"]);
+            Assert.Equal(A.ToString(), (string)Assert.Single(reply["trace"])["id"]);
+            Assert.Contains(B.ToString(), (string)reply["unread"]);
+
+            // A name nothing carries may be the one that could not be read; a GUID cannot be.
+            var missed = TraceView.Reply(snap, "zzz", "upstream", WorksOn);
+            Assert.False((bool)missed["success"]);
+            Assert.EndsWith($"1 object(s) could not be read and may carry that name; pass the id if you mean one: {B}.", (string)missed["error"]);
+            Assert.Equal($"Component not found: {D}", (string)TraceView.Reply(snap, D.ToString(), "upstream", WorksOn)["error"]);
+            Assert.Equal("Component ID is required", (string)TraceView.Reply(snap, " ", "upstream", WorksOn)["error"]);
         }
 
         [Fact]

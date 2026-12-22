@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace Cordyceps.Core.Canvas
@@ -13,13 +14,51 @@ namespace Cordyceps.Core.Canvas
         /// <summary>Objects further from the start than this are listed but not followed.</summary>
         public const int MaxDepth = 50;
 
+        /// <summary>The most objects <c>depthLimit</c> names.</summary>
+        public const int StoppedCap = 10;
+
+        /// <summary>
+        /// The reply for an object named the way every action takes one (GUID, 8+ hex prefix or unique
+        /// nickname), resolved in this same snapshot, so an object that cannot be read does not stop
+        /// another from being found. <paramref name="worksOn"/> is what the refusal of a group says.
+        /// </summary>
+        public static JObject Reply(CanvasSnapshot snapshot, string id, string direction, string worksOn)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+
+            var r = ObjectResolver.Resolve(snapshot, id, ResolveScope.Objects);
+            if (!r.IsResolved) return Failure(r.Error + UnnamedText(snapshot, id));
+            if (r.Entry.IsGroup)
+            {
+                var who = r.Entry.NickName.Length == 0 ? $"{r.Entry.Id}" : $"'{r.Entry.NickName}' ({r.Entry.Id})";
+                return Failure($"{who} is a group; {worksOn}");
+            }
+            return Reply(snapshot, r.Entry.Id, direction);
+        }
+
+        // An unreadable object may have no nickname here only because asking for it threw, so a name
+        // that matched nothing may still be its name.
+        private static string UnnamedText(CanvasSnapshot snapshot, string id)
+        {
+            if (string.IsNullOrWhiteSpace(id) || Guid.TryParse(id, out _)) return string.Empty;
+            var unnamed = snapshot.Nodes.Where(n => n.ReadError != null && n.NickName.Length == 0).ToList();
+            return unnamed.Count == 0 ? string.Empty
+                : $" {unnamed.Count} object(s) could not be read and may carry that name; pass the id if you mean one: {Listed(unnamed.Select(n => n.Id).ToList())}.";
+        }
+
+        private static string Listed(IReadOnlyList<Guid> ids) =>
+            string.Join(", ", ids.Take(StoppedCap)) + (ids.Count > StoppedCap ? $", and {ids.Count - StoppedCap} more" : "");
+
+        private static JObject Failure(string error) => new JObject { ["success"] = false, ["error"] = error };
+
         /// <summary>
         /// The whole reply. <paramref name="direction"/> <c>downstream</c> (case ignored) follows
         /// outputs; anything else follows inputs. Rows are in depth-first order, by port and then by
         /// wire. An object several paths reach has one row, for the first path that got there, so its
         /// <c>depth</c> and <c>via</c> describe that path. The start has a row only when a wiring loop
         /// leads back to it. An object that could not be read carries <c>error</c>; the wires into it
-        /// are unknown, so the walk cannot go through it upstream. Needs a Full snapshot.
+        /// are unknown, so the walk cannot go through it upstream. <c>depthLimit</c> is there only when
+        /// <see cref="MaxDepth"/> kept something out of the list. Needs a Full snapshot.
         /// </summary>
         public static JObject Reply(CanvasSnapshot snapshot, Guid startId, string direction)
         {
@@ -27,14 +66,10 @@ namespace Cordyceps.Core.Canvas
 
             var start = snapshot.Node(startId);
             if (start == null)
-                return new JObject
-                {
-                    ["success"] = false,
-                    ["error"] = $"{startId} is in the document but is not a readable canvas object, so it cannot be traced."
-                };
+                return Failure($"{startId} is in the document but is not a readable canvas object, so it cannot be traced.");
 
             var effectiveDirection = direction?.ToLowerInvariant() ?? "upstream";
-            var rows = Walk(snapshot, start, downstream: effectiveDirection == "downstream");
+            var rows = Walk(snapshot, start, effectiveDirection == "downstream", out var stopped);
 
             var startEntry = new JObject { ["id"] = start.Id.ToString(), ["name"] = start.TypeName };
             if (start.ReadError != null) startEntry["error"] = start.ReadError;
@@ -46,6 +81,8 @@ namespace Cordyceps.Core.Canvas
                 ["count"] = rows.Count,
                 ["trace"] = rows
             };
+            if (stopped.Count > 0)
+                reply["depthLimit"] = $"the list is not complete: a trace goes no further than {MaxDepth + 1} wires from its start, and {stopped.Count} object(s) at that limit have more beyond them; trace from there to go on: {Listed(stopped)}";
             var unread = UnreadText(snapshot);
             if (unread != null) reply["unread"] = unread;
             return reply;
@@ -63,20 +100,26 @@ namespace Cordyceps.Core.Canvas
             return wires != null && objects != null ? $"{wires}. Also, {objects}" : wires ?? objects;
         }
 
-        private static JArray Walk(CanvasSnapshot snapshot, CanvasNode start, bool downstream)
+        /// <param name="stopped">The objects at the depth limit that lead to something the rows do not list.</param>
+        private static JArray Walk(CanvasSnapshot snapshot, CanvasNode start, bool downstream, out List<Guid> stopped)
         {
             var rows = new JArray();
             // Two sets, because being listed and being followed differ at the depth limit: an object
             // first met there has its row but was not followed, and a shorter path must still follow it.
             var listed = new HashSet<Guid>();
             var followed = new HashSet<Guid>();
+            var atLimit = new List<Guid>();
+
+            IReadOnlyList<CanvasWire> WiresOf(Guid id) => downstream ? snapshot.WiresFrom(id) : snapshot.WiresInto(id);
+            Guid FarEnd(CanvasWire wire) => downstream ? wire.TargetId : wire.SourceId;
 
             void Follow(CanvasNode node, int depth)
             {
-                if (depth > MaxDepth || !followed.Add(node.Id)) return;
-                foreach (var wire in downstream ? snapshot.WiresFrom(node.Id) : snapshot.WiresInto(node.Id))
+                if (depth > MaxDepth) { atLimit.Add(node.Id); return; }
+                if (!followed.Add(node.Id)) return;
+                foreach (var wire in WiresOf(node.Id))
                 {
-                    var next = snapshot.Node(downstream ? wire.TargetId : wire.SourceId);
+                    var next = snapshot.Node(FarEnd(wire));
                     if (listed.Add(next.Id))
                     {
                         var row = new JObject
@@ -94,6 +137,8 @@ namespace Cordyceps.Core.Canvas
             }
 
             Follow(start, 0);
+            // Asked at the end, because a shorter path may have listed what lies beyond by then.
+            stopped = atLimit.Distinct().Where(id => WiresOf(id).Any(w => !listed.Contains(FarEnd(w)))).ToList();
             return rows;
         }
 
