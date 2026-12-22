@@ -37,11 +37,12 @@ logged (WARN, level 1).
 **Verification:** the rules and the parser are unit-tested, and seven of the new `SolverState` tests
 fail against a single slot. The real `McpServer.cs`, compiled with stubbed host types, was driven over
 HTTP on two ports: it shows the #45 and #47 defects on `develop` and none on this branch. That harness
-is not in the repo. The live check in Rhino is queued.
+is not in the repo. The live check in Rhino is held in
+the build plan for the wave's records commit.
 
 ## Consumer note
 With several Cordyceps components on different ports, each server's `connection`, busy replies and
-status describe that server. Two HTTP statuses change: a fault inside the server now answers 500 (it
+status describe that server. Two HTTP answers change: a fault inside the server now answers 500 (it
 was 400), so 400 means only that the request itself was malformed; and a request whose id cannot be
-written back (half a surrogate pair) is refused with 400 before its tool runs, where the tool used to
-run and its reply was lost. JSON-RPC error codes are unchanged.
+written back (half a surrogate pair) is refused before its tool runs, where the tool used to run and
+the caller then got the 400. JSON-RPC error codes are unchanged.

@@ -92,7 +92,7 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
   the text of the server instructions.
 - **Level:** High for the rules and the parser, which are tested without a host. Medium for the
   wiring in `McpServer`, which cannot be linked into the test project; a live check with two bridges
-  would raise it, and one is queued.
+  would raise it, and one is under "Held for the wave records commit".
 
 ## Status
 
@@ -124,7 +124,7 @@ Closes #47.
 - `src/Cordyceps/McpServer.cs`: open the scope in `HandleRequestAsync`; in `Start`, set the start time,
   then `Running`, then publish, then accept requests; withdraw when `Start` fails.
 - Docs: `.prawduct/artifacts/data-model.md`, `.prawduct/artifacts/observability-strategy.md` and
-  `docs/architecture.md` say which server a status block describes. A live check goes to the coordinator.
+  `docs/architecture.md` say which server a status block describes. The live check is under "Held for the wave records commit".
 
 Done when: the new tests fail against a single slot, and no production read depends on which server
 published last.
@@ -145,3 +145,53 @@ published last.
 
 Done when: every `catch (Exception` in `src/Cordyceps/McpServer.cs` carries a waiver or names its
 exceptions in a filter, and the parser tests pass.
+
+## Held for the wave records commit
+
+Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
+`.prawduct/operator-verification.md`. Several PRs of one wave appending to those two files at once
+collide at merge, so the coordinator applies every track's entries in one records commit after the
+wave merges. #45 has no CHANGELOG entry: the component makes a new server for each start, so no user
+could reach that defect.
+
+### `CHANGELOG.md`, under `[Unreleased]`
+
+**Changed**
+
+- **Breaking: a fault inside the server answers HTTP 500, not 400** - `POST /mcp` answered 400 for any failure while handling a request, the server's own included, so a client was told its message was wrong when it was not. 400 now means only that the request was malformed: not JSON, not one request object, or a `method` or `id` that cannot be read. Nothing has run when you get one. A 500 means the server failed, and the call may already have run: check the canvas before sending it again (`gh_inspect(action='log')` has the error). JSON-RPC error codes and tool failures (`isError: true`) are unchanged.
+
+**Fixed**
+
+- **With several Cordyceps components, each server reports itself** - Every server in the Rhino process shared one set of counters, so with two components on two ports, `gh_inspect(action='connection')` and the "busy" replies on the first port gave the second's port, uptime and command count, and `listening: false` once the second had stopped, while the first was still serving. Each reply now describes the server that sent it ([#47](https://github.com/brookstalley/cordyceps/issues/47)).
+- **A request whose id cannot be echoed is refused before its tool runs** - An `id` holding half a character (`"\ud800"`) was found out only while the reply was built, so the tool changed the document and the caller got a 400. The 400 now comes first and nothing runs.
+
+### `.prawduct/operator-verification.md`
+
+## VRF-NNN — server-lifecycle Chunk 02 — with two bridges on two ports, each server reports itself
+
+**Status:** pending
+**Added:** 2026-12-22 (server-lifecycle)
+**Where to verify:** Rhino 8 + Grasshopper, one definition holding **two Cordyceps components in the
+same document**: one on 26929, one on 26930 (a second document would not do: a tab switch stops the
+bridge in the tab you leave). Use `curl` or two MCP clients, one per port.
+
+**Why this needs a human:** the per-server rule is unit-tested, and the real `McpServer.cs` was driven
+over HTTP with stubbed host types. Neither covers the component starting and stopping servers inside
+Rhino, or the request's server surviving a real `RhinoApp.InvokeAndWait`.
+
+**Verify:**
+
+1. **Both up:** `gh_inspect(action='connection')` on each port. Each reply has
+   `cordyceps.listening: true` and its own `cordyceps.port`. Make three more calls on 26929 only: its
+   `command_count` rises and 26930's does not.
+2. **Remove the second:** delete the 26930 component by hand. At once, and again after 5 s,
+   `connection` on 26929 still says `listening: true`, `port: 26929`, with its own `command_count`.
+   A call to 26930 is refused.
+3. **Remove the first instead:** put the second back, then delete the 26929 component. `connection`
+   on 26930 says `listening: true`, `port: 26930`.
+4. **Port change:** set the remaining component's port to another free port. `connection` there reports
+   the new port; the old port refuses.
+5. **Busy reply:** with both up, start a solve of 10 s or more, then call
+   `gh_document(action='recompute')` on each port. Each busy reply's `cordyceps.port` is the port asked.
+6. **After UI work:** `gh_canvas(action='outline')` on each port succeeds, and `GET /health` on each
+   port reports that port under `host.cordyceps`.
