@@ -161,6 +161,28 @@ namespace Cordyceps.Tests
             Assert.Null(r.Match);
         }
 
+        [Theory]
+        [InlineData("python")]
+        [InlineData("python script")]
+        [InlineData("ghpython")]
+        [InlineData("Python 3 Script")]
+        [InlineData("Stream Filter")]
+        [InlineData("filter")]
+        public void Resolve_WhereThePinnedGuidIsNotInstalled_UsesTheOneTypeOfThatName(string text)
+        {
+            // An install can carry the built-in under another GUID. The pin is then skipped and the
+            // ordinary rule decides, so the name still creates the type it names.
+            var name = TypeNameRule.Aliases.TryGetValue(text, out var target) ? target : text;
+            var catalog = new TypeCatalog(StockCatalog().All
+                .Where(c => c.Guid != TypeNameRule.Pinned[name])
+                .Append(new TypeCandidate { Name = name, Category = "Maths", SubCategory = "Script", Guid = TwinAGuid }));
+
+            var r = TypeNameRule.Resolve(text, catalog);
+
+            Assert.True(r.IsResolved);
+            Assert.Equal(TwinAGuid, r.Match.Guid);
+        }
+
         [Fact]
         public void Resolve_AnAliasIsNotAPattern()
         {

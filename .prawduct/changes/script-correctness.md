@@ -21,7 +21,9 @@ the ordinary rule and still resolves.
 ### Chunk 02: python creates the Python 3 Script component
 `python`, `python script`, `ghpython` and `Python 3 Script` are pinned to
 `719467e6-7cf5-4848-99b0-c5dd57e5442c`, the GUID that `Python3Component` is constructed with in Rhino
-8.38. The unified component is `Maths/Script`. Two tests pinned the old mapping and now pin the new
+8.38. The unified component is `Maths/Script`. That GUID was confirmed in Rhino 8.38 only. On an install
+without it the ordinary name rule decides, so a `Python 3 Script` under another GUID is still found,
+and an install with none answers `unknown_type`. Two tests pinned the old mapping and now pin the new
 one: `Resolve_Python_IsPinnedToTheUnifiedScriptComponent` became
 `Resolve_Python_IsTheDedicatedPython3Component`, which also takes over the one case of
 `Resolve_TheDedicatedPythonComponent_IsReachedByCategory`, and the `python` rows of `AliasMeans`
@@ -32,7 +34,8 @@ name the dedicated component.
 removed, and whether anything changes. The removal check, the no-change check, the sync and
 `configure`'s reply all read that one value, and `configure` asks for its rebuild in one place. If the
 ports are no longer the ones the plan was computed from when the sync runs, the call rolls back
-instead of removing ports nobody was asked about. No other behaviour changes, and the existing
+through the edit transaction (`success: false`, `rolledBack: true`) instead of removing ports nobody
+was asked about. No other behaviour changes, and the existing
 script tests pass unedited.
 
 ### Chunk 04: script info reports optional and modifiers

@@ -113,6 +113,7 @@ namespace Cordyceps.Tests
         [InlineData("void RunScript(object x, out object a) { a = x; }\nRunScript(x, out a);")]
         [InlineData("a = RunScript(x);\nobject RunScript(object x) => x;")]
         [InlineData("void RunScript(object x) { Print(x); }\nSystem.Action<object> f = RunScript; f(x);")]
+        [InlineData("void Solve() { RunScript(x, out a); }\nvoid RunScript(object x, out object a) { a = x; }\nSolve();")]
         [InlineData("void RunScript(out object a) { a = 1; }\nConsole.WriteLine($\"{RunScript(x)}\");")]
         // Something else runs.
         [InlineData("void RunScript(object x, out object a) { a = x; }\na = 1;")]
