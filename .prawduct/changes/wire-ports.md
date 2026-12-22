@@ -32,19 +32,24 @@ it walks upstream over whole objects and counts the wires accepted earlier in th
 including `availableOutputs`/`availableInputs`. Everything is refused before the edit opens.
 `disconnect` and `clear` do not run these checks, so a wire made by an older version can be removed.
 
-**Found while building:** #115 says the canvas would never let a user draw these wires. The
-decompiled SDK shows that is true of a missing grip and of an object wired to itself, but not of a
-loop through several objects: the canvas draws that one and the solve fails. The refusal stands
-because the loop never solves, and the texts do not claim the canvas refuses it.
+**Decisions** (inferred by the coordinator under the owner's 2026-12-22 ruling; the reasons are in the
+plan's Goals):
+- Refuse a spec that does not match on a free-floating param. Detect "no input" by
+  `Attributes.HasInputGrip`, and refuse a source with no output grip by the same test. Treat a param
+  wired to itself as a loop. Have `validate` give `connect`'s refusals.
+- #115 says the canvas would never let a user draw these wires. That is true of a missing grip and of
+  an object wired to itself, but not of a loop through several objects: Grasshopper lets a person draw
+  that one, and it never solves. It is still refused, because for an agent a loop is a mistake that
+  looks like success. The refusal says the loop will not solve, not that the canvas forbids it.
+- In a bulk call whose entries would close a loop together, the earlier entry is wired and the later one
+  refused, following bulk `connect`'s per-entry contract. The reply has `success=false` and one result
+  per entry, in the order sent.
+- A wire into a cluster's input hook is refused, because the hook has no input grip. The cluster
+  component's own input ports still take wires.
 
-**Decisions** (inferred by the coordinator under the owner's 2026-12-22 ruling, except the last two,
-which the build delegate inferred on the same footing; the reasons are in the plan's Goals): refuse a
-spec that does not match on a free-floating param; detect "no input" by `Attributes.HasInputGrip`;
-treat a param wired to itself as a loop; have `validate` give `connect`'s refusals; refuse a source
-with no output grip; in a bulk call, wire the entries before the one that would close the loop.
-
-**Accepted:** a third-party feedback component meant to sit in a wired loop will have that wire
-refused, and a person must draw it. Nothing in the SDK marks a loop as intended.
+**Known cost, accepted for now:** a third-party feedback component that works through a real wired loop
+(HoopSnake is the reported example, not verified) cannot have that wire made through `connect`. There
+is no override in this change; an issue for an opt-in will be filed.
 
 **Verification:** the rules are unit-tested and the Release build has no warnings. The host half needs
 a running Rhino and is queued for operator verification.
@@ -53,7 +58,9 @@ a running Rhino and is queued for operator verification.
 Breaking: `gh_wire(action='connect')` now refuses three kinds of wire it used to report as made: into
 an object that takes no input (slider, toggle, value list, button; panels still work), out of an
 object that gives no output (Quick Graph, Pie Chart), and any wire that would make an object depend
-on itself, including a parameter wired to itself. The error names the loop. `validate` gives the same
-refusals as `connect`. Breaking: on a free-floating parameter, `sourceParam`, `targetParam` and
+on itself, including a parameter wired to itself. The error names the loop. This is deliberate and has
+no override: a third-party feedback component that needs a real wired loop (HoopSnake is the reported
+example, not verified) cannot have that wire made through `connect`, but a person can draw that one
+wire by hand on the canvas. `validate` gives the same refusals as `connect`. Breaking: on a free-floating parameter, `sourceParam`, `targetParam` and
 `gh_canvas modifier`'s `param` are now checked: omit them, or pass `0` or the parameter's own name or
 nickname. Any other value is an error; it used to be ignored.

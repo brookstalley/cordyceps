@@ -50,14 +50,26 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
      ports by it, and it keeps panels wireable. **Breaking.**
   3. *#115:* a param wired to itself is refused as a loop. Today it is a no-op that reports success.
   4. *#115:* `validate` gives exactly `connect`'s refusals, by running the same code.
-- **Inferences made while planning** (by the delegate, same standing):
-  1. A **source** with no output grip is refused too. Why: it is the same canvas test on the other
+- **Inferences made while planning and at integration** (by the coordinator, same ruling, for the same review):
+  1. *A loop through several objects is refused although the canvas allows it.* Grasshopper lets a
+     person draw such a loop; it just never solves. For an agent a loop is a mistake that looks like
+     success. The refusal describes a loop that will not solve, and never says the canvas forbids it.
+  2. *Known cost, accepted for now:* a third-party feedback component that works through a real wired
+     loop (HoopSnake is the reported example, not verified) cannot have that wire made through
+     `connect`. This change has no override; the person can draw that one wire by hand. The breaking
+     note and the wire rows of `src/Cordyceps/Knowledge/CommonErrorsGuide.md` say so, so an agent
+     that meets the refusal knows it is deliberate. The coordinator will file an issue for an opt-in.
+  3. *Bulk `connect` whose entries would close a loop together:* entries are judged in order, each
+     against the canvas plus the entries accepted before it. The earlier entry is wired and the later
+     one refused, which is bulk `connect`'s existing per-entry contract. The reply has
+     `success=false` and one result per entry, in the order sent.
+  4. *A wire into a cluster's **input hook** is refused,* because the hook has no input grip. The
+     cluster component's own input ports are unaffected: `GH_Cluster` is a component, so the grip
+     test is never applied to it and its ports resolve like any component's.
+  5. A **source** with no output grip is refused too. Why: it is the same canvas test on the other
      end, and leaving it would keep one kind of impossible wire reporting success.
-  2. The loop check works on whole objects, not ports: every input of a component feeds every output.
+  6. The loop check works on whole objects, not ports: every input of a component feeds every output.
      Why: that is how Grasshopper solves (a component collects all its inputs before computing).
-  3. In a bulk call, entries are judged in order, each against the canvas plus the entries accepted
-     before it. The entry that would close the loop fails and the earlier ones are wired. Why: they
-     are valid wires, and bulk `connect` already wires what passes and reports the rest per entry.
 - **Decisions made mid-build:**
   - (02) The refusal text for a free-floating param lists `0` and the names that resolve, and does not
     say "omit it", because `disconnect` requires both specs. Settled by "every spelling offered works"
@@ -72,9 +84,8 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
   - (03) Objects from a plugin that is not installed (`GH_PlaceholderParameter`) are also skipped by
     the canvas's grip search. They are left as they were, and reported, because #115 does not cover
     them and their behaviour was not checked.
-- **Tradeoffs accepted:** some third-party feedback components are meant to sit in a wired loop
-  (HoopSnake is the one known by reputation; not checked). `connect` will refuse that one wire, and a
-  person has to draw it. Nothing in the SDK marks a loop as intended. Revisit if a user reports it.
+- **Tradeoffs accepted:** the feedback-component cost in inference 2 above. Nothing in the SDK marks a
+  loop as intended, so `connect` cannot tell that wire from a mistake. Revisit with the opt-in issue.
 - **Not in scope:** `src/Cordyceps/Tools/Unified/GhInspectTool.Tree.cs` resolves a port with its own
   copy of the wrapper and still ignores the spec on a free-floating param. Another track owns that
   file in this wave, so it is left and reported.
