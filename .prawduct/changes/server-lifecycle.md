@@ -41,5 +41,7 @@ is not in the repo. The live check in Rhino is queued.
 
 ## Consumer note
 With several Cordyceps components on different ports, each server's `connection`, busy replies and
-status describe that server. A fault inside the server now answers HTTP 500; 400 means the request
-itself was malformed. JSON-RPC error codes are unchanged.
+status describe that server. Two HTTP statuses change: a fault inside the server now answers 500 (it
+was 400), so 400 means only that the request itself was malformed; and a request whose id cannot be
+written back (half a surrogate pair) is refused with 400 before its tool runs, where the tool used to
+run and its reply was lost. JSON-RPC error codes are unchanged.

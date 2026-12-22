@@ -44,6 +44,8 @@ Test graceful failure: invalid names, bad IDs, invalid connections, out-of-range
 
 A failed tool call returns a normal result with the MCP `isError` flag set to `true` and a body containing `"success": false` and an `"error"` message (responses also carry a `status` member — match on the fields you care about rather than the whole object) — this holds whether the tool returns the failure or throws internally. Reserve JSON-RPC protocol errors (e.g. code `-32603`) for request-level problems like an unknown tool or a missing required parameter, not for tool-execution failures.
 
+Below JSON-RPC, an HTTP status with no body has two meanings worth testing apart. **400**: the request itself was malformed (not JSON, not one request object, or a `method` or `id` that cannot be read), and nothing ran. **500**: the server hit a fault of its own, and the call may already have run, so check the canvas before sending it again; `gh_inspect(action='log')` has the error.
+
 ## Summary Template
 
 ```
