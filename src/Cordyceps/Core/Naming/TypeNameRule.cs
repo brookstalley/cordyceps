@@ -221,7 +221,7 @@ namespace Cordyceps.Core.Naming
             {
                 { "C# Script", new Guid("b6ba1144-02d6-4a2d-b53c-ec62e290eeb7") },
                 { "Python 3 Script", new Guid("c9b2d725-6f87-4b07-af90-bd9aefef68eb") },
-                { "Stream Filter", new Guid("fb97f83d-9f77-4c6c-b134-1ddfec17e8aa") },
+                { "Stream Filter", new Guid("eeafc956-268e-461d-8e73-ee05c6f72c01") },
                 { "Panel", new Guid("59e0b89a-e487-49f8-bab8-b5bab16be14c") },
                 { "Number Slider", new Guid("57da07bd-ecab-415d-9d86-af36d7073abc") },
             };

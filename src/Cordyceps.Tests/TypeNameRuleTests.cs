@@ -322,6 +322,36 @@ namespace Cordyceps.Tests
             Assert.Empty(failures);
         }
 
+        [Fact]
+        public void EveryPin_NamesTheGuidOfACurrentStockType()
+        {
+            // A pin whose GUID is not installed is skipped without a word, so a wrong one looks
+            // right until a plugin ships the same name. Every pin has to hit the catalog itself.
+            var catalog = StockCatalog();
+
+            var dead = TypeNameRule.Pinned
+                .Where(pin => catalog.ByGuid(pin.Value) is not { Deprecated: false })
+                .Select(pin => $"'{pin.Key}' is pinned to {pin.Value:D}, which is not a current stock type")
+                .ToList();
+
+            Assert.Empty(dead);
+        }
+
+        [Theory]
+        [InlineData("Stream Filter")]
+        [InlineData("streamfilter")]
+        [InlineData("filter")]
+        public void Resolve_StreamFilter_MeansTheBuiltInEvenWhenAPluginSharesTheName(string text)
+        {
+            var catalog = new TypeCatalog(StockCatalog().All.Append(
+                new TypeCandidate { Name = "Stream Filter", Category = "Plugin", SubCategory = "Tree", Guid = TwinAGuid, Plugin = "Plugin" }));
+
+            var r = TypeNameRule.Resolve(text, catalog);
+
+            Assert.True(r.IsResolved);
+            Assert.Equal(Guid.Parse("eeafc956-268e-461d-8e73-ee05c6f72c01"), r.Match.Guid);
+        }
+
         [Theory]
         [InlineData("Rectangle")]
         [InlineData("Circle")]
