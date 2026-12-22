@@ -40,7 +40,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Grasshopper (Rhino 8) -->
+    <!-- Grasshopper (Rhino 8). Deliberately pinned to the first stable 8.x release, so code
+         cannot start using a newer API by accident and break on an older Rhino. This is what
+         the plugin compiles against, not the oldest Rhino it supports (README, Requirements).
+         Raise it only on purpose. -->
     <PackageReference Include="Grasshopper" Version="8.0.23304.9001" ExcludeAssets="runtime" />
 
     <!-- JSON serialization -->
