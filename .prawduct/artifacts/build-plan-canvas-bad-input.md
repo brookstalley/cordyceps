@@ -54,7 +54,8 @@ Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
 ## Verification
 
 Host-free rules are unit-tested. Reply shapes are pinned as literal JSON. The Grasshopper halves
-(the slider apply, the member moves) need a running Rhino and are queued as operator verification.
+(the slider apply, the member moves) need a running Rhino; their live checks are held in
+"Held for the wave records commit" below.
 
 ## Status
 
@@ -86,7 +87,7 @@ Closes the canvas half of #116.
   `src/Cordyceps/Knowledge/CommonErrorsGuide.md`.
 
 Done when: the new tests pass, the `add` tip no longer says a value is clamped, and the live checks
-are written for the queue.
+are written in "Held for the wave records commit".
 
 ### Chunk 03: one per-entry loop
 
@@ -102,3 +103,55 @@ Closes #105.
 
 Done when: none of the four keeps its own loop, the pinned shapes pass, and the cumulative review
 passes.
+
+## Held for the wave records commit
+
+Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
+`.prawduct/operator-verification.md`, because several PRs appending to those two files at once
+collide at merge; the coordinator applies the entries below in one records commit after the wave
+merges.
+
+### For `CHANGELOG.md`, under `[Unreleased]`
+
+Changed:
+
+- **Breaking: slider `add` and `config` refuse a `value` outside the range** - Grasshopper clamped such a value silently, so the slider held a number nobody asked for while the call reported success. Both now answer `Value V out of range [min, max]`, as `set` does, and change nothing (`add` adds nothing). The range is the one the call leaves the slider with: the `min`/`max` passed, else its current bounds, 0-1 for a new slider. Pass `min`/`max` that contain the value to move the range in the same call. A slider whose range is already inverted still accepts a `value` on `config`; the reply's `value` is what it holds.
+- **Breaking: `group_move` answers `success: false` when a member could not be moved** - It skipped a member whose id is no longer on the canvas, or that has no canvas attributes, and still reported success. The other members still move, as one undo step, and the reply lists the rest in `notMoved: [{id, error}]` with `failedCount` and an `error`. Do not repeat the call: the members that moved would move again. A move that leaves no member behind replies as before.
+- **`set`'s out-of-range error always uses a decimal point** - `Value 2.5 out of range [0.25, 1.5]` used to follow the host's locale, so a decimal-comma system wrote `2,5`.
+
+### For `.prawduct/operator-verification.md`
+
+## VRF-NNN — canvas-bad-input Chunks 01–03 — slider refusal, partial group_move, one per-entry loop
+
+**Status:** pending
+**Added:** 2026-12-22 (canvas-bad-input)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on an empty definition
+holding only the Cordyceps component.
+
+**Why this needs a human:** the rules are unit-tested host-free (`Core/SliderConfig`,
+`Core/GroupMove`, `Core/IdBatch`), but applying a plan to a `GH_NumberSlider`, moving a `GH_Group`'s
+members and the four actions' calls into the shared loop are host code that has only been compiled.
+
+**Verify:**
+
+1. **Refused `add` leaves nothing:** `gh_canvas(action='add', type='slider', x=100, y=100, value='50')`
+   answers `Value 50 out of range [0, 1]`; no slider appears and Cmd+Z has nothing new to undo.
+2. **Accepted `add`:** the same with `min=0, max=100, value='50', decimals=2` shows a slider at 50.00
+   on 0 to 100, identical to adding a plain slider and calling `config` with those four.
+3. **Refused `config` leaves the slider:** on that slider, `config value='150'` and
+   `set value='150'` both answer `Value 150 out of range [0, 100]`, and it still reads 50.
+   `config max=200, value='150'` is accepted.
+4. **A stale member:** group two sliders with `group_create`. From a C# script component, add a
+   random id to that group (`group.AddObject(Guid.NewGuid())` on the `GH_Group`). `group_move` by
+   `dx=100` replies `success:false`, `movedCount:2`, `failedCount:1`, `notMoved` naming the random id,
+   and an `undo` field; both sliders moved, and one Cmd+Z puts them back.
+5. **Zero offset and clean group:** `group_move dx=0, dy=0` on the same group lists the same
+   `notMoved` with no `undo`. On a group with no stale id the reply is `success:true` with no
+   `failedCount`, `notMoved` or `error`.
+6. **Record, not pass or fail:** delete one grouped slider by hand in Grasshopper and call
+   `group_list`: does the group still list the id? And `group_move` a group whose member is another
+   group: do the inner group's components move? (`movedCount` counts the inner group today.)
+7. **Per-entry replies:** `preview` and `enable` with `ids` holding a panel (no preview), the same
+   panel again and a slider: per-id results, the repeat's error ending `which failed`,
+   `changedCount` counting objects once. `delete ids=[x, x]` reports `succeeded:2` with one
+   `deletedIds` entry. `move id=x x=10 y=10` replies `{success, id, x, y}`.

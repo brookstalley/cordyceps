@@ -29,8 +29,8 @@ refusing the call could make the group impossible to move. A slider refusal give
 range, in the words `set` uses.
 
 **Verification:** the slider rule, the group-move split and reply, and the per-entry result shapes
-are unit-tested. The Grasshopper halves (applying to a slider, moving members) need a running Rhino
-and are queued for an operator.
+are unit-tested. The Grasshopper halves (applying to a slider, moving members) need a running Rhino;
+their live checks are written in the build plan's "Held for the wave records commit".
 
 ## Consumer note
 breaking: `gh_canvas` `add` and `config` now refuse a slider `value` outside the range the call
