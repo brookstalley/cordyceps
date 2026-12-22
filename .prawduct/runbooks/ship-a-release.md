@@ -107,7 +107,8 @@ expired token therefore passes its check and fails at `yak push` — the very la
 
 10. Preview the publish:
     `./scripts/release.sh publish X.Y.Z --dry-run`
-    **Expected:** it names the tag, the Release, and the `.yak` it would push, and changes nothing.
+    **Expected:** it names the tag, the commit the tag would go on, the Release, and the `.yak` it
+    would push, and changes nothing.
 
 > ⚠️ **IRREVERSIBLE — step 11 pushes to Yak.**
 > A published Yak version cannot be replaced, overwritten, or unpublished. A mistake is fixed only
@@ -170,6 +171,13 @@ The script reports its own success. These three check the systems it wrote to.
   no notes to ship. Write them under `## [Unreleased]` and re-run.
 - **`publish` aborts with "Requested X.Y.Z but main csproj is at ..."** — the release PR is not
   merged, or `main` is not pulled. Return to step 8.
+- **`publish` aborts with "Local tag vX.Y.Z already points at ..."** — your clone has a leftover tag
+  on another commit. Check that `git rev-parse HEAD` is the merged release commit; if it is, run
+  `git tag -d vX.Y.Z` and re-run step 11.
+- **`publish` aborts with "Tag vX.Y.Z on origin already points at ..."** — that version was already
+  tagged from another commit, for example because `main` gained commits after a `publish` that
+  failed at Yak. Do not move or delete the tag: release what is on `main` as a new version, from
+  step 1.
 - **Yak push failed but the tag and Release are live** — users can download from GitHub; the Package
   Manager is stale. Fix the cause (usually `yak login`) and re-run step 11: it keeps the existing
   tag, reconciles the existing Release and pushes to Yak. Then re-check step 14.

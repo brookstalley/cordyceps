@@ -146,9 +146,16 @@ creates the GitHub Release (attaching the `.gha`), and pushes to yak.
 `develop → main` PR with the CHANGELOG section as the body.
 
 **`publish`** (on `main`, after the PR merged + pulled): guards branch + clean tree →
-verifies `main`'s csproj is at the version → `dotnet build -c Release` → prepares `dist/`
-(`.gha`, `manifest.yml`, `icon.png`) → `yak build` → tags `vX.Y.Z` and pushes **only the tag** →
-`gh release create` (`.gha` + notes, `--latest`) → `yak push`.
+verifies `main`'s csproj is at the version → checks that tag `vX.Y.Z` is free or already names this
+commit → `dotnet build -c Release` → prepares `dist/` (`.gha`, `manifest.yml`, `icon.png`) →
+`yak build` → tags `vX.Y.Z` and pushes **only the tag** → `gh release create` (`.gha` + notes,
+`--latest`) → `yak push`.
+
+The tag check reads both origin and the local clone, and `--dry-run` runs it too. If `vX.Y.Z` names
+another commit, `publish` stops before building and prints both commits: attaching this build to
+that tag would release a binary that its tagged source does not produce. A leftover local tag can
+be deleted (`git tag -d vX.Y.Z`). A tag on origin means the version is taken, so release the commit
+as a new version.
 
 Re-running `publish` for a version whose Release already exists is **not** a no-op: it reconciles
 that Release rather than skipping it — `gh release upload --clobber` re-attaches the `.gha` and
@@ -173,7 +180,7 @@ of the script in a throwaway copy of the repo layout, with an empty environment 
 holding only stub `git`, `gh`, `dotnet` and `yak` and a few text utilities. A command the stubs
 do not expect fails the case. The cases cover the points where a run has to stop: a failed build,
 no built `.gha`, an existing Release, a failed asset upload, a failed `--latest`, a failed tag
-push. For `prerelease` they also cover that the build comes from the tagged commit, that it is
+push, and a version tag that names another commit. For `prerelease` they also cover that the build comes from the tagged commit, that it is
 never marked latest, and that nothing reaches Yak, `main` or a tracked file.
 
 The script runs a command only when executed. Sourcing it defines its functions and does nothing

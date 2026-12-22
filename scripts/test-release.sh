@@ -18,7 +18,8 @@ set -u
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_UNDER_TEST="$SCRIPTS_DIR/release.sh"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/release-test.XXXXXX")"
+# Without this directory every path below would start at /, so stop here.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/release-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 BIN="$WORK/bin"
 mkdir -p "$BIN"
@@ -81,7 +82,6 @@ case "$1" in
         case "$*" in
             "rev-parse --abbrev-ref HEAD") cat "$STUB_DIR/branch" ;;
             "rev-parse --verify --quiet "*"^{commit}") resolve "${4%'^{commit}'}" || exit 1 ;;
-            "rev-parse v"*) resolve "refs/tags/$2" || exit 128 ;;
             *) violate ;;
         esac
         ;;
@@ -107,7 +107,14 @@ case "$1" in
         esac
         ;;
     add|commit) ;;
-    push) [[ "$2" == "origin" ]] || violate ;;
+    push)
+        # The integration branch or one version tag, never main, another ref or a forced push
+        case "$*" in
+            *" "*" "*" "*) violate ;;
+            "push origin develop"|"push origin refs/tags/v"*) ;;
+            *) violate ;;
+        esac
+        ;;
     *) violate ;;
 esac
 EOF
@@ -164,6 +171,12 @@ for tool in curl wget ssh scp nc nuget mdfind open xdg-open; do
 . "${0%/*}/stub-common.sh"
 violate
 EOF
+done
+
+# The script looks for an installed yak at a fixed path when none is on PATH, so a stub that failed
+# to be written must stop the run rather than leave a gap.
+for tool in git gh dotnet yak mdfind; do
+    [[ -x "$BIN/$tool" ]] || { echo "test-release: no stub for '$tool'" >&2; exit 1; }
 done
 
 # ----------------------------------------------------------------------------
@@ -309,10 +322,15 @@ test_sandbox_resolves_every_release_tool_to_a_stub() {
 }
 
 test_sandbox_records_an_unexpected_command() {
-    sourced git fetch origin
-    assert_refused
-    assert_file_contains "$CASE/stub/violations" "git fetch origin"
-    rm -f "$CASE/stub/violations"   # expected here, and the runner would fail the case on it
+    local unexpected
+    for unexpected in "git fetch origin" "git push" "git push origin main" "git push origin --tags" \
+        "git push --force origin develop" "git push origin develop --force" "git tag -f v1.2.3" \
+        "gh release delete v1.2.3" "gh api user" "yak yank cordyceps" "curl https://example.invalid"; do
+        sourced $unexpected
+        assert_refused
+        assert_file_contains "$CASE/stub/violations" "$unexpected"
+        rm -f "$CASE/stub/violations"   # expected here, and the runner would fail the case on it
+    done
 }
 
 # ----------------------------------------------------------------------------
@@ -355,7 +373,9 @@ test_publish_releases_in_order() {
     release publish
     assert_succeeded
     assert_order "dotnet build" "git tag -a v1.2.3"
-    assert_order "git push origin v1.2.3" "gh release create v1.2.3"
+    assert_called "git tag -a v1.2.3 -m Release v1.2.3 $HEAD_COMMIT"
+    assert_count "git push" 1
+    assert_order "git push origin refs/tags/v1.2.3" "gh release create v1.2.3"
     assert_order "gh release create v1.2.3" "yak push"
     assert_called "releases/Cordyceps.gha#Cordyceps.gha"
     assert_called "--latest"
@@ -414,10 +434,70 @@ test_publish_without_a_built_gha_publishes_nothing() {
     assert_nothing_published
 }
 
+test_publish_local_tag_on_another_commit_is_refused() {
+    echo "$FEATURE_COMMIT" > "$CASE/stub/local-tags/v1.2.3"
+    local option
+    for option in "" --dry-run; do
+        release publish $option
+        assert_refused
+        assert_output "Local tag v1.2.3 already points at $FEATURE_COMMIT, not $HEAD_COMMIT"
+        assert_output "git tag -d v1.2.3"
+    done
+    assert_not_called "dotnet build"
+    assert_not_called "git tag"
+    assert_nothing_published
+}
+
+test_publish_origin_tag_on_another_commit_is_refused() {
+    # an annotated tag: the first line names the tag object, the second the commit
+    remote_tag v1.2.3 "cccccccccccccccccccccccccccccccccccccccc"
+    remote_tag "v1.2.3^{}" "$FEATURE_COMMIT"
+    echo "$HEAD_COMMIT" > "$CASE/stub/local-tags/v1.2.3"
+    release publish
+    assert_refused
+    assert_output "Tag v1.2.3 on origin already points at $FEATURE_COMMIT, not $HEAD_COMMIT"
+    assert_output "release this commit as a new version"
+    assert_not_called "dotnet build"
+    assert_not_called "git tag"
+    assert_nothing_published
+}
+
+test_publish_local_tag_on_this_commit_is_pushed_and_released() {
+    echo "$HEAD_COMMIT" > "$CASE/stub/local-tags/v1.2.3"
+    release publish
+    assert_succeeded
+    assert_not_called "git tag"
+    assert_order "git push origin refs/tags/v1.2.3" "gh release create v1.2.3"
+    assert_called "yak push"
+}
+
+test_publish_origin_tag_on_this_commit_is_released() {
+    # as in a clone that never fetched the tag
+    remote_tag v1.2.3 "cccccccccccccccccccccccccccccccccccccccc"
+    remote_tag "v1.2.3^{}" "$HEAD_COMMIT"
+    release publish
+    assert_succeeded
+    assert_not_called "git tag"
+    assert_not_called "git push"
+    assert_called "gh release create v1.2.3"
+    assert_called "yak push"
+}
+
+test_publish_unreadable_origin_tags_stop_it() {
+    fail_on "git ls-remote"
+    release publish
+    assert_refused
+    assert_output "Could not read the tags on origin"
+    assert_not_called "dotnet build"
+    assert_nothing_published
+}
+
 test_publish_failed_tag_push_creates_no_release() {
     fail_on "git push"
     release publish
     assert_refused
+    assert_called "git tag -d v1.2.3"
+    [[ ! -e "$CASE/stub/local-tags/v1.2.3" ]] || flunk "the local tag survived"
     assert_not_called "gh release create"
     assert_not_called "yak push"
 }

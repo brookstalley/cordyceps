@@ -511,22 +511,74 @@ open_release_pr() {
     log_success "Release PR opened: $pr_url"
 }
 
-# Tag the release commit on main and push ONLY the tag (branch protection allows tag pushes)
-tag_and_push() {
-    local version="$1"
-    log_info "Tagging v$version and pushing the tag..."
-    if [[ "$DRY_RUN" == true ]]; then
-        log_info "[DRY-RUN] Would tag v$version on $RELEASE_BRANCH and push the tag (not the branch)"
+# Print the tags on origin as `git ls-remote` lists them. A failed lookup is an error: read as "no
+# tags" it would let a run reuse a version that is already taken.
+read_origin_tags() {
+    if ! git -C "$PROJECT_ROOT" ls-remote --tags origin; then
+        log_error "Could not read the tags on origin." >&2
+        exit 1
+    fi
+}
+
+# The commit tag $2 points at, given `git ls-remote --tags` output in $1; empty if there is none.
+# An annotated tag is listed twice, and the "^{}" line is the one naming the commit.
+remote_tag_commit() {
+    awk -v tag="refs/tags/$2" '
+        $2 == tag { direct = $1 }
+        $2 == tag "^{}" { peeled = $1 }
+        END { print (peeled != "" ? peeled : direct) }
+    ' <<< "$1"
+}
+
+# The commit local tag $1 points at; empty if there is none
+local_tag_commit() {
+    git -C "$PROJECT_ROOT" rev-parse --verify --quiet "refs/tags/$1^{commit}" || true
+}
+
+# Stop unless tag $1 is absent or already points at commit $2, both on origin (commit $3) and
+# locally (commit $4). A binary attached to a tag naming another commit is not built from the
+# source that tag shows. $5 says what to do when the tag on origin is the one in the way.
+require_tag_free_or_at() {
+    local tag="$1" commit="$2" remote_commit="$3" local_commit="$4" origin_advice="$5"
+
+    if [[ -n "$remote_commit" && "$remote_commit" != "$commit" ]]; then
+        log_error "Tag $tag on origin already points at $remote_commit, not $commit."
+        log_error "$origin_advice"
+        exit 1
+    fi
+    if [[ -n "$local_commit" && "$local_commit" != "$commit" ]]; then
+        log_error "Local tag $tag already points at $local_commit, not $commit."
+        log_error "It is not what origin has. If it is a leftover, delete it: git tag -d $tag"
+        exit 1
+    fi
+}
+
+# Put tag $1 on commit $2 with message $3 and push that tag alone (branch protection allows tag
+# pushes). $4 is the commit origin's tag already points at (empty when origin has none), $5 the
+# local tag's; require_tag_free_or_at has checked both.
+push_version_tag() {
+    local tag="$1" commit="$2" message="$3" remote_commit="$4" local_commit="$5"
+
+    if [[ -n "$remote_commit" ]]; then
+        log_info "Tag $tag is already on origin at this commit"
         return 0
     fi
 
-    if git -C "$PROJECT_ROOT" rev-parse "v$version" &> /dev/null; then
-        log_warn "Tag v$version already exists locally - skipping tag creation"
-    else
-        git -C "$PROJECT_ROOT" tag -a "v$version" -m "Release v$version"
+    local created=false
+    if [[ -z "$local_commit" ]]; then
+        git -C "$PROJECT_ROOT" tag -a "$tag" -m "$message" "$commit"
+        created=true
     fi
-    git -C "$PROJECT_ROOT" push origin "v$version"
-    log_success "Tag v$version pushed"
+
+    if ! git -C "$PROJECT_ROOT" push origin "refs/tags/$tag"; then
+        # Leave nothing behind that would block, or be mistaken for, a later attempt.
+        if [[ "$created" == true ]]; then
+            git -C "$PROJECT_ROOT" tag -d "$tag"
+        fi
+        log_error "Could not push tag $tag. Nothing was published."
+        exit 1
+    fi
+    log_success "Tag $tag pushed"
 }
 
 # Create the GitHub Release from the pushed tag, attaching the .gha and CHANGELOG notes
@@ -719,6 +771,17 @@ do_publish() {
     echo ""
     log_info "Running pre-flight checks..."
     check_changelog "$NEW_VERSION"
+
+    # The commit is fixed here, so the tag names the commit the build started from. The tag may
+    # exist from an earlier run on this same commit, never for another one.
+    local commit tags remote_commit local_commit
+    commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "HEAD^{commit}")
+    tags=$(read_origin_tags)
+    remote_commit=$(remote_tag_commit "$tags" "v$NEW_VERSION")
+    local_commit=$(local_tag_commit "v$NEW_VERSION")
+    require_tag_free_or_at "v$NEW_VERSION" "$commit" "$remote_commit" "$local_commit" \
+        "That version is taken. Do not move the tag: release this commit as a new version (prep)."
+    log_success "Tag v$NEW_VERSION is free or already at $commit"
     echo ""
 
     if [[ "$DRY_RUN" == true ]]; then
@@ -732,7 +795,12 @@ do_publish() {
     build_gha
     prepare_dist
     build_yak "$NEW_VERSION"
-    tag_and_push "$NEW_VERSION"
+    if [[ "$DRY_RUN" == true ]]; then
+        log_info "[DRY-RUN] Would tag v$NEW_VERSION on $commit and push the tag (not the branch)"
+    else
+        push_version_tag "v$NEW_VERSION" "$commit" "Release v$NEW_VERSION" \
+            "$remote_commit" "$local_commit"
+    fi
     create_github_release "$NEW_VERSION"
     yak_push "$NEW_VERSION"
 
@@ -762,16 +830,6 @@ is_version_base() {
 
 is_prerelease_version() {
     [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?-rc\.[1-9][0-9]*$ ]]
-}
-
-# The commit tag $2 points at, given `git ls-remote --tags` output in $1; empty if there is none.
-# An annotated tag is listed twice, and the "^{}" line is the one naming the commit.
-remote_tag_commit() {
-    awk -v tag="refs/tags/$2" '
-        $2 == tag { direct = $1 }
-        $2 == tag "^{}" { peeled = $1 }
-        END { print (peeled != "" ? peeled : direct) }
-    ' <<< "$1"
 }
 
 # One more than the highest rc number tagged for base version $2 in ls-remote output $1
@@ -849,33 +907,6 @@ build_prerelease() {
     log_success "Build completed"
 }
 
-# Put tag v$1 on commit $2 and push that tag alone. $3 is the commit origin's tag already points
-# at (empty when origin has none), $4 the local tag's.
-push_prerelease_tag() {
-    local version="$1" commit="$2" remote_commit="$3" local_commit="$4"
-
-    if [[ -n "$remote_commit" ]]; then
-        log_info "Tag v$version is already on origin at this commit"
-        return 0
-    fi
-
-    local created=false
-    if [[ -z "$local_commit" ]]; then
-        git -C "$PROJECT_ROOT" tag -a "v$version" -m "Pre-release v$version" "$commit"
-        created=true
-    fi
-
-    if ! git -C "$PROJECT_ROOT" push origin "refs/tags/v$version"; then
-        # Leave nothing behind that would block, or be mistaken for, a later attempt.
-        if [[ "$created" == true ]]; then
-            git -C "$PROJECT_ROOT" tag -d "v$version"
-        fi
-        log_error "Could not push tag v$version. Nothing was published."
-        exit 1
-    fi
-    log_success "Tag v$version pushed"
-}
-
 # Publish (or finish publishing) the pre-release for tag v$1, built in PRERELEASE_TMP from $2.
 # Never marked latest: the README's download link serves whichever Release is latest.
 create_github_prerelease() {
@@ -938,26 +969,17 @@ do_prerelease() {
         exit 1
     fi
 
-    # A failed lookup is an error: read as "no tags" it would hand out an rc number already taken.
     local tags
-    if ! tags=$(git -C "$PROJECT_ROOT" ls-remote --tags origin); then
-        log_error "Could not read the tags on origin."
-        exit 1
-    fi
+    tags=$(read_origin_tags)
 
     resolve_prerelease_version "$tags" "$commit"
 
     # The tag may exist from an earlier attempt at this same build, never for another commit.
-    local remote_commit local_commit existing
+    local remote_commit local_commit
     remote_commit=$(remote_tag_commit "$tags" "v$NEW_VERSION")
-    local_commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "refs/tags/v$NEW_VERSION^{commit}" || true)
-    for existing in "$remote_commit" "$local_commit"; do
-        if [[ -n "$existing" && "$existing" != "$commit" ]]; then
-            log_error "Tag v$NEW_VERSION already points at $existing, not $commit."
-            log_error "Pass another rc number, or delete a leftover tag (git tag -d v$NEW_VERSION)."
-            exit 1
-        fi
-    done
+    local_commit=$(local_tag_commit "v$NEW_VERSION")
+    require_tag_free_or_at "v$NEW_VERSION" "$commit" "$remote_commit" "$local_commit" \
+        "Pass another rc number."
 
     log_info "Pre-release: v$NEW_VERSION"
     log_info "Commit:      $commit ($ref)"
@@ -975,7 +997,8 @@ do_prerelease() {
     fi
 
     build_prerelease "$commit" "$NEW_VERSION"
-    push_prerelease_tag "$NEW_VERSION" "$commit" "$remote_commit" "$local_commit"
+    push_version_tag "v$NEW_VERSION" "$commit" "Pre-release v$NEW_VERSION" \
+        "$remote_commit" "$local_commit"
     create_github_prerelease "$NEW_VERSION" "$commit"
 
     echo ""
