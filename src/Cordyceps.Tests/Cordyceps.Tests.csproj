@@ -9,9 +9,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
-    <PackageReference Include="xunit" Version="2.6.6" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.6" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <!-- Matches Cordyceps.csproj; required by linked Core files that use Newtonsoft.Json
          (McpResultFormatter.cs, UnifiedToolHelpers.cs). -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
@@ -49,12 +49,13 @@
     <Compile Include="..\Cordyceps\Core\Naming\NameSuggestions.cs" Link="Naming\NameSuggestions.cs" />
     <Compile Include="..\Cordyceps\Core\Naming\TypeNameRule.cs" Link="Naming\TypeNameRule.cs" />
     <Compile Include="..\Cordyceps\Core\McpResultFormatter.cs" Link="McpResultFormatter.cs" />
-    <Compile Include="..\Cordyceps\Core\RequestValidator.cs" Link="RequestValidator.cs" />
     <Compile Include="..\Cordyceps\Core\UnifiedToolHelpers.cs" Link="UnifiedToolHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\PlaceImageValidation.cs" Link="PlaceImageValidation.cs" />
     <Compile Include="..\Cordyceps\Core\ParseHelpers.cs" Link="ParseHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\IdBatch.cs" Link="IdBatch.cs" />
     <Compile Include="..\Cordyceps\Core\BulkEntries.cs" Link="BulkEntries.cs" />
+    <Compile Include="..\Cordyceps\Core\BulkOutcome.cs" Link="BulkOutcome.cs" />
+    <Compile Include="..\Cordyceps\Core\MaterialColor.cs" Link="MaterialColor.cs" />
     <Compile Include="..\Cordyceps\Core\ResponseHelpers.cs" Link="ResponseHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\McpNaming.cs" Link="McpNaming.cs" />
     <Compile Include="..\Cordyceps\Core\PromptTemplate.cs" Link="PromptTemplate.cs" />
