@@ -252,6 +252,11 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse($"Unknown type: '{type}'. Available: {availableTypes}");
                 }
 
+                // Parsed before anything is looked up or created, so a color that does not parse
+                // is never read as "no color".
+                if (!ParseHelpers.TryParseOptionalColor(color, out var parsedColor, out var colorError))
+                    return ToolHelpers.ErrorResponse(colorError);
+
                 var materialName = !string.IsNullOrEmpty(name) ? name : $"{type} Material";
 
                 var existing = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
@@ -278,7 +283,7 @@ namespace Cordyceps.Tools.Unified
                     renderMaterial.BeginChange(RenderContent.ChangeContexts.Program);
                     renderMaterial.Name = materialName;
 
-                    if (!string.IsNullOrEmpty(color) && ToolHelpers.TryParseColor(color, out var baseColor))
+                    if (parsedColor is { } baseColor)
                     {
                         var color4f = Color4f.FromArgb(1, baseColor.R / 255f, baseColor.G / 255f, baseColor.B / 255f);
                         var colorParamNames = new[] { "color", "diffuse", "diffuse-color", "base-color", "Color" };
@@ -346,6 +351,10 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryParseColor(color, out var baseColor))
                     return ToolHelpers.ErrorResponse($"Invalid color format: {color}");
 
+                // The message names the argument: this action takes two colors.
+                if (!ParseHelpers.TryParseOptionalColor(emission, out var emissionColor, out var emissionError))
+                    return ToolHelpers.ErrorResponse($"{emissionError} (emission)");
+
                 var existing = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
                     m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
                 if (existing != null)
@@ -382,12 +391,12 @@ namespace Cordyceps.Tools.Unified
                 var notApplied = new List<string>();
                 // Which PBR params did the caller actually provide? (Detected as differs-from-
                 // default: roughness=0.5, metallic=0, transparency=0 -> opacity, ior=1.0,
-                // emission non-empty.) Fallback paths report only these in notApplied instead of
+                // emission given.) Fallback paths report only these in notApplied instead of
                 // unconditionally listing every PBR param the caller may never have passed.
                 var providedPbrParams = new List<string>();
                 if (roughness != 0.5) providedPbrParams.Add("roughness");
                 if (metallic != 0) providedPbrParams.Add("metallic");
-                if (!string.IsNullOrEmpty(emission)) providedPbrParams.Add("emission");
+                if (emissionColor.HasValue) providedPbrParams.Add("emission");
                 if (transparency != 0 || ior != 1.0) providedPbrParams.Add("opacity");
                 RenderMaterial renderMaterial;
                 try
@@ -402,13 +411,8 @@ namespace Cordyceps.Tools.Unified
                         pbr.Opacity = 1.0 - transparency;
                         pbr.OpacityIOR = ior;
 
-                        if (!string.IsNullOrEmpty(emission))
-                        {
-                            if (ToolHelpers.TryParseColor(emission, out var emissionColor))
-                                pbr.Emission = Color4f.FromArgb(1, emissionColor.R / 255f, emissionColor.G / 255f, emissionColor.B / 255f);
-                            else
-                                notApplied.Add($"emission (invalid color: '{emission}')");
-                        }
+                        if (emissionColor is { } glow)
+                            pbr.Emission = Color4f.FromArgb(1, glow.R / 255f, glow.G / 255f, glow.B / 255f);
 
                         pbr.SynchronizeLegacyMaterial();
                     }
@@ -425,7 +429,7 @@ namespace Cordyceps.Tools.Unified
                 catch (Exception ex)
                 {
                     DebugLog.Warn($"material_create: PBR conversion failed, falling back to basic material: {ex.Message}");
-                    notApplied.Clear(); // the emission entry may already be there; rebuild from provided params only
+                    notApplied.Clear(); // may already hold the provided params; list each once
                     notApplied.AddRange(providedPbrParams);
                     renderMaterial = null;
                 }

@@ -213,7 +213,8 @@ namespace Cordyceps.Tools.Unified
                     Description = "Create a material from a built-in type",
                     Required = new[] { "type" },
                     Optional = new[] { "name", "color" },
-                    Example = "action='material_instantiate', type='Metal', name='Copper', color='#B87333'"
+                    Example = "action='material_instantiate', type='Metal', name='Copper', color='#B87333'",
+                    Tips = new[] { "A color that does not parse is refused and nothing is created" }
                 },
                 ["material_create"] = new ActionInfo
                 {
@@ -224,7 +225,8 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='material_create', name='Red Metal', color='#FF0000', metallic=1",
                     Tips = new[]
                     {
-                        "PBR params that can't be applied through the SDK are reported in a 'notApplied' array (an invalid emission color lands there rather than erroring) — check it before trusting the material.",
+                        "A color or emission that does not parse is refused and nothing is created",
+                        "PBR params that can't be applied through the SDK are reported in a 'notApplied' array — check it before trusting the material.",
                         "If a material with the same name already exists, returns alreadyExists=true without modifying it."
                     }
                 },
