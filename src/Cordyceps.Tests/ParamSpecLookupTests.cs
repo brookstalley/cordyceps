@@ -298,6 +298,74 @@ namespace Cordyceps.Tests
             Assert.Equal("Component 'Frame' has no input parameters", result.Error);
         }
 
+        // ---- a free-floating param: one port, no sides ---------------------------------------------
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("  ")]
+        [InlineData("0")]
+        [InlineData(" 0 ")]
+        [InlineData("Number Slider")]
+        [InlineData("Radius")]
+        [InlineData("radius")]
+        public void ResolveFloating_AcceptsNoSpecZeroAndItsOwnNames(string spec)
+        {
+            var result = ParamSpecLookup.ResolveFloating(spec, new ParamIdentity("Number Slider", "Radius"));
+
+            Assert.True(result.IsResolved, result.Error);
+            Assert.Equal(0, result.Index);
+        }
+
+        [Theory]
+        [InlineData("1")]
+        [InlineData("7")]
+        [InlineData("-1")]
+        [InlineData("99999999999999999999")]
+        public void ResolveFloating_RefusesAnyOtherIndex(string spec)
+        {
+            var result = ParamSpecLookup.ResolveFloating(spec, new ParamIdentity("Number Slider", "Radius"));
+
+            Assert.False(result.IsResolved);
+            Assert.Contains($"Parameter index {spec} is out of range for 'Radius'", result.Error);
+            Assert.EndsWith("Available: 0, 'Number Slider', 'Radius'", result.Error);
+        }
+
+        [Theory]
+        [InlineData("NoSuchPort")]
+        [InlineData("Radi")]
+        [InlineData("Slider")]
+        [InlineData("-")]
+        public void ResolveFloating_RefusesANameThatIsNotItsOwn(string spec)
+        {
+            var result = ParamSpecLookup.ResolveFloating(spec, new ParamIdentity("Number Slider", "Radius"));
+
+            Assert.False(result.IsResolved);
+            Assert.Contains($"Parameter '{spec}' not found on 'Radius'", result.Error);
+            Assert.EndsWith("Available: 0, 'Number Slider', 'Radius'", result.Error);
+        }
+
+        [Fact]
+        public void ResolveFloating_ANumericNicknameIsStillReadAsAnIndexAndNeverOffered()
+        {
+            var param = new ParamIdentity("Panel", "5");
+
+            var result = ParamSpecLookup.ResolveFloating("5", param);
+
+            Assert.False(result.IsResolved);
+            Assert.EndsWith("Available: 0, 'Panel'", result.Error);
+        }
+
+        [Fact]
+        public void ResolveFloating_WithABlankNickname_NamesItByItsTypeAndOffersOnlyThat()
+        {
+            var result = ParamSpecLookup.ResolveFloating("R", new ParamIdentity("Number Slider", ""));
+
+            Assert.False(result.IsResolved);
+            Assert.Contains("not found on 'Number Slider'", result.Error);
+            Assert.EndsWith("Available: 0, 'Number Slider'", result.Error);
+        }
+
         [Fact]
         public void Resolve_ReadsAnIndexAndMatchesNamesTheSameWayUnderAnyCulture()
         {

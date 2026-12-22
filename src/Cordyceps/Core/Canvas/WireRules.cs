@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Cordyceps.Core.Canvas
+{
+    /// <summary>The loop a wire would close: the objects on it, and whether this call wired part of it.</summary>
+    public sealed class WireLoop
+    {
+        internal WireLoop(IReadOnlyList<Guid> path, bool usesAcceptedWires)
+        {
+            Path = path;
+            UsesAcceptedWires = usesAcceptedWires;
+        }
+
+        /// <summary>
+        /// The objects in the direction data flows, from the wire's target round to its source; the
+        /// wire itself is the step from the last back to the first. One object when it feeds itself.
+        /// </summary>
+        public IReadOnlyList<Guid> Path { get; }
+
+        /// <summary>True when the loop needs a wire accepted earlier in the same call, not yet on the canvas.</summary>
+        public bool UsesAcceptedWires { get; }
+    }
+
+    /// <summary>
+    /// Pure, host-free check for the wires one call would add: whether each closes a loop. The nodes
+    /// are whole objects, not ports, because a component collects every input before it computes any
+    /// output, so each of its inputs feeds each of its outputs.
+    ///
+    /// <para>The canvas is read through a delegate and is not expected to change while an instance
+    /// is in use. Wires the call means to add are reported through <see cref="Accept"/>, so two
+    /// entries of one bulk call that only close a loop together are caught before either exists.</para>
+    /// </summary>
+    public sealed class WireLoopCheck
+    {
+        private readonly Func<Guid, IEnumerable<Guid>> _feedersOf;
+        private readonly Dictionary<Guid, List<Guid>> _onCanvas = new Dictionary<Guid, List<Guid>>();
+        private readonly Dictionary<Guid, List<Guid>> _accepted = new Dictionary<Guid, List<Guid>>();
+
+        /// <param name="feedersOf">The objects wired into the given object on the canvas; read at most once per object.</param>
+        public WireLoopCheck(Func<Guid, IEnumerable<Guid>> feedersOf)
+        {
+            _feedersOf = feedersOf ?? throw new ArgumentNullException(nameof(feedersOf));
+        }
+
+        /// <summary>Count a wire this call will add when judging the wires after it.</summary>
+        public void Accept(Guid source, Guid target)
+        {
+            if (!_accepted.TryGetValue(target, out var feeders))
+                _accepted[target] = feeders = new List<Guid>();
+            if (!feeders.Contains(source)) feeders.Add(source);
+        }
+
+        /// <summary>
+        /// The shortest loop a wire from <paramref name="source"/> into <paramref name="target"/>
+        /// would close, or null when it closes none. Walks upstream from the source: if the target
+        /// already feeds it, the wire completes the circle. Iterative and with a seen-set, so a long
+        /// chain, or a loop already on the canvas, cannot run it away.
+        /// </summary>
+        public WireLoop Find(Guid source, Guid target)
+        {
+            if (source == target) return new WireLoop(new[] { source }, usesAcceptedWires: false);
+
+            // For each object reached, the object it feeds on the way down to the source.
+            var feeds = new Dictionary<Guid, Guid> { [source] = source };
+            var queue = new Queue<Guid>();
+            queue.Enqueue(source);
+
+            while (queue.Count > 0)
+            {
+                var current = queue.Dequeue();
+                foreach (var feeder in OnCanvas(current).Concat(Accepted(current)))
+                {
+                    if (feeds.ContainsKey(feeder)) continue;
+                    feeds[feeder] = current;
+                    if (feeder == target) return Trace(target, source, feeds);
+                    queue.Enqueue(feeder);
+                }
+            }
+            return null;
+        }
+
+        private WireLoop Trace(Guid target, Guid source, Dictionary<Guid, Guid> feeds)
+        {
+            var path = new List<Guid> { target };
+            bool usesAccepted = false;
+            for (var at = target; at != source; at = feeds[at])
+            {
+                var next = feeds[at];
+                usesAccepted |= !OnCanvas(next).Contains(at);
+                path.Add(next);
+            }
+            return new WireLoop(path, usesAccepted);
+        }
+
+        private List<Guid> OnCanvas(Guid id)
+        {
+            if (!_onCanvas.TryGetValue(id, out var feeders))
+                _onCanvas[id] = feeders = (_feedersOf(id) ?? Enumerable.Empty<Guid>()).ToList();
+            return feeders;
+        }
+
+        private IEnumerable<Guid> Accepted(Guid id) =>
+            _accepted.TryGetValue(id, out var feeders) ? feeders : Enumerable.Empty<Guid>();
+    }
+
+    /// <summary>
+    /// Why a wire that names two real ports is still refused, in the caller's terms. Host-free so
+    /// the wording, which is what an agent acts on, is tested.
+    /// </summary>
+    public static class WireRefusal
+    {
+        /// <param name="id">The object as the caller named it.</param>
+        /// <param name="typeName">The object's type, e.g. <c>Number Slider</c>.</param>
+        public static string TakesNoInput(string id, string typeName) =>
+            $"'{id}' is a {typeName}, which takes no input wire (it has no input grip on the canvas). " +
+            "Wire from it instead, or if it is a slider, toggle or value list set it with gh_canvas(action='set')";
+
+        /// <param name="id">The object as the caller named it.</param>
+        /// <param name="typeName">The object's type, e.g. <c>Quick Graph</c>.</param>
+        public static string GivesNoOutput(string id, string typeName) =>
+            $"'{id}' is a {typeName}, which gives no output wire (it has no output grip on the canvas). " +
+            "Wire from the object that feeds it instead";
+
+        /// <param name="names">The loop's objects in flow order, as <see cref="WireLoop.Path"/> lists them.</param>
+        /// <param name="usesAcceptedWires">Whether part of the loop is wired by this same call.</param>
+        public static string ClosesLoop(IReadOnlyList<string> names, bool usesAcceptedWires)
+        {
+            if (names == null || names.Count == 0) throw new ArgumentException("A loop has at least one object.", nameof(names));
+
+            var what = names.Count == 1
+                ? $"This wire would feed {names[0]} its own output"
+                : $"This wire closes a loop: {string.Join(" → ", names)} → {names[0]}";
+            return what +
+                   (usesAcceptedWires ? " (part of it is wired by earlier entries of this call)" : "") +
+                   ". Grasshopper cannot solve an object that depends on itself. " +
+                   (names.Count == 1 ? "Wire from a different object" : "Wire from an object that is not downstream of the target, or disconnect a wire of the loop first");
+        }
+    }
+}
