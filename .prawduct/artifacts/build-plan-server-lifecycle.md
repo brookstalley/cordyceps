@@ -53,7 +53,7 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
      test pins that. The explicit alternative, asking `GrasshopperContext`, needs edits in four tool
      files other tracks own, for the same answer.
   2. **It is set once, at the top of `HandleRequestAsync`**, so every endpoint is covered, not only
-     `tools/call`.
+     tool calls.
   3. **The request's server wins even when it is stopping or already withdrawn.** A handler that
      outlives its server reports that server as not listening. It never borrows a neighbour's state.
   4. **Outside any request, the newest provider that is listening answers**, else the newest one.
@@ -75,6 +75,19 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
   5. The builder's: JSON-RPC error codes do not change. An unknown method keeps `-32603`, which
      `api-contract.md` records; a different code is a contract change nobody asked for. So the
      `throw new Exception(...)` sites stay as they are: no catch needs to tell them apart.
+- **Decisions made mid-build:**
+  1. An id that cannot be written back (half a surrogate pair, `"\ud800"`) is refused with 400
+     before dispatch. Until now it failed while the reply was built, after the tool had changed the
+     document. Settled by the envelope's own rule: a malformed id must never destroy a reply after
+     side effects.
+  2. The POST handler has no `finally` that closes the response. It would send a server fault as an
+     empty 200 before the request boundary could answer 500.
+  3. The catch around closing an error response names three exception types in a filter, the form
+     used elsewhere in the repo, instead of carrying a waiver.
+  4. `Stop` closes the listener, and that drops the connection of any request still in flight: its
+     client gets HTTP 200 with an empty body. Seen on macOS with the real `McpServer.cs` and stubbed
+     host types, the same on `develop`. It is left alone: it is the lost reply #121 asks about, and
+     changing it changes when the port is freed.
 - **Out of scope:** handing a server to another component (#121), the component's own lifecycle, and
   the text of the server instructions.
 - **Level:** High for the rules and the parser, which are tested without a host. Medium for the
@@ -130,5 +143,5 @@ published last.
 - Docs: the HTTP row in `.prawduct/artifacts/api-contract.md`, and the error conventions in
   `.prawduct/artifacts/observability-strategy.md`.
 
-Done when: every `catch (Exception` in `src/Cordyceps/McpServer.cs` carries a waiver, and the parser
-tests pass.
+Done when: every `catch (Exception` in `src/Cordyceps/McpServer.cs` carries a waiver or names its
+exceptions in a filter, and the parser tests pass.

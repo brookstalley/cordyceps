@@ -324,7 +324,7 @@ namespace Cordyceps
                 }
                 catch (HttpListenerException) when (ct.IsCancellationRequested) { break; }
                 catch (ObjectDisposedException) { break; }
-                catch (Exception ex)
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- listener-loop boundary: one connection that cannot be accepted must not end the loop, or the server would report Running while answering nobody; logged unless the server is stopping
                 {
                     if (!ct.IsCancellationRequested)
                         Core.DebugLog.WriteLine($"Listener error: {ex.Message}", "ERROR", 0);
@@ -387,16 +387,19 @@ namespace Cordyceps
                 response.StatusCode = 404;
                 response.Close();
             }
-            catch (Exception ex)
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- request boundary: a fault while handling one request must answer that client with 500 and be logged, not vanish as an unobserved task exception and leave the client waiting
             {
                 Core.DebugLog.WriteLine($"Request error: {ex.Message}", "ERROR", 0);
+                Core.DebugLog.WriteLine($"Request error detail: {ex}", "ERROR", 1);
                 try
                 {
                     response.StatusCode = 500;
                     response.Close();
                 }
-                catch (Exception closeEx)
+                catch (Exception closeEx) when (closeEx is HttpListenerException || closeEx is IOException || closeEx is InvalidOperationException)
                 {
+                    // The client has gone, or the response was already sent or closed (an
+                    // ObjectDisposedException is an InvalidOperationException). Nobody is left to tell.
                     Core.DebugLog.WriteLine($"Failed to close error response: {closeEx.Message}", "WARN", 1);
                 }
             }
@@ -489,115 +492,110 @@ namespace Cordyceps
         }
 
         /// <summary>
-        /// Handle POST /mcp requests (Streamable HTTP transport)
+        /// Handle POST /mcp requests (Streamable HTTP transport).
+        ///
+        /// <para>400 means the client's message was malformed, and only that. Any other fault leaves
+        /// this method with the response still open, so <see cref="HandleRequestAsync"/> can log it
+        /// and answer 500. That is why each path here closes the response itself: closing it in a
+        /// finally would send the fault as an empty success.</para>
         /// </summary>
         private async Task HandleMcpPostAsync(HttpListenerContext context, string origin)
         {
             var request = context.Request;
             var response = context.Response;
 
+            // Validate Accept header - require application/json (SSE optional since we're
+            // stateless). Wildcards ("*/*", "application/*") accept JSON too.
+            var accept = request.Headers["Accept"] ?? "";
+            if (!accept.Contains("application/json") && !accept.Contains("*/*") && !accept.Contains("application/*"))
+            {
+                Core.DebugLog.WriteLine($"Invalid Accept header (must include application/json): {accept}", "WARN", 1);
+                response.StatusCode = 406; // Not Acceptable
+                response.Close();
+                return;
+            }
+
+            // Add CORS header for actual requests (echo validated origin)
+            response.Headers.Add("Access-Control-Allow-Origin", origin ?? "*");
+
+            // Check request body size limit (10MB) to prevent memory exhaustion.
+            // ContentLength64 < 0 means no Content-Length header (e.g. chunked transfer),
+            // which would bypass the cap entirely — require a declared length (411).
+            const long MAX_BODY_SIZE = 10 * 1024 * 1024;
+            if (request.ContentLength64 < 0)
+            {
+                Core.DebugLog.WriteLine("Request without Content-Length (chunked?) rejected: body size cap cannot be enforced", "WARN", 1);
+                response.StatusCode = 411; // Length Required
+                response.Close();
+                return;
+            }
+            if (request.ContentLength64 > MAX_BODY_SIZE)
+            {
+                Core.DebugLog.WriteLine($"Request body too large: {request.ContentLength64} bytes (max {MAX_BODY_SIZE})", "WARN", 1);
+                response.StatusCode = 413; // Payload Too Large
+                response.Close();
+                return;
+            }
+
+            string json;
+            using (var reader = new StreamReader(request.InputStream, Encoding.UTF8))
+                json = await reader.ReadToEndAsync();
+
+            Core.DebugLog.WriteLine($"Received: {json.Substring(0, Math.Min(LOG_TRUNCATE_LENGTH, json.Length))}...", "INFO", 1);
+
+            // Everything the client could have got wrong is read here, before dispatch (host-free,
+            // unit-tested in Core.JsonRpcRequest): notifications are ABSENT-id only ("id": null
+            // still gets a response), and the id is taken BEFORE dispatch so a malformed id can
+            // never destroy the response after the tool's side effects ran.
+            if (!Core.JsonRpcRequest.TryParse(json, out var rpc, out var malformed))
+            {
+                Core.DebugLog.WriteLine($"Malformed request: {malformed}", "ERROR", 0);
+                response.StatusCode = 400; // Bad Request
+                response.Close();
+                return;
+            }
+            using var parsed = rpc; // Params reads from the parsed document: keep it through dispatch
+            var method = rpc.Method;
+
+            object result = null;
+            string errorMessage = null;
+            int errorCode = 0;
+
             try
             {
-                // Validate Accept header - require application/json (SSE optional since we're
-                // stateless). Wildcards ("*/*", "application/*") accept JSON too.
-                var accept = request.Headers["Accept"] ?? "";
-                if (!accept.Contains("application/json") && !accept.Contains("*/*") && !accept.Contains("application/*"))
-                {
-                    Core.DebugLog.WriteLine($"Invalid Accept header (must include application/json): {accept}", "WARN", 1);
-                    response.StatusCode = 406; // Not Acceptable
-                    response.Close();
-                    return;
-                }
-
-                // Add CORS header for actual requests (echo validated origin)
-                response.Headers.Add("Access-Control-Allow-Origin", origin ?? "*");
-
-                // Check request body size limit (10MB) to prevent memory exhaustion.
-                // ContentLength64 < 0 means no Content-Length header (e.g. chunked transfer),
-                // which would bypass the cap entirely — require a declared length (411).
-                const long MAX_BODY_SIZE = 10 * 1024 * 1024;
-                if (request.ContentLength64 < 0)
-                {
-                    Core.DebugLog.WriteLine("Request without Content-Length (chunked?) rejected: body size cap cannot be enforced", "WARN", 1);
-                    response.StatusCode = 411; // Length Required
-                    response.Close();
-                    return;
-                }
-                if (request.ContentLength64 > MAX_BODY_SIZE)
-                {
-                    Core.DebugLog.WriteLine($"Request body too large: {request.ContentLength64} bytes (max {MAX_BODY_SIZE})", "WARN", 1);
-                    response.StatusCode = 413; // Payload Too Large
-                    response.Close();
-                    return;
-                }
-
-                using var reader = new StreamReader(request.InputStream, Encoding.UTF8);
-                var json = await reader.ReadToEndAsync();
-
-                Core.DebugLog.WriteLine($"Received: {json.Substring(0, Math.Min(LOG_TRUNCATE_LENGTH, json.Length))}...", "INFO", 1);
-
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
-
-                var method = root.TryGetProperty("method", out var m) ? m.GetString() : null;
-                var paramsEl = root.TryGetProperty("params", out var p) ? p : default;
-
-                // Notification detection and lossless id echo live in Core.JsonRpcEnvelope
-                // (host-free, unit-tested): notifications are ABSENT-id only ("id": null still
-                // gets a response), and the id is computed BEFORE dispatch so a malformed id can
-                // never destroy the response after the tool's side effects ran.
-                bool isNotification = Core.JsonRpcEnvelope.IsNotification(root);
-                JsonElement? responseId = Core.JsonRpcEnvelope.EchoId(root);
-
-                object result = null;
-                string errorMessage = null;
-                int errorCode = 0;
-
-                try
-                {
-                    result = await DispatchMethodAsync(method, paramsEl);
-                }
-                catch (Exception ex)
-                {
-                    errorMessage = ex.Message;
-                    errorCode = -32603;
-                }
-
-                // Notifications return 202 Accepted with empty body (per MCP Streamable HTTP spec)
-                if (isNotification)
-                {
-                    Core.DebugLog.WriteLine($"Notification '{method}' processed", "INFO", 1);
-                    response.StatusCode = 202;  // Accepted
-                    response.Close();
-                    return;
-                }
-
-                // Build JSON-RPC response
-                response.ContentType = "application/json";
-                response.StatusCode = 200;
-
-                // Envelope construction + serialization live in Core.JsonRpcEnvelope
-                // (host-free, unit-tested): lossless id echo, "id": null survival under
-                // WhenWritingNull, error-vs-result shape.
-                var responseObj = Core.JsonRpcEnvelope.Build(responseId, result, errorMessage, errorCode);
-                var responseJson = Core.JsonRpcEnvelope.Serialize(responseObj);
-
-                Core.DebugLog.WriteLine($"Responding: {responseJson.Substring(0, Math.Min(LOG_TRUNCATE_LENGTH, responseJson.Length))}...", "INFO", 1);
-
-                // Send response via HTTP
-                var bytes = Encoding.UTF8.GetBytes(responseJson);
-                await response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
-                await response.OutputStream.FlushAsync();
+                result = await DispatchMethodAsync(method, rpc.Params);
             }
-            catch (Exception ex)
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- dispatch boundary: whatever a protocol method throws (unknown method or tool, missing params, an internal fault) must reach the client as a JSON-RPC error carrying its request id, which an HTTP status alone would lose
             {
-                Core.DebugLog.WriteLine($"JSON-RPC error: {ex.Message}", "ERROR", 0);
-                response.StatusCode = 400;
+                Core.DebugLog.WriteLine($"JSON-RPC method '{method}' failed: {ex}", "WARN", 1);
+                errorMessage = ex.Message;
+                errorCode = -32603;
             }
-            finally
+
+            // Notifications return 202 Accepted with empty body (per MCP Streamable HTTP spec)
+            if (rpc.IsNotification)
             {
+                Core.DebugLog.WriteLine($"Notification '{method}' processed", "INFO", 1);
+                response.StatusCode = 202;  // Accepted
                 response.Close();
+                return;
             }
+
+            // Envelope construction + serialization live in Core.JsonRpcEnvelope
+            // (host-free, unit-tested): lossless id echo, "id": null survival under
+            // WhenWritingNull, error-vs-result shape.
+            var responseObj = Core.JsonRpcEnvelope.Build(rpc.Id, result, errorMessage, errorCode);
+            var responseJson = Core.JsonRpcEnvelope.Serialize(responseObj);
+
+            Core.DebugLog.WriteLine($"Responding: {responseJson.Substring(0, Math.Min(LOG_TRUNCATE_LENGTH, responseJson.Length))}...", "INFO", 1);
+
+            // Send response via HTTP
+            response.ContentType = "application/json";
+            response.StatusCode = 200;
+            var bytes = Encoding.UTF8.GetBytes(responseJson);
+            await response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
+            await response.OutputStream.FlushAsync();
+            response.Close();
         }
 
         /// <summary>
