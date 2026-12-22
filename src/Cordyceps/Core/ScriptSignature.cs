@@ -114,8 +114,8 @@ namespace Cordyceps.Core
     /// and which sides the sync rewrites.
     /// </summary>
     /// <remarks>
-    /// One value read once per question and used by everything that asks it: the sync itself
-    /// (<c>gh_script</c>'s <c>SyncScriptParams</c>), the ports it would remove
+    /// The source half of a <see cref="ScriptPortPlan"/>, which reads the code once and hands the
+    /// result to everything that asks: the sync itself, the ports it would remove
     /// (<see cref="PortRemoval.ForSourceSync"/>), and whether a call changes nothing
     /// (<see cref="NoChange.ScriptSourceSync"/>). A prediction that read the code a second time
     /// could disagree with the sync it predicts.
