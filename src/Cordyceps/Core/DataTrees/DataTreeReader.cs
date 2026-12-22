@@ -1,13 +1,17 @@
+using System;
 using System.Collections.Generic;
+using Grasshopper.Kernel;
 using Grasshopper.Kernel.Data;
 using Grasshopper.Kernel.Types;
 
 namespace Cordyceps.Core.DataTrees
 {
     /// <summary>
-    /// Host adapter from a Grasshopper data tree to the host-free <see cref="TreeBranch"/> list, so
-    /// every reader of tree shape counts nulls and invalid items the same way. Not linked into the
-    /// test project (it needs Grasshopper types).
+    /// Host adapter from a Grasshopper data tree to host-free forms: its shape as a
+    /// <see cref="TreeBranch"/> list and its contents as <see cref="PortValues"/>. The one reader
+    /// behind every <c>gh_inspect</c> action that reports on data, so they cannot disagree about it.
+    /// Not linked into the test project (it needs Grasshopper types); what is shown of the values is
+    /// decided in <see cref="ValuePreview"/>. Call on the UI thread only.
     /// </summary>
     public static class DataTreeReader
     {
@@ -26,6 +30,17 @@ namespace Cordyceps.Core.DataTrees
                 branches.Add(new TreeBranch(data.get_Path(b).Indices, list.Count, nulls, invalid));
             }
             return branches;
+        }
+
+        /// <summary>
+        /// The values <paramref name="port"/> holds from the last solution (not forced), in branch
+        /// order. The items are read lazily: use them before leaving the UI-thread call.
+        /// </summary>
+        public static PortValues ReadValues(IGH_Param port)
+        {
+            if (port == null) throw new ArgumentNullException(nameof(port));
+            var data = port.VolatileData;
+            return new PortValues(port.VolatileDataCount, data.PathCount, data.AllData(true));
         }
     }
 }

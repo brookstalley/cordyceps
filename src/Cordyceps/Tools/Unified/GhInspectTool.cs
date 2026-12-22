@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using Cordyceps.Core;
+using Cordyceps.Core.DataTrees;
 using Grasshopper;
 using Grasshopper.Kernel;
 using Newtonsoft.Json;
@@ -293,18 +294,7 @@ namespace Cordyceps.Tools.Unified
                 if (outParams != null)
                 {
                     foreach (var output in outParams)
-                    {
-                        var data = output.VolatileData.AllData(true).Take(10).Select(d => d?.ToString() ?? "null").ToList();
-                        outputs.Add(new
-                        {
-                            name = output.Name,
-                            type = output.TypeName,
-                            count = output.VolatileDataCount,
-                            branches = output.VolatileData.PathCount,
-                            preview = data,
-                            truncated = output.VolatileDataCount > 10
-                        });
-                    }
+                        outputs.Add(ValuePreview.OutputEntry(output.Name, output.TypeName, DataTreeReader.ReadValues(output)));
                 }
 
                 return JsonConvert.SerializeObject(new { success = true, id = obj.InstanceGuid.ToString(), name = obj.Name, outputs });
@@ -399,18 +389,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     foreach (var output in outParams)
                     {
-                        var items = output.VolatileData.AllData(true).Take(10).Select(d => SerializeGeometry(d)).Where(x => x != null).ToList();
-                        if (items.Count > 0)
-                        {
-                            outputs.Add(new
-                            {
-                                name = output.Name,
-                                type = output.TypeName,
-                                count = items.Count,
-                                items,
-                                truncated = output.VolatileDataCount > 10
-                            });
-                        }
+                        var entry = ValuePreview.GeometryEntry(output.Name, output.TypeName, DataTreeReader.ReadValues(output), SerializeGeometry);
+                        if (entry != null) outputs.Add(entry);
                     }
                 }
 
@@ -421,7 +401,7 @@ namespace Cordyceps.Tools.Unified
         private string ActionLog(int limit, bool clear)
         {
             // Validate before GetEntries: clearing is a mutation and must not happen on a bad limit.
-            if (!Core.DataTrees.LimitRule.TryResolveLog(limit, out var count, out var limitError))
+            if (!LimitRule.TryResolveLog(limit, out var count, out var limitError))
                 return ToolHelpers.ErrorResponse(limitError);
 
             var entries = DebugLog.GetEntries(clear);
@@ -461,19 +441,16 @@ namespace Cordyceps.Tools.Unified
                     var reportParam = comp.Params.Output.FirstOrDefault(p =>
                         p.Name.Contains("Report") || p.Name == "out");
 
-                    if (reportParam != null && reportParam.VolatileDataCount > 0)
+                    var report = reportParam == null ? null : ValuePreview.ReportText(DataTreeReader.ReadValues(reportParam));
+                    if (report != null)
                     {
-                        var data = reportParam.VolatileData.AllData(true).Select(d => d?.ToString()).Where(s => s != null).ToList();
-                        if (data.Count > 0)
+                        reports.Add(new
                         {
-                            reports.Add(new
-                            {
-                                componentId = comp.InstanceGuid.ToString(),
-                                componentName = comp.NickName ?? comp.Name,
-                                param = reportParam.Name,
-                                report = string.Join("\n", data)
-                            });
-                        }
+                            componentId = comp.InstanceGuid.ToString(),
+                            componentName = comp.NickName ?? comp.Name,
+                            param = reportParam.Name,
+                            report
+                        });
                     }
                 }
 
