@@ -214,8 +214,7 @@ namespace Cordyceps.Tools.Unified
 
                 int modifiedCount = 0;
                 var modified = new List<string>();
-                var notFound = new List<string>();
-                var failed = new List<string>();
+                var outcome = new BulkOutcome(BulkAction.LightSet);
 
                 foreach (var guid in guids)
                 {
@@ -223,7 +222,7 @@ namespace Cordyceps.Tools.Unified
                     var light = lightObj?.LightGeometry;
                     if (light == null)
                     {
-                        notFound.Add(guid.ToString());
+                        outcome.Missing(guid);
                         continue;
                     }
 
@@ -275,7 +274,7 @@ namespace Cordyceps.Tools.Unified
                     // non-spot light) is a per-light failure, not a no-op Modify "success".
                     if (!anyApplied)
                     {
-                        failed.Add($"{guid}: none of the requested properties apply to this light type");
+                        outcome.Refused($"{guid}: none of the requested properties apply to this light type");
                         continue;
                     }
 
@@ -283,31 +282,12 @@ namespace Cordyceps.Tools.Unified
                     if (doc.Lights.Modify(lightObj.Id, light))
                         modifiedCount++;
                     else
-                        failed.Add(guid.ToString());
+                        outcome.Refused(guid.ToString());
                 }
 
                 doc.Views.Redraw();
 
-                if (modifiedCount == 0 && guids.Count > 0)
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = false,
-                        error = notFound.Count == guids.Count
-                            ? "No lights were modified: none of the given ids match lights in the document"
-                            : "No lights were modified: the light table rejected every change",
-                        modifiedCount,
-                        notFound = notFound.Count > 0 ? notFound : null,
-                        failed = failed.Count > 0 ? failed : null
-                    });
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    modifiedCount,
-                    modified,
-                    notFound = notFound.Count > 0 ? notFound : null,
-                    failed = failed.Count > 0 ? failed : null
-                });
+                return outcome.Reply(guids.Count, modifiedCount, detail: modified);
             }));
         }
 
@@ -324,7 +304,7 @@ namespace Cordyceps.Tools.Unified
 
                 // Collect indices first, then delete in reverse order to avoid index shifting
                 var indicesToDelete = new List<int>();
-                var notFound = new List<string>();
+                var outcome = new BulkOutcome(BulkAction.LightDelete);
                 foreach (var guid in guids)
                 {
                     bool found = false;
@@ -338,7 +318,7 @@ namespace Cordyceps.Tools.Unified
                         }
                     }
                     if (!found)
-                        notFound.Add(guid.ToString());
+                        outcome.Missing(guid);
                 }
 
                 // Sort descending and delete from highest index first
@@ -353,23 +333,7 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                if (deletedCount == 0 && guids.Count > 0)
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = false,
-                        error = notFound.Count == guids.Count
-                            ? "No lights were deleted: none of the given ids match lights in the document"
-                            : "No lights were deleted: the light table rejected every delete",
-                        deletedCount,
-                        notFound = notFound.Count > 0 ? notFound : null
-                    });
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    deletedCount,
-                    notFound = notFound.Count > 0 ? notFound : null
-                });
+                return outcome.Reply(guids.Count, deletedCount);
             }));
         }
 
