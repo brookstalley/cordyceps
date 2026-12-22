@@ -1,0 +1,134 @@
+---
+artifact: build-plan
+version: 2
+scope: server-lifecycle
+branch: fix/server-lifecycle
+base: develop
+working-branches: []
+last_validated: 2026-12-22
+depends_on: []
+governed_by: [.prawduct/artifacts/project-preferences.md, .prawduct/artifacts/data-model.md, .prawduct/artifacts/api-contract.md, .prawduct/artifacts/observability-strategy.md]
+partition: serial, delegated — one Opus-class delegate in an isolated worktree builds the chunks in order, because all three edit `src/Cordyceps/McpServer.cs`; the coordinator owns integration, the combined run, the review and the records
+---
+
+# Build Plan — each server reports itself, and a disposed server stays stopped
+
+Branch: `fix/server-lifecycle` (off `develop` at 997d36b). One PR.
+Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is `cumulative-final`).
+
+## Goals
+
+- **Response taken:** proceed, citing #45 and #47 and the owner's ruling of 2026-12-22
+  (`.prawduct/owner-rulings.md`: use best judgment). Each issue states its defect and fix shape.
+- **Product:** an agent decides from `cordyceps.listening` and the rest of the status block whether
+  to keep working or to fetch a human, so each server must describe itself. With two bridges on two
+  ports, a reply says what is true of the server that sent it. A disposed server never comes back.
+  An HTTP 400 means the client's message was wrong, and a server fault says it is one.
+- **Must stay possible:** a later track hands a running server from one bridge component to another
+  (#121). It builds on the lifecycle rules here, so the rules stay in `src/Cordyceps/Core/ServerState.cs`
+  as tested predicates, and the snapshot is tied to a server instance, never to a component or a port.
+- **What was checked for #47: every path that publishes, clears or reads the snapshot** (grep over
+  `src/` for `SolverState`, `ServerSnapshot`, `StatusInputs` and `.Derive(`):
+  1. *Publishes:* `McpServer.Start` only, on the UI thread. It publishes after it sets `Running` and
+     after the listen loop starts, so an early request can read "not listening", and it sets the
+     start time after `Running`, so an early reader can compute an uptime from year 1.
+  2. *Clears:* `McpServer.Stop`'s background teardown only, up to 4 s later, just before `Stopped`.
+     Until then a stopping server is still registered and says it is not listening. A failure in
+     `Start` after publishing never clears.
+  3. *Reads with the caller's own counters:* `HandleHealthCheckAsync`. Already right.
+  4. *Reads through the shared slot:* `McpServer.WithStatus` (every tool reply) and five tool-side
+     calls: `GhInspectTool` `connection` and `status`, `tree`, `GhCanvasTool` `outline`, and
+     `GhDocumentTool` `recompute`. All six run on the HTTP worker that serves the request. The five
+     tool calls run before the action's `ExecuteOnUiThread`; none is inside a marshaled lambda.
+  5. *Does not read it:* `CordycepsComponent` reads its own server object, and the compact status
+     block carries no server fields. So the wrong signal reaches an agent through `connection` and
+     through the "busy" replies, which carry the full block.
+  6. *What else moves the inputs:* the counters are fields of one server (`InFlightRequests`,
+     `CommandStats`, state, port). Nothing process-wide feeds them.
+- **Decisions:**
+  1. **The request carries its server (`AsyncLocal`), confirmed against the read sites.** An
+     `AsyncLocal` flows down from the request handler through `await` and the reflection call to
+     all six reads. A marshal to the UI thread does not carry it back, and nothing here needs it to:
+     no read is on the UI thread, and the worker's own value is intact when the marshal returns. A
+     test pins that. The explicit alternative, asking `GrasshopperContext`, needs edits in four tool
+     files other tracks own, for the same answer.
+  2. **It is set once, at the top of `HandleRequestAsync`**, so every endpoint is covered, not only
+     `tools/call`.
+  3. **The request's server wins even when it is stopping or already withdrawn.** A handler that
+     outlives its server reports that server as not listening. It never borrows a neighbour's state.
+  4. **Outside any request, the newest provider that is listening answers**, else the newest one.
+     Nothing in production reads there today. It keeps the published contract true ("a server is
+     listening") when one of several stops.
+  5. **Providers are matched by instance, not by port.** A stopping server and its replacement hold
+     the same port at once.
+  6. **A disposed server refuses `Start` through `CanStart(state, disposed)`**, not through a
+     `Disposed` state: `Stop`'s background teardown writes `Stopped` after `Dispose` returns and
+     would overwrite it. Both arguments are required, so no caller can forget one. The refusal sets
+     `StartError`, because a component shows that text and would otherwise show a bare "NOT RUNNING".
+- **Inferences** (inferred by the coordinator under the owner's 2026-12-22 ruling, except where marked):
+  1. `CanStart(state, disposed)` for #45. Why: see Decision 6.
+  2. Per-server providers resolved through the current request for #47. Why: see Decision 1.
+  3. The listener, request and dispatch catches are real boundaries and stay, waived with a reason.
+     Why: each keeps one bad request from ending the server.
+  4. The builder's: a server fault answers HTTP 500 with no body, matching the contract's other HTTP
+     errors. JSON that is not a request object (an array, a number, a non-string `method`) stays 400.
+  5. The builder's: JSON-RPC error codes do not change. An unknown method keeps `-32603`, which
+     `api-contract.md` records; a different code is a contract change nobody asked for. So the
+     `throw new Exception(...)` sites stay as they are: no catch needs to tell them apart.
+- **Out of scope:** handing a server to another component (#121), the component's own lifecycle, and
+  the text of the server instructions.
+- **Level:** High for the rules and the parser, which are tested without a host. Medium for the
+  wiring in `McpServer`, which cannot be linked into the test project; a live check with two bridges
+  would raise it, and one is queued.
+
+## Status
+
+- [ ] Chunk 01: a disposed server cannot start
+- [ ] Chunk 02: each request reports its own server
+- [ ] Chunk 03: broad catches and the malformed-request boundary
+
+### Chunk 01: a disposed server cannot start
+
+Closes #45.
+
+- `src/Cordyceps/Core/ServerState.cs`: `CanStart(state, disposed)`, false for every state once disposed.
+- `src/Cordyceps.Tests/ServerStateTransitionsTests.cs`: the existing table keeps each expectation with
+  `disposed: false`; a disposed server cannot start from any state, `Stopped` included.
+- `src/Cordyceps/McpServer.cs`: `Start` consults it. `Dispose` marks the server disposed before it stops it.
+- Docs: the server lifecycle in `.prawduct/artifacts/data-model.md`.
+
+Done when: the table tests pass, and `Start` has no other guard.
+
+### Chunk 02: each request reports its own server
+
+Closes #47.
+
+- `src/Cordyceps/Core/SolverState.cs`: a list of providers in publish order, matched by reference,
+  and a scope that names the server handling the current request.
+- `src/Cordyceps.Tests/SolverStateTests.cs`: the existing publish and clear tests stay as they are. New:
+  two servers and either one stops; requests on two servers at once, each across an `await`; a marshal
+  to a thread with no execution context; a request whose server was withdrawn; the fallback order.
+- `src/Cordyceps/McpServer.cs`: open the scope in `HandleRequestAsync`; in `Start`, set the start time,
+  then `Running`, then publish, then accept requests; withdraw when `Start` fails.
+- Docs: `.prawduct/artifacts/data-model.md`, `.prawduct/artifacts/observability-strategy.md` and
+  `docs/architecture.md` say which server a status block describes. A live check goes to the coordinator.
+
+Done when: the new tests fail against a single slot, and no production read depends on which server
+published last.
+
+### Chunk 03: broad catches and the malformed-request boundary
+
+**Type:** cumulative-final
+
+- new `src/Cordyceps/Core/JsonRpcRequest.cs`: parses a request body into method, params and id, or
+  says why it is malformed. Linked into `src/Cordyceps.Tests/Cordyceps.Tests.csproj` beside the envelope.
+- new `src/Cordyceps.Tests/JsonRpcRequestTests.cs`: well-formed requests, notifications, and each
+  malformed shape that answered 400 before.
+- `src/Cordyceps/McpServer.cs`: the POST handler answers 400 only when that parse fails. Any other
+  fault reaches the request boundary, which logs it and answers 500. The listener, request and
+  dispatch catches gain waivers; the catch around closing an error response names its exceptions.
+- Docs: the HTTP row in `.prawduct/artifacts/api-contract.md`, and the error conventions in
+  `.prawduct/artifacts/observability-strategy.md`.
+
+Done when: every `catch (Exception` in `src/Cordyceps/McpServer.cs` carries a waiver, and the parser
+tests pass.
