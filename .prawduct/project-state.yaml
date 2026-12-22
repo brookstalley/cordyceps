@@ -417,7 +417,8 @@ coverage_required: false
 
 # This repo is C#/xUnit, not pytest. Evidence is recorded from the testament run
 # (.testament.toml: `dotnet test` with the JunitXml.TestLogger); testament writes the merged
-# JUnit XML report, and runs the same suite on this machine when no coordinator answers.
+# JUnit XML report, and runs the same suite on this machine when no coordinator answers. That
+# fallback uses `--no-restore`: in a fresh worktree, `dotnet restore` the test project first.
 test_command: testament run --junit-xml {junit_xml}
 
 # =============================================================================
