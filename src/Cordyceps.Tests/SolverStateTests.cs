@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Cordyceps.Core;
@@ -941,6 +942,185 @@ namespace Cordyceps.Tests
             state.ClearServerSnapshot(newServer);
             Assert.False(state.ServerSnapshot().ServerListening);
         }
+
+        [Fact]
+        public void ClearServerSnapshot_LeavesAnOlderServerReporting()
+        {
+            // Two bridges on two ports. The second starts, then stops: the first never stopped
+            // listening, so it must not be reported as gone.
+            var state = NewState(new FakeClock());
+            var first = Server(26929);
+            var second = Server(26930);
+
+            state.PublishServerSnapshot(first);
+            state.PublishServerSnapshot(second);
+            Assert.Equal(26930, state.ServerSnapshot().Port);
+
+            state.ClearServerSnapshot(second);
+
+            Assert.True(state.ServerSnapshot().ServerListening);
+            Assert.Equal(26929, state.ServerSnapshot().Port);
+        }
+
+        [Fact]
+        public void ServerSnapshot_OutsideARequest_PrefersAServerThatIsListening()
+        {
+            // A stopping server stays registered until its requests drain, and says it is not
+            // listening. That must not hide one that is.
+            var state = NewState(new FakeClock());
+            state.PublishServerSnapshot(Server(26929));
+            var stopping = Server(26930, listening: false);
+            state.PublishServerSnapshot(stopping);
+
+            Assert.Equal(26929, state.ServerSnapshot().Port);
+            Assert.True(state.ServerSnapshot().ServerListening);
+        }
+
+        [Fact]
+        public void PublishServerSnapshot_Twice_IsWithdrawnByOneClear()
+        {
+            var state = NewState(new FakeClock());
+            var server = Server(26929);
+
+            state.PublishServerSnapshot(server);
+            state.PublishServerSnapshot(server);
+            state.ClearServerSnapshot(server);
+
+            Assert.False(state.ServerSnapshot().ServerListening);
+        }
+
+        [Fact]
+        public void ServeRequest_ReportsTheServingServer_NotTheNewest()
+        {
+            var state = NewState(new FakeClock());
+            var first = Server(26929);
+            var second = Server(26930);
+            state.PublishServerSnapshot(first);
+            state.PublishServerSnapshot(second);
+
+            using (state.ServeRequest(first))
+                Assert.Equal(26929, state.Derive().Port);
+            using (state.ServeRequest(second))
+                Assert.Equal(26930, state.Derive().Port);
+
+            // The scope ended, so nothing of the request is left on this thread.
+            Assert.Equal(26930, state.Derive().Port);
+            state.ClearServerSnapshot(second);
+            Assert.Equal(26929, state.Derive().Port);
+        }
+
+        [Fact]
+        public void ServeRequest_WhoseServerWasWithdrawn_NeverBorrowsANeighboursState()
+        {
+            // A handler that outlives its server's drain: the server is gone, and the other one
+            // being up does not make it listen.
+            var state = NewState(new FakeClock());
+            var stopped = Server(26929, listening: false);
+            state.PublishServerSnapshot(Server(26930));
+            state.PublishServerSnapshot(stopped);
+
+            using (state.ServeRequest(stopped))
+            {
+                state.ClearServerSnapshot(stopped);
+
+                var status = state.Derive();
+                Assert.False(status.ServerListening);
+                Assert.Equal(26929, status.Port);
+            }
+        }
+
+        [Fact]
+        public async Task ServeRequest_ConcurrentRequestsOnTwoServers_EachReportItsOwn()
+        {
+            // Both requests are inside their scope at once, and each reads again after an await
+            // that resumes on whatever pool thread is free.
+            var state = new SolverState();
+            var first = Server(26929);
+            var second = Server(26930);
+            state.PublishServerSnapshot(first);
+            state.PublishServerSnapshot(second);
+            var bothInside = new CountdownEvent(2);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            async Task<(int before, int after)> Handle(Func<StatusInputs> server)
+            {
+                using (state.ServeRequest(server))
+                {
+                    var before = state.Derive().Port;
+                    bothInside.Signal();
+                    await resume.Task.ConfigureAwait(false);
+                    return (before, state.Derive().Port);
+                }
+            }
+
+            var onFirst = Task.Run(() => Handle(first));
+            var onSecond = Task.Run(() => Handle(second));
+            Assert.True(bothInside.Wait(TimeSpan.FromSeconds(30)));
+            resume.SetResult();
+
+            Assert.Equal((26929, 26929), await onFirst.WaitAsync(TimeSpan.FromSeconds(30)));
+            Assert.Equal((26930, 26930), await onSecond.WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+
+        [Fact]
+        public void ServeRequest_SurvivesAMarshalToAThreadThatDoesNotSeeIt()
+        {
+            // The host marshal: the worker blocks while another thread, which does not carry the
+            // request, runs the work. Tools derive on the worker, so the worker is what counts.
+            var state = new SolverState();
+            var first = Server(26929);
+            state.PublishServerSnapshot(first);
+            state.PublishServerSnapshot(Server(26930));
+
+            using (state.ServeRequest(first))
+            {
+                var seenInside = 0;
+                var ui = new Thread(() => seenInside = state.Derive().Port);
+                ui.UnsafeStart(); // no execution context, like a message posted to the UI thread
+                Assert.True(ui.Join(TimeSpan.FromSeconds(30)));
+
+                Assert.Equal(26930, seenInside); // the fallback: why a status is never derived there
+                Assert.Equal(26929, state.Derive().Port);
+            }
+        }
+
+        [Fact]
+        public async Task PublishAndClear_WhileOthersRead_NeverLoseTheServerThatStayed()
+        {
+            var state = new SolverState();
+            state.PublishServerSnapshot(Server(26929));
+            var wrong = 0;
+            var stop = false;
+
+            var reader = Task.Run(() =>
+            {
+                while (!Volatile.Read(ref stop))
+                    if (!state.ServerSnapshot().ServerListening) Interlocked.Increment(ref wrong);
+            });
+            var churn = new[] { 26930, 26931 }.Select(port => Task.Run(() =>
+            {
+                for (var i = 0; i < 2000; i++)
+                {
+                    var server = Server(port);
+                    state.PublishServerSnapshot(server);
+                    state.ClearServerSnapshot(server);
+                }
+            })).ToArray();
+
+            await Task.WhenAll(churn).WaitAsync(TimeSpan.FromSeconds(30));
+            Volatile.Write(ref stop, true);
+            await reader.WaitAsync(TimeSpan.FromSeconds(30));
+
+            Assert.Equal(0, wrong);
+            Assert.Equal(26929, state.ServerSnapshot().Port);
+        }
+
+        /// <summary>
+        /// A provider for one server. It captures its port, so each call yields a distinct delegate,
+        /// as each server's own does.
+        /// </summary>
+        private static Func<StatusInputs> Server(int port, bool listening = true)
+            => () => new StatusInputs { ServerListening = listening, Port = port };
 
         // ---------------------------------------------------------------- concurrency
 

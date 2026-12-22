@@ -40,6 +40,10 @@ recorded where `GrasshopperContext` marshals calls onto that thread. The probe's
 not count. That inference is the most safety-relevant signal: a false `modal_inferred` tells an
 agent to stop and fetch a human (`Core/SolverState.cs`; learning in `.claude/rules/learnings/core.md`).
 
+**With several bridges, a status describes the server that sent it.** Each request names its server
+for as long as it runs (`SolverState.ServeRequest`), so `cordyceps.listening` and the counters are
+never a neighbour's. A status must be derived on the request's own thread, not inside UI-marshaled work.
+
 ## Log levels and what reaches the user
 
 `DebugLevel` is an input on the component (default **0**):

@@ -56,6 +56,8 @@ that consumers depend on, so they get the most care below.
   restores `DocumentID` from the archive, so it still owns its snapshots after any number of reverts.
 - An edit transaction produces at most one undo record, on the document it changed.
 - A server is owned by exactly one `Cordyceps` component; one server per port.
+- A status block's server fields (`listening`, port, uptime, counters) describe the server that is
+  answering the request, however many are running. The Rhino and Grasshopper fields are process-wide.
 
 ## State Machines
 

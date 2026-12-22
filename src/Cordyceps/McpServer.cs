@@ -46,9 +46,10 @@ namespace Cordyceps
         private DateTime _startTime;
 
         /// <summary>
-        /// Cached so publish and withdraw hand the status registry the SAME delegate instance —
-        /// the registry compares by reference, and converting a method group creates a fresh
-        /// delegate every time, which would leave a stopped server's provider registered forever.
+        /// This server's identity in the status registry. Cached so publish and withdraw hand over
+        /// the SAME delegate instance — the registry compares by reference, and converting a method
+        /// group creates a fresh delegate every time, which would leave a stopped server's provider
+        /// registered forever.
         /// </summary>
         private readonly Func<Core.StatusInputs> _statusProvider;
 
@@ -141,15 +142,17 @@ namespace Cordyceps
                 _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
                 _listener.Start();
 
-                // Start listening in background
-                _listenerTask = Task.Run(() => ListenLoopAsync(_cts.Token), _cts.Token);
-
-                _state = Core.ServerState.Running;
+                // Everything a status reads is in place before the first request is accepted. The
+                // start time precedes the Running state (a volatile write), so no reader can see a
+                // running server without one. The port is already bound: a client that connects now
+                // waits in the listener's queue.
                 _startTime = DateTime.UtcNow;
-
-                // Publish our counters so tool classes, which hold no server reference, can report
-                // the Cordyceps layer of the status block without a back-reference into this type.
+                _state = Core.ServerState.Running;
                 Core.SolverState.Shared.PublishServerSnapshot(_statusProvider);
+
+                // Start listening in background
+                var token = _cts.Token;
+                _listenerTask = Task.Run(() => ListenLoopAsync(token), token);
 
                 Core.DebugLog.WriteLine($"MCP server started on http://127.0.0.1:{_port}/mcp", "INFO", 0);
             }
@@ -169,6 +172,7 @@ namespace Cordyceps
                 _listener?.Close();
                 _listener = null;
                 _context = null; // Failed carries the same no-live-plumbing invariant as Stopped
+                Core.SolverState.Shared.ClearServerSnapshot(_statusProvider);
                 _state = Core.ServerState.Failed;
             }
         }
@@ -240,8 +244,9 @@ namespace Cordyceps
                     // State transition BEFORE disposal: if Dispose ever threw, the instance
                     // must not be left stuck in Stopping with the context still pinned.
                     _context = null;
-                    // Only withdraws if we are still the published provider, so a replacement
-                    // server that started meanwhile keeps reporting.
+                    // Withdraws this server only: a replacement on the same port, or a server on
+                    // another, keeps reporting. Before the Stopped transition, so a restart of this
+                    // instance cannot publish and then be withdrawn here.
                     Core.SolverState.Shared.ClearServerSnapshot(_statusProvider);
                     _state = Core.ServerState.Stopped;
                     Core.DebugLog.WriteLine($"MCP server (port {_port}) stopped", "INFO", 0);
@@ -334,6 +339,10 @@ namespace Cordyceps
         {
             var request = context.Request;
             var response = context.Response;
+
+            // Several servers can run at once and the tool classes hold no server reference, so the
+            // request itself carries which server's counters a status reports.
+            using var serving = Core.SolverState.Shared.ServeRequest(_statusProvider);
 
             try
             {

@@ -73,7 +73,8 @@ host-free `Core/SolvePolicy.cs` maps the solver switches and the wait outcome to
 kept by `Core/SolverState.cs`, fed from Grasshopper's solution events by `Core/SolutionWatcher.cs`, which also watches a scheduled
 document the document server does not know (one put on the canvas directly rather than through
 the server; snapshot revert registers its document, so it is not one), bounded by host-free
-`Core/WatchAdoption.cs`.
+`Core/WatchAdoption.cs`. `Core/SolverState.cs` also holds each running server's own counters: a
+request names the server handling it, so with two bridges on two ports each reply reports its own.
 
 **Core/DebugLog.cs** - Centralized logging with Info, Warn, Error, Debug levels. Logs are
 retrievable via `gh_inspect(action='log')`.
