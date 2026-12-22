@@ -401,6 +401,8 @@ namespace Cordyceps
                     // The client has gone, or the response was already sent or closed (an
                     // ObjectDisposedException is an InvalidOperationException). Nobody is left to tell.
                     Core.DebugLog.WriteLine($"Failed to close error response: {closeEx.Message}", "WARN", 1);
+                    // Still release the connection; a no-op when the response is already closed.
+                    response.Abort();
                 }
             }
         }
