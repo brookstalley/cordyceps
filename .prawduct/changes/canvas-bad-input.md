@@ -18,14 +18,17 @@ with, and `set` words its refusal through the same function, now in the invarian
 whose range is already inverted is the deliberate exception: `config` still accepts a `value` for it,
 and the reply gives the value the slider holds.
 `Core/GroupMove` splits a group's members into those that can move and those that cannot and writes
-the reply; a move that leaves none behind replies as before. `add` and `config` share one
+the reply; a move that leaves none behind replies as before. An id the group lists that is no longer
+on the canvas is named in `notMoved` and leaves `success` true; a member on the canvas that cannot
+move makes it false. `add` and `config` share one
 `ApplySliderPlan`. `IdBatch.ReportChanges` (`delete`, `preview`, `enable`) and `IdBatch.ReportMoves`
 (`move`) own the per-entry loop and its result shapes; their replies are unchanged, including the two
 different repeat wordings.
 
 **Decisions** (inferred by the coordinator under the owner's 2026-12-22 ruling): `group_move` is
-partial rather than all-or-nothing, because a stale member id is not the caller's mistake and
-refusing the call could make the group impossible to move. A slider refusal gives the effective
+partial rather than all-or-nothing, and an absent member does not fail it, because Grasshopper keeps
+a deleted object's id in its groups: failing on one would fail every later move of that group. This
+departs from the "overall `success: false`" that #116 proposed. A slider refusal gives the effective
 range, in the words `set` uses.
 
 **Verification:** the slider rule, the group-move split and reply, and the per-entry result shapes
@@ -36,7 +39,8 @@ their live checks are written in the build plan's "Held for the wave records com
 breaking: `gh_canvas` `add` and `config` now refuse a slider `value` outside the range the call
 leaves the slider with (the `min`/`max` passed, else the slider's current bounds, 0-1 for a new
 slider) with `Value V out of range [min, max]`, and change nothing. Grasshopper used to clamp it
-silently. Also: `group_move` now replies `success: false` with `notMoved: [{id, error}]`,
-`failedCount` and `error` when a member could not be moved; the other members still move. The
+silently. Also: `group_move` lists every id it did not move in
+`notMoved: [{id, error}]`; when one of them is on the canvas it replies `success: false` with
+`failedCount` and `error`, and the other members still move. The
 out-of-range error of `set` now always writes numbers with a decimal point; on a host whose locale
 uses a decimal comma it used to follow the locale.

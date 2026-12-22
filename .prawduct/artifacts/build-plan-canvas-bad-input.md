@@ -32,9 +32,15 @@ Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
 - **Governing norms:** few tools, many actions: conforms (no new action). Tool methods return
   `success` JSON: conforms. Validate every input before the first mutation: conforms.
 - **Inferences**, each inferred by the coordinator under the owner's 2026-12-22 ruling:
-  1. `group_move` moves what it can and lists the rest with a reason, with overall `success` false,
-     as `delete` does. Why: a stale member id is not the caller's mistake, and refusing the whole
-     call could make the group impossible to move.
+  1. `group_move` moves what it can and lists every other id in `notMoved` with a reason. An id with
+     no object on the canvas leaves `success` true; only a member that is on the canvas and could
+     not be moved makes it false. This replaces, on 2026-12-22, the first inference that any
+     unmoved member makes `success` false, and departs from the "overall `success: false`" #116
+     proposed. Why: the caller named a group, not its ids, and Grasshopper keeps a deleted object's
+     id in its groups, so that undoing the delete restores the membership
+     (`GH_Document.RemoveObjects` only expires the groups' caches; read in decompiled source, not
+     on a live Rhino). Failing on such an id would fail every later move of that group, with nothing
+     the caller could do. Naming it still ends the silence #116 is about. Nothing is pruned.
   2. A slider `value` outside the effective range is refused on `add` and `config`, in the words
      `set` uses, which gives the range. Why: `set` already refuses it, and a silent clamp leaves the
      agent believing in a value the slider does not hold. This is a breaking change.
@@ -44,11 +50,12 @@ Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
      range, so the check would refuse every one for a fault the canvas already held. Grasshopper
      stores the maximum, and the reply's `value` says so. Settled by the existing contract test that
      such a call is accepted. `set` refuses every value on such a slider, as it did before.
+     A value is compared with the bounds as doubles, by one rule for all three actions, so a bound
+     with more digits than a double-to-decimal conversion keeps is accepted when passed back.
   2. `set` and the slider plan share one out-of-range message, formatted in the invariant culture.
      Settled by the learnings rule on machine-facing text.
-  3. A `group_move` that moves every member keeps its reply as it was. `failedCount`, `notMoved`
-     and `error` appear only when a member was left behind, as `group_remove` does with
-     `notMembers`.
+  3. A `group_move` that leaves no listed id behind keeps its reply as it was. `notMoved` appears
+     only when one was left behind, and `failedCount` and `error` only when `success` is false.
 - **Level:** High. No live Rhino, so the host half is verified by reading and queued for a person.
 
 ## Verification
@@ -116,7 +123,7 @@ merges.
 Changed:
 
 - **Breaking: slider `add` and `config` refuse a `value` outside the range** - Grasshopper clamped such a value silently, so the slider held a number nobody asked for while the call reported success. Both now answer `Value V out of range [min, max]`, as `set` does, and change nothing (`add` adds nothing). The range is the one the call leaves the slider with: the `min`/`max` passed, else its current bounds, 0-1 for a new slider. Pass `min`/`max` that contain the value to move the range in the same call. A slider whose range is already inverted still accepts a `value` on `config`; the reply's `value` is what it holds.
-- **Breaking: `group_move` answers `success: false` when a member could not be moved** - It skipped a member whose id is no longer on the canvas, or that has no canvas attributes, and still reported success. The other members still move, as one undo step, and the reply lists the rest in `notMoved: [{id, error}]` with `failedCount` and an `error`. Do not repeat the call: the members that moved would move again. A move that leaves no member behind replies as before.
+- **Breaking: `group_move` names the members it did not move, and fails when one of them is on the canvas** - It skipped such members and still reported plain success. Every id it did not move is now in `notMoved: [{id, error}]`. An id no longer on the canvas (Grasshopper keeps a deleted object's id in its group) leaves `success` true. A member that is on the canvas but has no canvas attributes makes it `false`, with `failedCount` and an `error`; the other members still move, as one undo step, so do not repeat the call. A move that leaves nothing behind replies as before.
 - **`set`'s out-of-range error always uses a decimal point** - `Value 2.5 out of range [0.25, 1.5]` used to follow the host's locale, so a decimal-comma system wrote `2,5`.
 
 ### For `.prawduct/operator-verification.md`
@@ -141,17 +148,22 @@ members and the four actions' calls into the shared loop are host code that has 
 3. **Refused `config` leaves the slider:** on that slider, `config value='150'` and
    `set value='150'` both answer `Value 150 out of range [0, 100]`, and it still reads 50.
    `config max=200, value='150'` is accepted.
-4. **A stale member:** group two sliders with `group_create`. From a C# script component, add a
-   random id to that group (`group.AddObject(Guid.NewGuid())` on the `GH_Group`). `group_move` by
-   `dx=100` replies `success:false`, `movedCount:2`, `failedCount:1`, `notMoved` naming the random id,
-   and an `undo` field; both sliders moved, and one Cmd+Z puts them back.
-5. **Zero offset and clean group:** `group_move dx=0, dy=0` on the same group lists the same
-   `notMoved` with no `undo`. On a group with no stale id the reply is `success:true` with no
-   `failedCount`, `notMoved` or `error`.
-6. **Record, not pass or fail:** delete one grouped slider by hand in Grasshopper and call
-   `group_list`: does the group still list the id? And `group_move` a group whose member is another
-   group: do the inner group's components move? (`movedCount` counts the inner group today.)
+4. **An absent member:** group three sliders with `group_create` and `delete` one. `group_move` by
+   `dx=100` replies `success:true`, `movedCount:2`, `notMoved` naming the deleted slider's id as no
+   longer on the canvas, no `failedCount` or `error`, and an `undo` field; both sliders moved, and
+   one Cmd+Z puts them back. A second Cmd+Z restores the third slider, still in the group, and
+   `group_move` then replies without `notMoved`. Repeat with a slider deleted by hand.
+5. **Zero offset and clean group:** with a member absent, `group_move dx=0, dy=0` lists the same
+   `notMoved` with no `undo`. On a group with none absent the reply has no `notMoved`.
+6. **Record, not pass or fail:** `group_move` a group whose member is another group: do the inner
+   group's components move? (`movedCount` counts the inner group today.)
 7. **Per-entry replies:** `preview` and `enable` with `ids` holding a panel (no preview), the same
    panel again and a slider: per-id results, the repeat's error ending `which failed`,
    `changedCount` counting objects once. `delete ids=[x, x]` reports `succeeded:2` with one
    `deletedIds` entry. `move id=x x=10 y=10` replies `{success, id, x, y}`.
+8. **An inverted range and a long bound:** from a C# script component set a slider's
+   `Slider.Minimum` to 10 and `Slider.Maximum` to 1. `config value='3'` succeeds and its reply's
+   `value` is 1, the number the slider shows. On a slider whose maximum is 123456789.12345678,
+   `config value='123456789.12345678'` is accepted.
+9. **Record, not pass or fail:** `add` a slider with `min=0, max=10, decimals=0, value='2.5'`: which
+   number does it hold? The reply carries no value today.

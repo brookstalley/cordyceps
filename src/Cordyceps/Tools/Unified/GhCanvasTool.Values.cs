@@ -89,7 +89,7 @@ namespace Cordyceps.Tools.Unified
                         || double.IsNaN(numValue) || double.IsInfinity(numValue))
                         return ToolHelpers.ErrorResponse($"Invalid number: {value}");
 
-                    if (numValue < (double)slider.Slider.Minimum || numValue > (double)slider.Slider.Maximum)
+                    if (SliderConfig.IsOutOfRange(numValue, slider.Slider.Minimum, slider.Slider.Maximum))
                         return ToolHelpers.ErrorResponse(SliderConfig.OutOfRangeError(numValue, slider.Slider.Minimum, slider.Slider.Maximum));
 
                     // Within the slider's decimal range, so the conversion cannot overflow.

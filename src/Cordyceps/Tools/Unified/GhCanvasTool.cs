@@ -309,7 +309,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Move all components in a group by offset",
                     Required = new[] { "id", "dx", "dy" },
                     Example = "action='group_move', id='abc', dx=100, dy=50",
-                    Tips = new[] { GroupIdTip, "movedCount counts the members with a position on the canvas. A member that cannot be moved (no object with its id is on the canvas, or it has no canvas attributes) is listed in notMoved [{id, error}] with failedCount, and success is false: the other members still move, as one undo step, so do not repeat the call", "dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, notMoved, offset and bounds" }
+                    Tips = new[] { GroupIdTip, "movedCount counts the members with a position on the canvas. Any other id the group lists is named in notMoved [{id, error}]. One no longer on the canvas (Grasshopper keeps a deleted object's id in its group) leaves success true. One that is on the canvas but has no canvas attributes makes success false, with failedCount: the other members still move, as one undo step, so do not repeat the call", "dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, notMoved, offset and bounds" }
                 },
                 ["zoomable"] = new ActionInfo
                 {

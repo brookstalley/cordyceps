@@ -340,6 +340,19 @@ namespace Cordyceps.Tests
             Assert.Equal("Value 11 out of range [0, 10]", SliderConfig.Plan(0, 10, "11", NoDecimals).Error);
         }
 
+        [Theory]
+        [InlineData("123456789.12345678")]    // the max: its double converts to a decimal just above it
+        [InlineData("-123456789.12345678")]   // the min: just below it
+        public void Plan_ValueEqualToABoundWithMoreDigitsThanTheConversionKeeps_IsTheBound(string value)
+        {
+            const decimal bound = 123456789.12345678m;
+            var plan = SliderConfig.Plan(NoMin, NoMax, value, NoDecimals, -bound, bound);
+
+            Assert.Null(plan.Error);
+            Assert.True(plan.SetValue);
+            Assert.Equal(value[0] == '-' ? -bound : bound, plan.Value);
+        }
+
         [Fact]
         public void Plan_InvertedRequestedRange_IsReportedBeforeTheValue()
         {

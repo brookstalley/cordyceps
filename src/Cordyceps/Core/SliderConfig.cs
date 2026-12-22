@@ -49,8 +49,8 @@ namespace Cordyceps.Core
         /// <param name="max">Requested maximum, or <c>double.NaN</c> if not provided.</param>
         /// <param name="value">Requested value as a string; null, empty or whitespace means "leave as-is".</param>
         /// <param name="decimals">Requested decimal places, or a negative value if not provided.</param>
-        /// <param name="currentMinimum">The slider's minimum now, to check a lone <paramref name="max"/> against.</param>
-        /// <param name="currentMaximum">The slider's maximum now, to check a lone <paramref name="min"/> against.</param>
+        /// <param name="currentMinimum">The slider's minimum now, for a call that does not pass <paramref name="min"/>.</param>
+        /// <param name="currentMaximum">The slider's maximum now, for a call that does not pass <paramref name="max"/>.</param>
         public static SliderConfigPlan Plan(double min, double max, string value, int decimals,
             decimal? currentMinimum = null, decimal? currentMaximum = null)
         {
@@ -93,9 +93,13 @@ namespace Cordyceps.Core
             // moving no bound can reach: no value lies inside such a range, so the check would refuse
             // every one for a fault the call did not introduce. Grasshopper then stores the maximum,
             // which 'config' reports as the slider's value.
-            if (setValue && lower.HasValue && upper.HasValue && lower.Value <= upper.Value
-                && (target < lower.Value || target > upper.Value))
-                return SliderConfigPlan.Refused(OutOfRangeError(parsedValue, lower.Value, upper.Value));
+            if (setValue && lower.HasValue && upper.HasValue && lower.Value <= upper.Value)
+            {
+                if (IsOutOfRange(parsedValue, lower.Value, upper.Value))
+                    return SliderConfigPlan.Refused(OutOfRangeError(parsedValue, lower.Value, upper.Value));
+                // The conversion to decimal rounds, which can carry a value equal to a bound just past it.
+                target = Math.Min(Math.Max(target, lower.Value), upper.Value);
+            }
 
             return new SliderConfigPlan(
                 setMin, minimum,
@@ -103,6 +107,15 @@ namespace Cordyceps.Core
                 setDecimals, setDecimals ? decimals : 0,
                 setValue, target);
         }
+
+        /// <summary>
+        /// Whether a value lies outside a slider's range, for <c>set</c>, <c>add</c> and <c>config</c>
+        /// alike. Compared as doubles, the type a caller reads the bounds in: converting a double to
+        /// decimal keeps about 15 significant digits, so comparing decimals would refuse a bound with
+        /// more digits when the caller passes it back.
+        /// </summary>
+        public static bool IsOutOfRange(double value, decimal minimum, decimal maximum) =>
+            value < (double)minimum || value > (double)maximum;
 
         /// <summary>
         /// The refusal for a value outside a slider's range, shared by <c>set</c>, <c>add</c> and

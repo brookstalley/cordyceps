@@ -410,7 +410,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     targetGroup.ExpireCaches();
                     var bounds = targetGroup.Attributes?.Bounds ?? RectangleF.Empty;
-                    return GroupMove.Reply(targetGroup.InstanceGuid, split.Movable.Count, split.NotMoved, dx, dy, bounds);
+                    return GroupMove.Reply(targetGroup.InstanceGuid, split, dx, dy, bounds);
                 }
 
                 // Moving nothing records no undo step.
