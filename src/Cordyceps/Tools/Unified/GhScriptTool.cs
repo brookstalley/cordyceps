@@ -52,6 +52,7 @@ namespace Cordyceps.Tools.Unified
                         "Use gh_wire(action='connect', connections='<lostConnections>') to restore",
                         "Script language is preserved automatically; start code with '#! python 3' or '// #! csharp' to set it explicitly",
                         "A bare unified 'Script' component (no language picked) returns a languageWarning until code starts with a directive — add '#! python 3' or '// #! csharp'",
+                        "runScriptWarning appears when C# code only defines RunScript and never calls it: it compiles, but nothing runs and the outputs stay empty with no error. Write the body as top-level statements (a = x + y;). The code was still stored. An absent warning is not proof that the code runs: only that one shape is recognised",
                         "Components that expose their code as a visible input parameter can't be written directly — the error says so and nothing is changed; remove that parameter, or feed the code through it with gh_wire",
                         "The component is rebuilt from the new source before the call returns: rebuilt=true means it will run the new program on its next solve",
                         "rebuilt=false always carries the reason beside it: rebuildSkipped (nothing needed rebuilding, or the component has no rebuild hooks and recompiles on its own — the string says which) or rebuildFailed (a hook threw; the component is probably still running the old program). Read the reason, not the count",
@@ -79,6 +80,7 @@ namespace Cordyceps.Tools.Unified
                         "A call that drops or renames an existing port (including inputs='[]' on a side that has ports) cuts its wires, so it never selects the component by its default nickname, even a unique one: pass the id the error prints. Nothing is changed when it is refused. A call that keeps or only adds ports accepts it",
                         "Script language is preserved automatically; start code with '#! python 3' or '// #! csharp' to set it explicitly",
                         "A bare unified 'Script' component (no language picked) returns a languageWarning until code starts with a directive — add '#! python 3' or '// #! csharp'",
+                        "runScriptWarning appears when C# code only defines RunScript and never calls it: it compiles, but nothing runs and the outputs stay empty with no error. Write the body as top-level statements (a = x + y;). The code was still stored. An absent warning is not proof that the code runs: only that one shape is recognised",
                         "A failed source write or port sync rolls the whole call back, ports included (success=false, rolledBack=true): a configure never leaves new ports around old code. codeSet=true means the code was written",
                         "inputs/outputs on a component that cannot vary its parameters refuse the whole call before anything changes, code included: success=false, an error starting 'No configuration applied', parametersApplied=false with parametersError, codeSet=false when code was passed, and no undo. To set only the source, call again without inputs/outputs",
                         "The inputs/outputs echoed back are the component's actual surface, not what you asked for — with parametersApplied=false they are unchanged, so check that field before wiring to a port you assume exists",
@@ -486,6 +488,12 @@ namespace Cordyceps.Tools.Unified
             var languageWarning = ScriptDirective.LanguageWarning(component.GetType().Name, finalSource);
             if (languageWarning != null)
                 response["languageWarning"] = languageWarning;
+
+            // A C# script that only defines RunScript gives no later signal at all: it compiles,
+            // runs nothing, and the running program matches what was stored.
+            var runScriptWarning = RunScriptCheck.Warning(component.GetType().Name, finalSource);
+            if (runScriptWarning != null)
+                response["runScriptWarning"] = runScriptWarning;
         }
 
         /// <summary>
