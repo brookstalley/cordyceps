@@ -283,41 +283,15 @@ namespace Cordyceps.Tools.Unified
                     renderMaterial.BeginChange(RenderContent.ChangeContexts.Program);
                     renderMaterial.Name = materialName;
 
+                    bool colorDropped = false;
                     if (parsedColor is { } baseColor)
                     {
                         var color4f = Color4f.FromArgb(1, baseColor.R / 255f, baseColor.G / 255f, baseColor.B / 255f);
-                        var colorParamNames = new[] { "color", "diffuse", "diffuse-color", "base-color", "Color" };
-                        bool colorSet = false;
-
-                        foreach (var paramName in colorParamNames)
-                        {
-                            try
-                            {
-                                if (renderMaterial.SetParameter(paramName, color4f))
-                                {
-                                    colorSet = true;
-                                    break;
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                DebugLog.Debug($"SetParameter('{paramName}') failed: {ex.Message}");
-                            }
-                        }
-
-                        if (!colorSet)
-                        {
-                            try
-                            {
-                                var sim = renderMaterial.ToMaterial(RenderTexture.TextureGeneration.Allow);
-                                if (sim != null)
-                                    sim.DiffuseColor = baseColor;
-                            }
-                            catch (Exception ex)
-                            {
-                                DebugLog.Debug($"Material simulation fallback failed: {ex.Message}");
-                            }
-                        }
+                        colorDropped = !MaterialColor.TryApply(
+                            paramName => renderMaterial.SetParameter(paramName, color4f),
+                            (paramName, ex) => DebugLog.Debug($"SetParameter('{paramName}') failed: {ex.Message}"));
+                        if (colorDropped)
+                            DebugLog.Warn($"material_instantiate: type '{type}' accepted no color parameter; '{color}' not applied");
                     }
 
                     renderMaterial.EndChange();
@@ -330,7 +304,9 @@ namespace Cordyceps.Tools.Unified
                         id = renderMaterial.Id.ToString(),
                         name = renderMaterial.Name,
                         type,
-                        typeGuid = typeGuid.ToString()
+                        typeGuid = typeGuid.ToString(),
+                        notApplied = colorDropped ? new[] { "color" } : null,
+                        note = colorDropped ? MaterialColor.NotAppliedNote : null
                     });
                 }
                 catch (Exception ex)

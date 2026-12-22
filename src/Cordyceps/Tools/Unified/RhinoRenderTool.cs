@@ -214,7 +214,11 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "type" },
                     Optional = new[] { "name", "color" },
                     Example = "action='material_instantiate', type='Metal', name='Copper', color='#B87333'",
-                    Tips = new[] { "A color that does not parse is refused and nothing is created" }
+                    Tips = new[]
+                    {
+                        "A color that does not parse is refused and nothing is created",
+                        "A color the material type does not accept is reported as notApplied=['color']: the material exists without it. Use material_create for that color."
+                    }
                 },
                 ["material_create"] = new ActionInfo
                 {

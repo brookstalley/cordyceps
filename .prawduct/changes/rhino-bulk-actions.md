@@ -16,7 +16,11 @@ and c). #116 and #44 stay open for their other halves.
 Both actions parse their optional colors with `ParseHelpers.TryParseOptionalColor` before anything
 is looked up or created. `material_instantiate` answers "Invalid color: X"; `material_create`
 answers "Invalid color: X (emission)" for a bad emission and keeps its existing "Invalid color
-format: X" for the base color.
+format: X" for the base color. A valid color that the created material accepts under none of the
+known parameter names is now reported by `material_instantiate` as `notApplied: ["color"]` with a
+`note`, instead of a plain success (host-free `Core/MaterialColor.cs`, tested). The old fallback,
+which set the color on a detached copy, is gone. Making such a type take the color needs a live
+check of its parameter names.
 
 ### Chunk 02: one layer lookup
 `FindOrCreateLayer` asks `ResolveLayerIndex`, which now reports "ambiguous" apart from "not found",
@@ -36,4 +40,4 @@ suffix is the builder's choice, because `material_create` takes two colors.
 ## Consumer note
 breaking: `rhino_render material_instantiate` with a color that does not parse, and
 `material_create` with an `emission` that does not parse, are now errors and create nothing.
-Before, both succeeded without that color.
+Before, both succeeded without that color. `material_instantiate` replies gain `notApplied` and `note`.
