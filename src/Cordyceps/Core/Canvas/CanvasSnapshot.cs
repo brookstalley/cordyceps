@@ -171,6 +171,14 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public CanvasDetail Detail { get; init; } = CanvasDetail.Full;
 
+        /// <summary>
+        /// Why the object could not be read, or null when it was. An unreadable node holds its identity
+        /// (id, kind, type name, nickname, category) and nothing else: no ports, so wires into it are
+        /// unknown, and no messages, so its health is <see cref="HealthStatus.Unreadable"/>. Only a
+        /// reader asked to keep such objects produces them.
+        /// </summary>
+        public string ReadError { get; init; }
+
         public NodePhase Phase { get; init; } = NodePhase.NotComputed;
         public MessageLevel MessageLevel { get; init; }
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();

@@ -10,6 +10,7 @@
 | "No installed category is named 'X'…" (`code: "unknown_category"`) | The `Category/...` part names a ribbon tab that isn't installed | Check the spelling against `gh_inspect(action='categories')`; the plugin may not be loaded |
 | "No installed component type has the GUID …" (`code: "guid_not_installed"`) | The plugin providing it isn't loaded | Install/load the plugin, or find an installed equivalent with `search` |
 | Response has `deprecated: true` and a `warning` | The only type with that name is deprecated, so it was used | Usually fine; to use the replacement, add `upgradeTo` / `upgradeToGuid` instead |
+| `gh_inspect(action='status')` lists an object as `UNREADABLE`, or a `status` or `trace` reply has `unread` | An object on the canvas (usually from a third-party plugin) threw while it was being read; `message` in `status`, `error` in `trace`, has what it said. Its health and what feeds it are unknown; everything else in the reply is complete. `unread` in `trace` also counts wires that could not be placed | Look at that object in Grasshopper: update, replace or delete it. `gh_canvas(action='outline')` fails, naming it, while it is there |
 
 ## Object Name Errors
 

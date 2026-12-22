@@ -1,0 +1,161 @@
+using System;
+using System.Linq;
+using Cordyceps.Core.Canvas;
+using Newtonsoft.Json;
+using Xunit;
+
+namespace Cordyceps.Tests
+{
+    /// <summary>
+    /// One object that throws while being read costs its own answer, never the others': the rule in
+    /// <see cref="NodeRead"/>, and what <c>status</c> and <c>trace</c> say about such an object.
+    /// </summary>
+    public class UnreadableObjectTests
+    {
+        private static readonly Guid A = TestCanvas.Id(1), B = TestCanvas.Id(2), C = TestCanvas.Id(3);
+
+        private static CanvasNode ReadThrowing(Exception thrown, bool keep, Guid? id = null, bool solves = true,
+            Func<string> nick = null, Func<string> type = null, Func<string> category = null) =>
+            NodeRead.Read(id ?? B, NodeKind.Component, solves, () => throw thrown,
+                nick ?? (() => "BAD"), type ?? (() => "Widget"), category ?? (() => "Plugin"), keep);
+
+        private static CanvasNode Bad(Guid id, string nick = "BAD", string category = "Plugin", bool solves = true) =>
+            ReadThrowing(new InvalidOperationException("boom"), keep: true, id, solves, () => nick, category: () => category);
+
+        private static CanvasNode Good(Guid id, string nick, params CanvasPort[] inputs) =>
+            TestCanvas.Node(id, nick, "Addition", inputs: inputs);
+
+        private static CanvasPort In(string name, params Guid[] sources) =>
+            TestCanvas.Port(name, sources.Select(s => TestCanvas.From(s)).ToArray());
+
+        [Fact]
+        public void Read_ReturnsTheNode_WhenNothingThrows()
+        {
+            var node = Good(A, "a");
+            Assert.Same(node, NodeRead.Read(A, NodeKind.Component, true, () => node,
+                () => throw new Exception(), () => throw new Exception(), () => throw new Exception(), keepUnreadable: true));
+            Assert.Null(node.ReadError);
+        }
+
+        [Fact]
+        public void Read_KeepsTheObjectsIdentityAndTheError()
+        {
+            var node = ReadThrowing(new InvalidOperationException("boom"), keep: true);
+            Assert.Equal((B, NodeKind.Component, "BAD", "Widget", "Plugin", true, "boom"),
+                (node.Id, node.Kind, node.NickName, node.TypeName, node.Category, node.HasSolveState, node.ReadError));
+            Assert.Empty(node.Inputs);
+            Assert.Empty(node.Outputs);
+        }
+
+        [Fact]
+        public void Read_NeverThrows_WhenTheIdentityThrowsToo_AndAlwaysHasAnError()
+        {
+            Func<string> fail = () => throw new Exception("again");
+            var node = ReadThrowing(new Exception(" "), keep: true, nick: fail, type: fail, category: fail);
+            Assert.Equal((B, "", "", "", "Exception"), (node.Id, node.NickName, node.TypeName, node.Category, node.ReadError));
+        }
+
+        [Fact]
+        public void Read_WithoutKeeping_ThrowsNamingTheObject()
+        {
+            var thrown = new InvalidOperationException("boom");
+            var ex = Assert.Throws<InvalidOperationException>(() => ReadThrowing(thrown, keep: false));
+            Assert.Equal($"Could not read canvas object 'BAD' ({B}): boom", ex.Message);
+            Assert.Same(thrown, ex.InnerException);
+        }
+
+        [Fact]
+        public void Health_OfAnUnreadableObject_IsNeverOk()
+        {
+            var health = ObjectHealth.Classify(Bad(B));
+            Assert.Equal((HealthStatus.Unreadable, "UNREADABLE", "boom"), (health.Status, health.StatusText, health.Message));
+        }
+
+        [Fact]
+        public void Status_ListsTheUnreadableObject_AndStillReportsEveryOther()
+        {
+            var snap = TestCanvas.Snap(new[] { Good(A, "a"), Bad(B), Good(C, "c", In("X")) });
+            Assert.Equal(
+                "{\"success\":true," +
+                "\"summary\":{\"total\":3,\"ok\":1,\"error\":0,\"warning\":0,\"disconnected\":1,\"unreadable\":1}," +
+                "\"components\":[" +
+                "{\"id\":\"00000001-0000-4000-8000-000000000001\",\"name\":\"a\",\"type\":\"Addition\",\"status\":\"OK\",\"message\":\"\"}," +
+                "{\"id\":\"00000002-0000-4000-8000-000000000002\",\"name\":\"BAD\",\"type\":\"Widget\",\"status\":\"UNREADABLE\",\"message\":\"boom\"}," +
+                "{\"id\":\"00000003-0000-4000-8000-000000000003\",\"name\":\"c\",\"type\":\"Addition\",\"status\":\"DISCONNECTED\",\"message\":\"Missing: X\"}]," +
+                "\"unread\":\"1 object(s) threw while being read, so their health is unknown; each is listed with status UNREADABLE and its error\"}",
+                StatusView.Reply(snap).ToString(Formatting.None));
+        }
+
+        [Theory]
+        [InlineData("Plugin", "plugin", true)]
+        [InlineData("Plugin", "Curve", false)]
+        [InlineData("", "Curve", true)] // its tab is unknown, so it may be one of these
+        public void Status_CategoryKeepsAnUnreadableObject_WhenItMayBelong(string itsCategory, string asked, bool listed)
+        {
+            var reply = StatusView.Reply(TestCanvas.Snap(new[] { Bad(B, category: itsCategory) }), asked);
+            Assert.Equal(listed ? 1 : 0, reply["components"].Count());
+            Assert.Equal(listed, reply["unread"] != null);
+            Assert.Equal(listed, reply["summary"]["unreadable"] != null);
+        }
+
+        [Fact]
+        public void AnUnreadableScribble_HasNoHealthAndNoWires_SoNeitherViewMentionsIt()
+        {
+            var snap = TestCanvas.Snap(new[] { Good(A, "a"), Bad(B, solves: false) });
+            Assert.Null(StatusView.Reply(snap)["unread"]);
+            Assert.Null(TraceView.Reply(snap, A, "upstream")["unread"]);
+        }
+
+        [Fact]
+        public void Trace_ListsTheUnreadableObject_AndSaysWhatIsMissing()
+        {
+            // a -> BAD -> c. The wire out of BAD is recorded on c; the wire into it is lost.
+            var snap = TestCanvas.Snap(new[] { Good(A, "a"), Bad(B), Good(C, "c", In("X", B)) });
+
+            var up = TraceView.Reply(snap, C, "upstream");
+            Assert.True((bool)up["success"]);
+            Assert.Equal(
+                "[{\"id\":\"00000002-0000-4000-8000-000000000002\",\"name\":\"Widget\",\"depth\":1,\"via\":\"?->X\",\"error\":\"boom\"}]",
+                up["trace"].ToString(Formatting.None));
+            Assert.Equal($"wires into these objects are missing because they threw while being read: 'BAD' ({B}): boom", (string)up["unread"]);
+
+            var down = TraceView.Reply(snap, A, "downstream");
+            Assert.Equal(0, (int)down["count"]);
+            Assert.Contains("'BAD'", (string)down["unread"]);
+        }
+
+        [Fact]
+        public void Trace_FromAnUnreadableStart_SaysSoOnTheStart_AndStillGoesDownstream()
+        {
+            var snap = TestCanvas.Snap(new[] { Bad(B), Good(C, "c", In("X", B)) });
+            var down = TraceView.Reply(snap, B, "downstream");
+            Assert.Equal("boom", (string)down["start"]["error"]);
+            Assert.Equal(C.ToString(), (string)Assert.Single(down["trace"])["id"]);
+            Assert.Null(TraceView.Reply(snap, C, "upstream")["start"]["error"]);
+        }
+
+        [Fact]
+        public void Trace_Unread_NamesWiresAndObjectsTogether()
+        {
+            var snap = new CanvasSnapshot("t.gh", null, CanvasDetail.Full, new[] { Good(A, "a"), Bad(B) }, null, null, unreadWires: 2);
+            var unread = (string)TraceView.Reply(snap, A, "upstream")["unread"];
+            Assert.StartsWith(OutlineView.UnreadText(2) + ". Also, wires into these objects", unread);
+            Assert.Contains("'BAD'", unread);
+        }
+
+        [Fact]
+        public void UnreadableText_NamesTen_CountsTheRest_AndIsNullForNone()
+        {
+            Assert.Null(NodeRead.UnreadableText(TestCanvas.Snap(new[] { Good(A, "a") })));
+
+            CanvasSnapshot Broken(int n) => TestCanvas.Snap(Enumerable.Range(1, n).Select(i => Bad(TestCanvas.Id(i), $"N{i}")));
+            var ten = NodeRead.UnreadableText(Broken(NodeRead.NamedCap));
+            Assert.Contains("'N10'", ten);
+            Assert.DoesNotContain("more", ten);
+
+            var twelve = NodeRead.UnreadableText(Broken(NodeRead.NamedCap + 2));
+            Assert.DoesNotContain("'N11'", twelve);
+            Assert.EndsWith("; +2 more, which gh_inspect(action='status') lists", twelve);
+        }
+    }
+}

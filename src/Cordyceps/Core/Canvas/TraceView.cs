@@ -18,7 +18,8 @@ namespace Cordyceps.Core.Canvas
         /// outputs; anything else follows inputs. Rows are in depth-first order, by port and then by
         /// wire. An object several paths reach has one row, for the first path that got there, so its
         /// <c>depth</c> and <c>via</c> describe that path. The start has a row only when a wiring loop
-        /// leads back to it. Needs a Full snapshot.
+        /// leads back to it. An object that could not be read carries <c>error</c>; the wires into it
+        /// are unknown, so the walk cannot go through it upstream. Needs a Full snapshot.
         /// </summary>
         public static JObject Reply(CanvasSnapshot snapshot, Guid startId, string direction)
         {
@@ -35,18 +36,31 @@ namespace Cordyceps.Core.Canvas
             var effectiveDirection = direction?.ToLowerInvariant() ?? "upstream";
             var rows = Walk(snapshot, start, downstream: effectiveDirection == "downstream");
 
+            var startEntry = new JObject { ["id"] = start.Id.ToString(), ["name"] = start.TypeName };
+            if (start.ReadError != null) startEntry["error"] = start.ReadError;
             var reply = new JObject
             {
                 ["success"] = true,
-                ["start"] = new JObject { ["id"] = start.Id.ToString(), ["name"] = start.TypeName },
+                ["start"] = startEntry,
                 ["direction"] = effectiveDirection,
                 ["count"] = rows.Count,
                 ["trace"] = rows
             };
-            // A wire the reader could not place may have been part of this path, so the list may be short.
-            var unread = OutlineView.UnreadText(snapshot.UnreadWires);
+            var unread = UnreadText(snapshot);
             if (unread != null) reply["unread"] = unread;
             return reply;
+        }
+
+        /// <summary>
+        /// What the reader could not see anywhere on the canvas, or null. Any of it may have been part
+        /// of this path, so the list may be short.
+        /// </summary>
+        private static string UnreadText(CanvasSnapshot snapshot)
+        {
+            var wires = OutlineView.UnreadText(snapshot.UnreadWires);
+            var objects = NodeRead.UnreadableText(snapshot);
+            if (objects != null) objects = "wires into these objects are missing because they threw while being read: " + objects;
+            return wires != null && objects != null ? $"{wires}. Also, {objects}" : wires ?? objects;
         }
 
         private static JArray Walk(CanvasSnapshot snapshot, CanvasNode start, bool downstream)
@@ -64,13 +78,17 @@ namespace Cordyceps.Core.Canvas
                 {
                     var next = snapshot.Node(downstream ? wire.TargetId : wire.SourceId);
                     if (listed.Add(next.Id))
-                        rows.Add(new JObject
+                    {
+                        var row = new JObject
                         {
                             ["id"] = next.Id.ToString(),
                             ["name"] = next.TypeName,
                             ["depth"] = depth + 1,
                             ["via"] = Via(snapshot, wire)
-                        });
+                        };
+                        if (next.ReadError != null) row["error"] = next.ReadError;
+                        rows.Add(row);
+                    }
                     Follow(next, depth + 1);
                 }
             }
@@ -79,12 +97,15 @@ namespace Cordyceps.Core.Canvas
             return rows;
         }
 
-        /// <summary><c>OUTPUT->INPUT</c>, by port name, in the direction the data flows.</summary>
+        /// <summary>
+        /// <c>OUTPUT->INPUT</c>, by port name, in the direction the data flows. An unreadable source's
+        /// output is <c>?</c>: its ports are unknown.
+        /// </summary>
         private static string Via(CanvasSnapshot snapshot, CanvasWire wire)
         {
             var output = snapshot.Node(wire.SourceId).OutputFor(wire.SourceOutput);
             var input = snapshot.Node(wire.TargetId).Inputs[wire.TargetInput];
-            return $"{output?.Name}->{input.Name}";
+            return $"{output?.Name ?? "?"}->{input.Name}";
         }
     }
 }

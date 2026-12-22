@@ -10,7 +10,10 @@ namespace Cordyceps.Core.Canvas
         Ok,
         Error,
         Warning,
-        Disconnected
+        Disconnected,
+
+        /// <summary>The object threw while it was read, so nothing is known about its health.</summary>
+        Unreadable
     }
 
     /// <summary>What the DISCONNECTED rule needs to know about one input.</summary>
@@ -45,13 +48,13 @@ namespace Cordyceps.Core.Canvas
 
         public HealthStatus Status { get; }
 
-        /// <summary>Every message at the level that set the status (errors for ERROR, warnings for WARNING).</summary>
+        /// <summary>Every message at the level that set the status (errors for ERROR, warnings for WARNING, the read error for UNREADABLE).</summary>
         public IReadOnlyList<string> Messages { get; }
 
         /// <summary>The names of required inputs with no source and no data (DISCONNECTED only).</summary>
         public IReadOnlyList<string> MissingInputs { get; }
 
-        /// <summary><c>OK</c>, <c>ERROR</c>, <c>WARNING</c> or <c>DISCONNECTED</c>, as <c>status</c> prints it.</summary>
+        /// <summary><c>OK</c>, <c>ERROR</c>, <c>WARNING</c>, <c>DISCONNECTED</c> or <c>UNREADABLE</c>, as <c>status</c> prints it.</summary>
         public string StatusText => ObjectHealth.StatusText(Status);
 
         /// <summary>
@@ -62,6 +65,7 @@ namespace Cordyceps.Core.Canvas
         {
             HealthStatus.Error => string.Join("; ", Messages),
             HealthStatus.Warning => string.Join("; ", Messages),
+            HealthStatus.Unreadable => string.Join("; ", Messages),
             HealthStatus.Disconnected => $"Missing: {string.Join(", ", MissingInputs)}",
             _ => string.Empty
         };
@@ -133,7 +137,10 @@ namespace Cordyceps.Core.Canvas
             return IsSubject(isGroup: false, node.HasSolveState);
         }
 
-        /// <summary>The health of a snapshot node (components get the DISCONNECTED check; everything else does not).</summary>
+        /// <summary>
+        /// The health of a snapshot node (components get the DISCONNECTED check; everything else does
+        /// not). A node that could not be read is UNREADABLE, never OK.
+        /// </summary>
         public static HealthResult Classify(CanvasNode node)
         {
             if (node == null) throw new ArgumentNullException(nameof(node));
@@ -142,6 +149,7 @@ namespace Cordyceps.Core.Canvas
                     "ObjectHealth.Classify(CanvasNode) needs Full detail, but this node was read at Names detail.");
             // An object with no solve state (a scribble, a sketch) is never unhealthy.
             if (!node.HasSolveState) return new HealthResult(HealthStatus.Ok, null, null);
+            if (node.ReadError != null) return new HealthResult(HealthStatus.Unreadable, new[] { node.ReadError }, null);
             return Classify(
                 node.MessageLevel,
                 node.Errors,
@@ -155,6 +163,7 @@ namespace Cordyceps.Core.Canvas
             HealthStatus.Error => "ERROR",
             HealthStatus.Warning => "WARNING",
             HealthStatus.Disconnected => "DISCONNECTED",
+            HealthStatus.Unreadable => "UNREADABLE",
             _ => "OK"
         };
     }

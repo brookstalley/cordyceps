@@ -20,8 +20,11 @@ namespace Cordyceps.Core.Canvas
         /// Read <paramref name="doc"/>. <see cref="CanvasDetail.Names"/> fills ids, kinds, type names,
         /// nicknames, default-nickname flags, groups and infrastructure only, for per-call id lookups;
         /// <see cref="CanvasDetail.Full"/> fills everything. Must be called on the UI thread.
+        /// <para>At Full detail an object that throws while being read fails the whole read, naming it.
+        /// With <paramref name="keepUnreadable"/> it becomes a node carrying
+        /// <see cref="CanvasNode.ReadError"/> instead; pass it only for a view that reports those.</para>
         /// </summary>
-        public static CanvasSnapshot Read(GH_Document doc, CanvasDetail detail)
+        public static CanvasSnapshot Read(GH_Document doc, CanvasDetail detail, bool keepUnreadable = false)
         {
             if (doc == null) throw new ArgumentNullException(nameof(doc));
 
@@ -42,13 +45,17 @@ namespace Cordyceps.Core.Canvas
                     groups.Add(ReadGroup(g, nodeIds, groupIds));
                 else
                     nodes.Add(detail == CanvasDetail.Full
-                        ? ReadFullNodeNamed(obj, defaults, nodeIds, infraSet, dropped)
+                        ? ReadFullNodeOrMark(obj, defaults, nodeIds, infraSet, dropped, keepUnreadable)
                         : ReadNameNode(obj, defaults));
             }
 
             // One line per read, not per wire, so a bad document cannot flood the log.
             if (dropped.Count > 0)
                 DebugLog.Debug($"CanvasReader: skipped {dropped.Count} wire source(s) it could not place: {string.Join("; ", dropped.Take(10))}{(dropped.Count > 10 ? "; ..." : "")}");
+
+            var unreadable = nodes.Where(n => n.ReadError != null).ToList();
+            if (unreadable.Count > 0)
+                DebugLog.Debug($"CanvasReader: could not read {unreadable.Count} object(s): {string.Join("; ", unreadable.Take(10).Select(n => $"'{n.NickName}' ({n.Id}): {n.ReadError}"))}{(unreadable.Count > 10 ? "; ..." : "")}");
 
             var solver = detail == CanvasDetail.Full
                 ? new SolverFlags
@@ -153,20 +160,22 @@ namespace Cordyceps.Core.Canvas
                 Detail = CanvasDetail.Names
             };
 
-        // A failure while reading one object is rethrown naming that object; nothing is swallowed.
-        private static CanvasNode ReadFullNodeNamed(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
-            HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped)
-        {
-            try
-            {
-                return ReadFullNode(obj, defaults, nodeIds, infra, dropped);
-            }
-            catch (Exception ex) // prawduct:allow prawduct/broad-except -- rethrown at once naming the object; nothing is swallowed, and third-party components can throw anything
-            {
-                throw new InvalidOperationException(
-                    $"Could not read canvas object '{obj.NickName}' ({obj.InstanceGuid}): {ex.Message}", ex);
-            }
-        }
+        private static CanvasNode ReadFullNodeOrMark(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
+            HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped, bool keepUnreadable) =>
+            NodeRead.Read(obj.InstanceGuid, KindOf(obj), obj is IGH_ActiveObject,
+                read: () =>
+                {
+                    // Kept apart until the read succeeds: an unreadable object reports itself, not
+                    // the wires it got through before it threw.
+                    var ownDropped = new List<string>();
+                    var node = ReadFullNode(obj, defaults, nodeIds, infra, ownDropped);
+                    dropped.AddRange(ownDropped);
+                    return node;
+                },
+                nickName: () => obj.NickName,
+                typeName: () => obj.Name,
+                category: () => CategoryOf(obj, defaults),
+                keepUnreadable: keepUnreadable);
 
         private static CanvasNode ReadFullNode(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
             HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped)

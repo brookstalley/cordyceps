@@ -13,20 +13,33 @@ of #99). `trace` had such a walk, and it listed an object once for every path th
 ### Chunk 01: one reader of port values
 `outputs`, `geometry` and `reports` read values through `Core/DataTrees/DataTreeReader`. The host-free
 `Core/DataTrees/ValuePreview` decides what is shown and builds the reply entries. Replies are unchanged.
+`gh_canvas` `bake` still walks the data itself: it converts items into Rhino objects and does not
+describe a tree, so it is not a second reader of the kind #100 is about.
 
 ### Chunk 02: status and trace on the snapshot
 `status` and `trace` are now host-free projections of the canvas snapshot (`Core/Canvas/StatusView`,
 `Core/Canvas/TraceView`). The snapshot gains each object's ribbon category and its wires by port.
-`status` replies are unchanged. `list`, `group_list` and `gh_wire list` still walk the document, so
+`status` replies are unchanged unless an object cannot be read. `list`, `group_list` and `gh_wire list` still walk the document, so
 #99 stays open.
 
+An object that throws while being read is now reported on its own (`Core/Canvas/NodeRead`), so one bad
+third-party component does not hide every other object from `status` and `trace`. `outline` still
+fails, naming it.
+
 Tests pin the exact JSON of each reply. The Grasshopper side (`CanvasReader`, `DataTreeReader`) was
-checked by reading only; a live check is queued.
+checked by reading only; the live check is in the build plan's "Held for the wave records commit".
 
 ## Consumer note
 `gh_inspect(action='trace')` lists each object once. Before, an object reached by several paths was
 listed once per path, so `count` can now be lower. The row kept is the first one the walk reaches, and
 its `depth` and `via` describe that path. The fields are the same. Also in `trace`: downstream
-objects on one output come in document order rather than the order they were wired; `unread` appears,
-as in `outline`, when some wires could not be read. `outline` and `trace` both show a wire that code
-made into a slider, toggle or value list; `outline` used to leave it out.
+objects on one output come in document order rather than the order they were wired, and the help says
+so; `unread` appears when some wires or objects could not be read.
+
+`gh_canvas(action='outline')` now shows a wire that code made into a slider, toggle or value list, as
+`trace` always did. It used to leave the wire out.
+
+An object that throws while being read no longer fails `status`: it is listed with
+`status: "UNREADABLE"` and the error as its `message`, `summary.unreadable` counts such objects, and
+`unread` says so. In `trace` it has an `error` field, `unread` names it, and an upstream walk stops
+there because what feeds it is unknown. `success` stays true. None of these appear otherwise.

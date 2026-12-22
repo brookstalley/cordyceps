@@ -41,13 +41,14 @@ namespace Cordyceps.Tools.Unified
                 ["status"] = new ActionInfo
                 {
                     Name = "status",
-                    Description = "Get the status of every component and parameter object (OK, ERROR, WARNING, DISCONNECTED)",
+                    Description = "Get the status of every component and parameter object (OK, ERROR, WARNING, DISCONNECTED, UNREADABLE)",
                     Optional = new[] { "category" },
                     Example = "action='status' OR action='status', category='Curve' OR action='status', category='Params'",
                     Tips = new[]
                     {
                         "Lists every object outline counts in its problems: components and parameter objects (sliders, toggles, value lists, panels, free parameters), each under 'components' in the same {id, name, type, status, message} shape; summary counts them all. Groups, scribbles and Cordyceps' own infrastructure are left out.",
                         "A parameter object is ERROR or WARNING by its messages, otherwise OK. It has no inputs to be missing, so it is never DISCONNECTED.",
+                        "UNREADABLE means the object threw while it was being read (message has the error), so its health is unknown; every other object is still reported. Only then does the reply carry summary.unreadable and unread.",
                         "category matches the ribbon tab the object comes from, case-insensitive: ('Curve', 'Maths', a plugin's tab). Parameter objects are matched the same way: Grasshopper's own sliders, toggles, value lists, panels and parameters are under 'Params'.",
                         "Returns success=false with a busy/blocked status instead of hanging when the Rhino UI thread is not responding — use action='connection' to see why."
                     }
@@ -70,7 +71,8 @@ namespace Cordyceps.Tools.Unified
                     {
                         "direction: 'upstream' (default) or 'downstream'",
                         "Each object is listed once, for the first path that reached it: depth and via describe that path, and a shorter one may exist. The start itself is listed only when a wiring loop leads back to it.",
-                        "unread appears only when some wires on the canvas could not be read, so the list may be missing objects."
+                        "Order: depth-first, port by port. Upstream follows each input's wires in their order on that input; downstream lists the objects on one output in document order, not the order they were wired.",
+                        "unread appears only when some wires or objects on the canvas could not be read, so the list may be missing objects. An object that could not be read has an error field; what feeds it is unknown, so an upstream trace stops there."
                     }
                 },
                 ["disconnected"] = new ActionInfo
@@ -231,7 +233,7 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                return StatusView.Reply(CanvasReader.Read(doc, CanvasDetail.Full), category).ToString(Formatting.None);
+                return StatusView.Reply(CanvasReader.Read(doc, CanvasDetail.Full, keepUnreadable: true), category).ToString(Formatting.None);
             });
         }
 
@@ -263,7 +265,7 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                return TraceView.Reply(CanvasReader.Read(doc, CanvasDetail.Full), component.InstanceGuid, direction).ToString(Formatting.None);
+                return TraceView.Reply(CanvasReader.Read(doc, CanvasDetail.Full, keepUnreadable: true), component.InstanceGuid, direction).ToString(Formatting.None);
             });
         }
 
