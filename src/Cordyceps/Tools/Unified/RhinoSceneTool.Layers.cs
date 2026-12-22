@@ -17,11 +17,14 @@ namespace Cordyceps.Tools.Unified
         /// case-insensitive short-name match. A short name shared by multiple layers (under
         /// different parents) is ambiguous and yields an error listing the candidate full paths
         /// instead of nondeterministically picking the first. Returns the layer index, or -1
-        /// with <paramref name="error"/> set. Shared by layer_set and layer_delete.
+        /// with <paramref name="error"/> set; <paramref name="ambiguous"/> separates "several
+        /// layers have this name" from "none does", which a caller that creates missing layers
+        /// must not confuse. Shared by layer_set, layer_delete and <see cref="FindOrCreateLayer"/>.
         /// </summary>
-        private static int ResolveLayerIndex(RhinoDoc doc, string name, out string error)
+        private static int ResolveLayerIndex(RhinoDoc doc, string name, out string error, out bool ambiguous)
         {
             error = null;
+            ambiguous = false;
 
             var layerIndex = doc.Layers.FindByFullPath(name, -1);
             if (layerIndex >= 0)
@@ -34,7 +37,8 @@ namespace Cordyceps.Tools.Unified
             if (matches.Count == 1)
                 return matches[0].Index;
 
-            error = matches.Count > 1
+            ambiguous = matches.Count > 1;
+            error = ambiguous
                 ? $"Layer name '{name}' is ambiguous — multiple layers share it. Use a full path: {string.Join(", ", matches.Select(l => l.FullPath))}"
                 : $"Layer '{name}' not found";
             return -1;
@@ -144,7 +148,7 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(name))
                     return ToolHelpers.ErrorResponse("Layer name is required");
 
-                var layerIndex = ResolveLayerIndex(doc, name, out var resolveError);
+                var layerIndex = ResolveLayerIndex(doc, name, out var resolveError, out _);
                 if (layerIndex < 0)
                     return ToolHelpers.ErrorResponse(resolveError);
 
@@ -211,7 +215,7 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(name))
                     return ToolHelpers.ErrorResponse("Layer name is required");
 
-                var layerIndex = ResolveLayerIndex(doc, name, out var resolveError);
+                var layerIndex = ResolveLayerIndex(doc, name, out var resolveError, out _);
                 if (layerIndex < 0)
                     return ToolHelpers.ErrorResponse(resolveError);
 
