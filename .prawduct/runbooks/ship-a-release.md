@@ -20,9 +20,9 @@ do, and the announcing it cannot do.
 
 Cutting a stable `X.Y.Z` release from `develop`.
 
-**Not this:** giving a tester a build without releasing. That is a pre-release or a CI artifact —
-see `docs/release-process.md` → "Getting a build without releasing". Do not run `publish` for it;
-a Yak push cannot be taken back.
+**Not this:** giving a tester a build without releasing. That is `./scripts/release.sh prerelease`
+or a CI artifact — see `docs/release-process.md` → "Getting a build without releasing". Do not run
+`publish` for it; a Yak push cannot be taken back.
 
 For what each script step does internally and why the flow is split in two, read
 `docs/release-process.md`. This runbook does not restate it.

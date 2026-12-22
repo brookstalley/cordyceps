@@ -56,19 +56,56 @@ make_stub() {
     command chmod +x "$BIN/$1"
 }
 
+# refs/<name> holds a commit id, commits/<id>/ that commit's files, local-tags/<name> the commit a
+# tag points at, and remote-tags is what `git ls-remote --tags origin` prints.
 make_stub git <<'EOF'
-if [[ "$1" == "-C" ]]; then shift 2; fi
+repo="$PWD"
+if [[ "$1" == "-C" ]]; then repo="$2"; shift 2; fi
 . "${0%/*}/stub-common.sh"
+
+# Print the commit $1 names, or fail
+resolve() {
+    case "$1" in
+        refs/tags/*) cat "$STUB_DIR/local-tags/${1#refs/tags/}" 2>/dev/null ;;
+        *)
+            if [[ -f "$STUB_DIR/refs/$1" ]]; then cat "$STUB_DIR/refs/$1"
+            elif [[ -d "$STUB_DIR/commits/$1" ]]; then echo "$1"
+            else return 1
+            fi
+            ;;
+    esac
+}
+
 case "$1" in
     rev-parse)
         case "$*" in
             "rev-parse --abbrev-ref HEAD") cat "$STUB_DIR/branch" ;;
-            "rev-parse v"*) [[ -f "$STUB_DIR/local-tag" ]] && cat "$STUB_DIR/local-tag" || exit 128 ;;
+            "rev-parse --verify --quiet "*"^{commit}") resolve "${4%'^{commit}'}" || exit 1 ;;
+            "rev-parse v"*) resolve "refs/tags/$2" || exit 128 ;;
             *) violate ;;
         esac
         ;;
     status) [[ ! -f "$STUB_DIR/dirty" ]] || cat "$STUB_DIR/dirty" ;;
-    tag) echo "0000000000000000000000000000000000000001" > "$STUB_DIR/local-tag" ;;
+    show) cat "$STUB_DIR/commits/${2%%:*}/${2#*:}" ;;
+    ls-remote)
+        [[ "$*" == "ls-remote --tags origin" ]] || violate
+        [[ ! -f "$STUB_DIR/remote-tags" ]] || cat "$STUB_DIR/remote-tags"
+        ;;
+    worktree)
+        case "$2 $3" in
+            "add --detach") mkdir -p "$4" && cp -R "$STUB_DIR/commits/$5/." "$4" ;;
+            "remove --force") rm -rf "$4" ;;
+            *) violate ;;
+        esac
+        ;;
+    tag)
+        case "$2" in
+            -a) if [[ $# -ge 6 ]]; then commit="$6"; else commit="$(cat "$STUB_DIR/refs/HEAD")"; fi
+                echo "$commit" > "$STUB_DIR/local-tags/$3" ;;
+            -d) rm -f "$STUB_DIR/local-tags/$3" ;;
+            *) violate ;;
+        esac
+        ;;
     add|commit) ;;
     push) [[ "$2" == "origin" ]] || violate ;;
     *) violate ;;
@@ -80,10 +117,13 @@ make_stub gh <<'EOF'
 case "$1 ${2:-}" in
     "auth status") ;;
     "release view") [[ -f "$STUB_DIR/release-exists" ]] || exit 1 ;;
-    "release upload"|"release edit") ;;
-    "release create"|"pr create")
+    "release edit") ;;
+    "release upload"|"release create"|"pr create")
         while [[ $# -gt 0 ]]; do
-            if [[ "$1" == "--notes-file" || "$1" == "--body-file" ]]; then cp "$2" "$STUB_DIR/notes"; fi
+            case "$1" in
+                --notes-file|--body-file) cp "$2" "$STUB_DIR/notes" ;;
+                *"#Cordyceps.gha") cp "${1%#*}" "$STUB_DIR/asset" ;;
+            esac
             shift
         done
         if [[ "$line" == "gh release create"* ]]; then : > "$STUB_DIR/release-exists"; fi
@@ -105,7 +145,7 @@ done
 if [[ ! -f "$STUB_DIR/no-gha" ]]; then
     out="${project%/src/Cordyceps/Cordyceps.csproj}/releases"
     mkdir -p "$out"
-    echo "built by: $*" > "$out/Cordyceps.gha"
+    { echo "built by: $*"; cat "$project"; } > "$out/Cordyceps.gha"
 fi
 EOF
 
@@ -129,6 +169,9 @@ done
 # ----------------------------------------------------------------------------
 # Fixture and runners
 # ----------------------------------------------------------------------------
+HEAD_COMMIT="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+FEATURE_COMMIT="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"   # the ref "feature", at version 2.0.0
+
 CASE=""      # the current case's directory
 REPO=""      # the throwaway repo inside it
 STATUS=0     # exit status of the last run
@@ -158,7 +201,25 @@ EOF
     echo "token: fake" > "$CASE/home/Documents/.mcneel/yak.yml"
     echo "main" > "$CASE/stub/branch"
     : > "$CASE/stub/calls"
+
+    mkdir -p "$CASE/stub/refs" "$CASE/stub/local-tags"
+    echo "$HEAD_COMMIT" > "$CASE/stub/refs/HEAD"
+    echo "$FEATURE_COMMIT" > "$CASE/stub/refs/feature"
+    add_commit "$HEAD_COMMIT" 1.2.3
+    add_commit "$FEATURE_COMMIT" 2.0.0
+    cp -R "$REPO" "$CASE/repo.orig"
 }
+
+# A commit's files: the repo as it stands, at version $2
+add_commit() {
+    local tree="$CASE/stub/commits/$1"
+    mkdir -p "$tree/src/Cordyceps"
+    printf '<Project>\n  <Version>%s</Version>\n</Project>\n' "$2" > "$tree/src/Cordyceps/Cordyceps.csproj"
+    cp "$REPO/CHANGELOG.md" "$tree/CHANGELOG.md"
+}
+
+# A tag on origin, as ls-remote lists a lightweight one
+remote_tag() { printf '%s\trefs/tags/%s\n' "$2" "$1" >> "$CASE/stub/remote-tags"; }
 
 # Run a command inside the sandbox, from the throwaway repo
 sandboxed() {
@@ -205,6 +266,25 @@ assert_order() {
     if [[ -z "$first" || -z "$second" || "${first%%:*}" -ge "${second%%:*}" ]]; then
         flunk "expected '$1' before '$2'"
     fi
+}
+
+assert_count() {
+    local found
+    found=$(grep -cF -- "$1" "$CASE/stub/calls")
+    [[ "$found" -eq "$2" ]] || flunk "ran '$1' $found times, expected $2"
+}
+
+# --latest=false is fine; a bare --latest would move the README's download link
+assert_never_marked_latest() {
+    if grep -qE -- '--latest( |$)' "$CASE/stub/calls"; then flunk "a release was marked latest"; fi
+}
+
+assert_repo_untouched() {
+    diff -r "$CASE/repo.orig" "$REPO" > /dev/null || flunk "the repo's files changed"
+}
+
+assert_no_build_worktree_left() {
+    [[ -z "$(find "$CASE/tmp" -name 'cordyceps-prerelease.*')" ]] || flunk "a build worktree was left behind"
 }
 
 # Nothing that another person could see happened
@@ -424,6 +504,234 @@ test_prep_failed_push_opens_no_pr() {
     release prep
     assert_refused
     assert_not_called "gh pr create"
+}
+
+# ----------------------------------------------------------------------------
+# prerelease
+# ----------------------------------------------------------------------------
+test_prerelease_publishes_an_rc_of_the_next_patch() {
+    release prerelease
+    assert_succeeded
+    assert_called "dotnet build -c Release -p:Version=1.2.4-rc.1 "
+    assert_called "git tag -a v1.2.4-rc.1 -m Pre-release v1.2.4-rc.1 $HEAD_COMMIT"
+    assert_count "git push" 1
+    assert_called "git push origin refs/tags/v1.2.4-rc.1"
+    assert_called "gh release create v1.2.4-rc.1 "
+    assert_called "--verify-tag --prerelease --latest=false"
+    assert_never_marked_latest
+    assert_order "dotnet build" "git tag"
+    assert_order "git push" "gh release create"
+    assert_not_called "yak"
+    assert_not_called "git add"
+    assert_not_called "git commit"
+    assert_file_contains "$CASE/stub/notes" "$HEAD_COMMIT"
+    assert_file_contains "$CASE/stub/notes" "A change that has not shipped"
+    if grep -qF "shipped in 1.2.3" "$CASE/stub/notes"; then flunk "notes repeat a released section"; fi
+    assert_repo_untouched
+    assert_no_build_worktree_left
+}
+
+test_prerelease_builds_the_commit_it_tags() {
+    release prerelease --commit feature
+    assert_succeeded
+    assert_called "git worktree add --detach"
+    assert_called "git tag -a v2.0.1-rc.1 -m Pre-release v2.0.1-rc.1 $FEATURE_COMMIT"
+    assert_file_contains "$CASE/stub/asset" "<Version>2.0.0</Version>"
+    assert_file_contains "$CASE/stub/asset" "-p:Version=2.0.1-rc.1"
+    assert_repo_untouched
+}
+
+test_prerelease_takes_the_next_free_rc_number() {
+    remote_tag v1.2.4-rc.1 "$FEATURE_COMMIT"
+    remote_tag v1.2.4-rc.10 "$FEATURE_COMMIT"
+    remote_tag "v1.2.4-rc.10^{}" "$FEATURE_COMMIT"
+    remote_tag v1.2.4-rc.2 "$FEATURE_COMMIT"
+    remote_tag v1.2.40-rc.30 "$FEATURE_COMMIT"
+    remote_tag v1.3.0-rc.50 "$FEATURE_COMMIT"
+    release prerelease
+    assert_succeeded
+    assert_called "gh release create v1.2.4-rc.11 "
+}
+
+test_prerelease_takes_the_next_rc_of_a_given_version() {
+    remote_tag v2.0.0-rc.1 "$FEATURE_COMMIT"
+    release prerelease 2.0.0
+    assert_succeeded
+    assert_called "gh release create v2.0.0-rc.2 "
+}
+
+test_prerelease_uses_a_full_version_as_given() {
+    release prerelease 2.0.0-rc.7
+    assert_succeeded
+    assert_called "gh release create v2.0.0-rc.7 "
+}
+
+test_prerelease_refuses_other_version_forms() {
+    local version
+    for version in 1.2 1.2.3-beta.1 1.2.3-rc 1.2.3-rc.0 1.2.3-rc.01 v1.2.3-rc.1 "1.2.3-rc.1 x"; do
+        release prerelease "$version"
+        assert_refused
+        assert_output "Invalid pre-release version"
+    done
+    [[ ! -s "$CASE/stub/calls" ]] || flunk "ran a command for a version it refused"
+}
+
+test_prerelease_suffix_never_reaches_prep_or_publish() {
+    release publish 1.2.3-rc.1
+    assert_refused
+    assert_output "Invalid version format"
+    echo "develop" > "$CASE/stub/branch"
+    release prep 1.2.4-rc.1
+    assert_refused
+    assert_output "Invalid version format"
+    assert_not_called "dotnet build"
+    assert_nothing_published
+    assert_repo_untouched
+}
+
+test_prerelease_of_a_released_version_is_refused() {
+    remote_tag v1.2.4 "$FEATURE_COMMIT"
+    local version
+    for version in "" 1.2.4 1.2.4-rc.1; do
+        release prerelease $version
+        assert_refused
+        assert_output "v1.2.4 is already released"
+    done
+    assert_not_called "dotnet build"
+    assert_nothing_published
+}
+
+test_prerelease_unknown_commit_is_refused() {
+    release prerelease --commit nope
+    assert_refused
+    assert_output "Not a commit: nope"
+    assert_not_called "dotnet build"
+    assert_nothing_published
+}
+
+test_args_commit_needs_a_value() {
+    release prerelease --commit
+    assert_refused
+    assert_output "--commit needs"
+    release prerelease --commit --dry-run
+    assert_refused
+    assert_output "--commit needs"
+    [[ ! -s "$CASE/stub/calls" ]] || flunk "ran a command"
+}
+
+test_args_commit_belongs_to_prerelease() {
+    release publish --commit feature
+    assert_refused
+    assert_output "applies only to prerelease"
+    [[ ! -s "$CASE/stub/calls" ]] || flunk "ran a command"
+}
+
+test_prerelease_unreadable_origin_tags_stop_it() {
+    fail_on "git ls-remote"
+    release prerelease
+    assert_refused
+    assert_output "Could not read the tags on origin"
+    assert_not_called "dotnet build"
+    assert_nothing_published
+}
+
+test_prerelease_failed_build_publishes_nothing() {
+    fail_on "dotnet build"
+    release prerelease
+    assert_refused
+    assert_not_called "git tag"
+    assert_nothing_published
+    assert_no_build_worktree_left
+}
+
+test_prerelease_without_a_built_gha_publishes_nothing() {
+    # even when the commit carries an old one
+    mkdir -p "$CASE/stub/commits/$HEAD_COMMIT/releases"
+    echo "stale" > "$CASE/stub/commits/$HEAD_COMMIT/releases/Cordyceps.gha"
+    : > "$CASE/stub/no-gha"
+    release prerelease
+    assert_refused
+    assert_output "produced no releases/Cordyceps.gha"
+    assert_not_called "git tag"
+    assert_nothing_published
+    assert_no_build_worktree_left
+}
+
+test_prerelease_failed_tag_push_leaves_no_local_tag() {
+    fail_on "git push"
+    release prerelease
+    assert_refused
+    assert_called "git tag -d v1.2.4-rc.1"
+    [[ ! -e "$CASE/stub/local-tags/v1.2.4-rc.1" ]] || flunk "the local tag survived"
+    assert_not_called "gh release create"
+    assert_no_build_worktree_left
+}
+
+test_prerelease_tag_on_another_commit_is_refused() {
+    remote_tag v1.2.4-rc.1 "$FEATURE_COMMIT"
+    release prerelease 1.2.4-rc.1
+    assert_refused
+    assert_output "already points at $FEATURE_COMMIT"
+    rm -f "$CASE/stub/remote-tags"
+    echo "$FEATURE_COMMIT" > "$CASE/stub/local-tags/v1.2.4-rc.1"
+    release prerelease 1.2.4-rc.1
+    assert_refused
+    assert_output "already points at $FEATURE_COMMIT"
+    assert_output "git tag -d v1.2.4-rc.1"
+    assert_not_called "dotnet build"
+    assert_nothing_published
+}
+
+test_prerelease_failed_release_create_is_finished_by_rerunning() {
+    fail_on "gh release create"
+    release prerelease
+    assert_refused
+    assert_output "prerelease 1.2.4-rc.1 --commit $HEAD_COMMIT"
+    rm -f "$CASE/stub/fail"
+    : > "$CASE/stub/calls"
+    # origin now has the tag, as an annotated one
+    remote_tag v1.2.4-rc.1 "cccccccccccccccccccccccccccccccccccccccc"
+    remote_tag "v1.2.4-rc.1^{}" "$HEAD_COMMIT"
+    release prerelease 1.2.4-rc.1 --commit "$HEAD_COMMIT"
+    assert_succeeded
+    assert_not_called "git tag"
+    assert_not_called "git push"
+    assert_called "gh release create v1.2.4-rc.1 "
+}
+
+test_prerelease_rerun_replaces_the_asset_and_stays_a_prerelease() {
+    remote_tag v1.2.4-rc.1 "$HEAD_COMMIT"
+    : > "$CASE/stub/release-exists"
+    release prerelease 1.2.4-rc.1
+    assert_succeeded
+    assert_not_called "gh release create"
+    assert_called "gh release upload v1.2.4-rc.1 "
+    assert_called "--clobber"
+    assert_called "gh release edit v1.2.4-rc.1 --draft=false --prerelease"
+    assert_never_marked_latest
+}
+
+test_prerelease_failed_asset_upload_stops() {
+    remote_tag v1.2.4-rc.1 "$HEAD_COMMIT"
+    : > "$CASE/stub/release-exists"
+    fail_on "gh release upload"
+    release prerelease 1.2.4-rc.1
+    assert_refused
+    assert_output "Could not finish the pre-release"
+    assert_not_called "gh release edit"
+    assert_no_build_worktree_left
+}
+
+test_prerelease_dry_run_changes_nothing() {
+    release prerelease --dry-run
+    assert_succeeded
+    assert_output "v1.2.4-rc.1"
+    assert_output "$HEAD_COMMIT"
+    assert_not_called "dotnet build"
+    assert_not_called "git worktree"
+    assert_not_called "git tag"
+    assert_nothing_published
+    assert_repo_untouched
 }
 
 # ----------------------------------------------------------------------------

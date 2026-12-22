@@ -12,7 +12,8 @@ Cordyceps is distributed two ways, and a release publishes to both:
 
 Both are driven by a single script: **`scripts/release.sh`**. Do not run the yak/gh commands
 by hand — the script keeps the csproj version, the manifest version, the GitHub tag, and the
-published yak package all in lockstep.
+published yak package all in lockstep. The same script cuts tester builds that are not releases
+(`prerelease`, below).
 
 ## Branch model (gitflow)
 
@@ -37,28 +38,49 @@ Two ways to hand someone a `.gha` that is not a release — neither touches `mai
   and durable:
 
   ```bash
-  dotnet build src/Cordyceps/Cordyceps.csproj -c Release -p:Version=1.5.0-rc.1
-  gh release create v1.5.0-rc.1 "releases/Cordyceps.gha#Cordyceps.gha" \
-      --prerelease --target <sha> --title "..." --notes-file <notes>
+  ./scripts/release.sh prerelease                       # next patch's next rc, from HEAD
+  ./scripts/release.sh prerelease 2.0.0                 # next rc of 2.0.0
+  ./scripts/release.sh prerelease 2.0.0-rc.3 --commit origin/develop
+  ./scripts/release.sh prerelease 2.0.0 --dry-run       # preview, no changes
   ```
 
-  Build with `-p:Version=` rather than editing the csproj: `validate_version` rejects prerelease
-  strings and `increment_patch` would turn a stored `1.5.0-rc.1` into `1.5.0-rc.2` on the next
-  bare `prep`. The override sets the informational version, which the MCP `initialize` response
-  reports verbatim — `1.5.0-rc.2+build20260827180257`, the build stamp coming from the csproj's
-  `SourceRevisionId`. That is how a tester confirms which build they are running, including
-  between two pre-releases of the same version: the assembly version alone cannot tell them
-  apart, since both compile to `1.5.0.0`.
+### What `prerelease` does
 
-  Pre-releases are skipped by `/releases/latest/download/`, so the README download link is
-  unaffected. `scripts/release.sh` has no command for this yet — backlog `REL-6H4X`.
+It resolves the commit (`--commit`, default `HEAD`) and the version → checks origin's tags →
+builds the `.gha` in a temporary git worktree of that commit, with `-p:Version=` → tags
+`vX.Y.Z-rc.N` on the commit and **pushes only that tag** → creates a GitHub **pre-release** with
+the `.gha` attached and the commit's `[Unreleased]` notes.
+
+- **The build is exactly the commit.** Uncommitted changes are not in it, the branch you are on
+  does not matter, and your local `releases/` is left alone. The commit does not need to be on a
+  pushed branch: pushing the tag publishes it.
+- **It is not a release.** No Yak push, no change to `main`, no tracked file edited, and never
+  marked latest, so the README's `/releases/latest/download/` link is unaffected.
+- **Version.** `X.Y.Z-rc.N` is used as given. `X.Y.Z` takes the next `rc.N` tagged on origin.
+  With no version, the base is the next patch after that commit's csproj version, as for `prep`.
+  Pass the version when the next release is a minor or major. A version already released is
+  refused, because its pre-release would sort below it.
+- **The csproj never holds the suffix.** `prep` and `publish` refuse one, and `increment_patch`
+  would turn a stored `1.5.0-rc.1` into `1.5.0-rc.2`.
+- **Re-running.** If it fails after the tag was pushed, re-run with the same version and commit
+  (the failure message prints the command): it creates the Release, or replaces the asset of one
+  that exists. The same version on a different commit is refused.
+
+The tester confirms which build they are running from the MCP `initialize` response, which
+reports the version and build stamp, such as `1.5.0-rc.2+build20260827180257`. The stamp comes
+from the csproj's `SourceRevisionId`, and it is what tells apart two builds that share an
+assembly version (both `1.5.0-rc` builds compile to `1.5.0.0`).
+
+To withdraw a pre-release: `gh release delete vX.Y.Z-rc.N --cleanup-tag`, then
+`git tag -d vX.Y.Z-rc.N`. The number is free again once both tags are gone, but testers may still
+have the old file, so prefer the next one.
 
 ## Prerequisites
 
-- **.NET 8 SDK** (`dotnet` on PATH) — both halves build the `.gha`.
+- **.NET 8 SDK** (`dotnet` on PATH) — `prep`, `publish` and `prerelease` all build the `.gha`.
 - **Git push access** to `origin`.
-- **GitHub CLI** (`gh` on PATH), authenticated — `prep` opens the release PR and `publish`
-  creates the GitHub Release. Run `gh auth login` once (https://cli.github.com).
+- **GitHub CLI** (`gh` on PATH), authenticated — `prep` opens the release PR, and `publish` and
+  `prerelease` create GitHub Releases. Run `gh auth login` once (https://cli.github.com).
 - **Rhino 8 installed** — provides the `yak` CLI (`publish` only). The script locates it
   automatically (`/Applications/Rhino 8.app/Contents/Resources/bin/yak` on macOS;
   `C:\Program Files\Rhino 8\System\yak.exe` on Windows/Git Bash), or uses `yak` if on PATH.
@@ -151,7 +173,8 @@ of the script in a throwaway copy of the repo layout, with an empty environment 
 holding only stub `git`, `gh`, `dotnet` and `yak` and a few text utilities. A command the stubs
 do not expect fails the case. The cases cover the points where a run has to stop: a failed build,
 no built `.gha`, an existing Release, a failed asset upload, a failed `--latest`, a failed tag
-push.
+push. For `prerelease` they also cover that the build comes from the tagged commit, that it is
+never marked latest, and that nothing reaches Yak, `main` or a tracked file.
 
 The script runs a command only when executed. Sourcing it defines its functions and does nothing
 else, which is how a case can call one of them alone.
