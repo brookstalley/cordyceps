@@ -95,7 +95,8 @@ namespace Cordyceps.Core
             // which 'config' reports as the slider's value.
             if (setValue && lower.HasValue && upper.HasValue && lower.Value <= upper.Value)
             {
-                if (IsOutOfRange(parsedValue, lower.Value, upper.Value))
+                // A bound passed in this call is compared as the caller wrote it, not as rounded.
+                if (IsOutOfRange(parsedValue, setMin ? min : (double)lower.Value, setMax ? max : (double)upper.Value))
                     return SliderConfigPlan.Refused(OutOfRangeError(parsedValue, lower.Value, upper.Value));
                 // The conversion to decimal rounds, which can carry a value equal to a bound just past it.
                 target = Math.Min(Math.Max(target, lower.Value), upper.Value);
@@ -114,8 +115,8 @@ namespace Cordyceps.Core
         /// decimal keeps about 15 significant digits, so comparing decimals would refuse a bound with
         /// more digits when the caller passes it back.
         /// </summary>
-        public static bool IsOutOfRange(double value, decimal minimum, decimal maximum) =>
-            value < (double)minimum || value > (double)maximum;
+        public static bool IsOutOfRange(double value, double minimum, double maximum) =>
+            value < minimum || value > maximum;
 
         /// <summary>
         /// The refusal for a value outside a slider's range, shared by <c>set</c>, <c>add</c> and

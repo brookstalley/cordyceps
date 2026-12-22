@@ -354,6 +354,19 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void Plan_ValueEqualToABoundPassedInTheSameCall_IsTheStoredBound()
+        {
+            // A slider stores 3.14159265358979 for this max, just below the value as written.
+            var atMax = SliderConfig.Plan(0, 3.141592653589793, "3.141592653589793", NoDecimals, 0m, 1m);
+            var atMin = SliderConfig.Plan(-3.141592653589793, 0, "-3.141592653589793", NoDecimals, 0m, 1m);
+
+            Assert.Null(atMax.Error);
+            Assert.Equal(atMax.Maximum, atMax.Value);
+            Assert.Null(atMin.Error);
+            Assert.Equal(atMin.Minimum, atMin.Value);
+        }
+
+        [Fact]
         public void Plan_InvertedRequestedRange_IsReportedBeforeTheValue()
         {
             var plan = SliderConfig.Plan(min: 10, max: 5, value: "7", decimals: NoDecimals, 0m, 1m);

@@ -51,9 +51,8 @@ Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
      stores the maximum, and the reply's `value` says so. Settled by the existing contract test that
      such a call is accepted. `set` refuses every value on such a slider, as it did before.
      A value is compared with the bounds as doubles, by one rule for all three actions, so a
-     slider's current bound with more digits than a double-to-decimal conversion keeps is accepted
-     when passed back. Known gap: a `min` or `max` of more than 15 significant digits passed in the
-     same call as an equal `value` is rounded first, so that `value` can be refused.
+     `value` equal to a bound with more digits than a double-to-decimal conversion keeps is
+     accepted, whether the bound is the slider's current one or passed in the same call.
   2. `set` and the slider plan share one out-of-range message, formatted in the invariant culture.
      Settled by the learnings rule on machine-facing text.
   3. A `group_move` that leaves no listed id behind keeps its reply as it was. `notMoved` appears
