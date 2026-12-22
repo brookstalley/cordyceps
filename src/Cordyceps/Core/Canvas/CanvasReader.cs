@@ -30,7 +30,7 @@ namespace Cordyceps.Core.Canvas
 
             var failures = new ReadFailures();
             var infra = ReadInfrastructure(doc, failures);
-            var objects = ReadActiveObjects(doc, infra);
+            var objects = ReadActiveObjects(doc, infra, failures);
             var defaults = ReadTypeDefaults();
 
             var nodeIds = new HashSet<Guid>(objects.Where(o => !(o is GH_Group)).Select(o => o.InstanceGuid));
@@ -222,10 +222,14 @@ namespace Cordyceps.Core.Canvas
                 .Where(id => id.HasValue).Select(id => id.Value).ToList();
 
         // As ToolHelpers.GetActiveObjects, except that an object which throws when asked whether it is
-        // active is kept, so that reading it reports the failure.
-        private static List<IGH_DocumentObject> ReadActiveObjects(GH_Document doc, HashSet<Guid> infra) =>
+        // active is kept: the document holds it, and leaving it out would hide it.
+        private static List<IGH_DocumentObject> ReadActiveObjects(GH_Document doc, HashSet<Guid> infra, ReadFailures failures) =>
             doc.Objects.Where(o => !ToolHelpers.IsCordycepsInfrastructure(o, infra)
-                                   && NodeRead.Try(() => ToolHelpers.IsActiveDocumentObject(o, doc), _ => true)).ToList();
+                                   && NodeRead.Try(() => ToolHelpers.IsActiveDocumentObject(o, doc), ex =>
+                                   {
+                                       failures.Add($"whether object {o.InstanceGuid} ({o.GetType().FullName}) is in the document", ex);
+                                       return true;
+                                   })).ToList();
 
         private static CanvasNode ReadFullNode(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
             HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped, ReadFailures failures)
