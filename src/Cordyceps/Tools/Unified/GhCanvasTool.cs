@@ -746,7 +746,7 @@ namespace Cordyceps.Tools.Unified
                 var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, ResolveIntent.Ordinary, out var resolved);
 
                 var pending = new List<(IGH_DocumentObject Obj, PointF Pivot)>();
-                var report = IdBatch.ReportMoves(outcomes, outcome =>
+                var report = IdBatch.ReportMoves(IdBatch.RefuseMalformed(outcomes, entries), outcome =>
                 {
                     var entry = entries[outcome.Index];
                     if (entry.Error != null)
