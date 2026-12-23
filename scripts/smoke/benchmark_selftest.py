@@ -1,6 +1,7 @@
 """The benchmark's own tests, against the fake server: part of run.py --self-test, or run this file."""
 
 import contextlib
+import copy
 import io
 import json
 import os
@@ -36,14 +37,25 @@ class Fake(fake_server.Fake):
         return {"success": True, "original": held, "ran": len(steps), "steps": steps, "restore": {"state": "restored"}}
 
     def gh_canvas__batch(self, a):
-        """Steps that add, set, wire, move or group, by id or by ref, and the wait for the solve. Unlike the
-        product's, a step that fails leaves the steps before it done: no test here sends one."""
+        """Steps that add, set, wire, move or group, by id or by ref, and the wait for the solve. All or
+        nothing, as in the product, though a fault is found only when its step is applied."""
+        with self.ui:
+            before = copy.deepcopy((self.objects, self.groups))
+            try:
+                results = self.apply_batch(json.loads(a["steps"]))
+            except fake_server.Refusal:
+                self.objects, self.groups = before
+                raise
+        solve = self.waited(a) if a.get("timeout") else {"state": "scheduled"}
+        return {"success": True, "results": results, "undo": "Cordyceps: gh_canvas batch", "solve": solve}
+
+    def apply_batch(self, steps):
         results, refs = [], {}
 
         def real(spec):
             return refs.get(spec, spec)
 
-        for index, step in enumerate(json.loads(a["steps"])):
+        for index, step in enumerate(steps):
             if step["action"] == "connect":
                 (source, _, out), (target, _, into) = (str(step[end]).partition(".") for end in ("from", "to"))
                 reply = self.gh_wire__connect({"sourceId": real(source), "sourceParam": out or "0",
@@ -56,8 +68,7 @@ class Fake(fake_server.Fake):
                 refs[step["ref"]] = reply["id"]
             results.append({"step": index, "action": step["action"], **({"ref": step["ref"]} if "ref" in step else {}),
                             **{k: v for k, v in reply.items() if k != "success"}})
-        solve = self.waited(a) if a.get("timeout") else {"state": "scheduled"}
-        return {"success": True, "results": results, "undo": "Cordyceps: gh_canvas batch", "solve": solve}
+        return results
 
 
 class Benchmark(unittest.TestCase):
@@ -228,6 +239,24 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(0, code, text)
         self.assertEqual(({}, {}), (fake.objects, fake.groups))
 
+    def test_a_batch_sent_again_after_a_refusal_may_give_the_same_refs(self):
+        def batch(port):
+            return benchmark.step("gh_canvas", "batch", steps=[
+                {"action": "add", "type": "Curve/Circle", "x": 0, "y": 300, "ref": "other"},
+                {"action": "add", "type": "Series", "x": 0, "y": 400, "ref": "spare-1"},  # the server takes it; no call can name it
+                {"action": "add", "type": "Series", "x": 0, "y": 500, "ref": None},
+                {"action": "connect", "from": "$height", "to": f"other.{port}"}])
+        calls = [batch("Nope"), batch("Radius"),
+                 benchmark.step("gh_wire", "disconnect", **benchmark.wire("$width", "$ring", "Radius")),
+                 benchmark.step("gh_wire", "connect", **benchmark.wire("$height", "$ring", "Radius")),
+                 benchmark.step("gh_wire", "clear", id="$other")]
+        code, results, text, fake = self.go("--task", "rewire", calls=calls)
+        result = results["rewire"]
+        self.assertEqual((True, 5, 1), (result["reached"], result["calls"], result["errors"]), text)
+        self.assertEqual([0], [failed["call"] for failed in result["failedCalls"]])
+        self.assertEqual(0, code, text)
+        self.assertEqual(({}, {}), (fake.objects, fake.groups))
+
     def test_an_interrupted_task_still_removes_what_it_made(self):
         build = next(one for one in benchmark.TASKS if one.name == "build")
         calls = [benchmark.step("gh_document", "solver", enabled="false"), *build.calls]
@@ -272,7 +301,8 @@ class Benchmark(unittest.TestCase):
             [benchmark.step("gh_document", "snapshot")],  # the server names it, and the run could not remove it
             [benchmark.step("gh_canvas", "batch", "made", steps=[])],
             [benchmark.step("gh_canvas", "batch", steps=[{"action": "add", "type": "Series", "x": 0, "y": 0, "ref": "ring"}])],
-            [benchmark.step("gh_canvas", "batch", steps='[{"action": "add", "type": "Series", "x": 0, "y": 0, "ref": "a-b"}]')],
+            [benchmark.step("gh_canvas", "batch", steps='[{"action": "add", "type": "Series", "x": 0, "y": 0, "ref": "s"}]'),
+             benchmark.step("gh_canvas", "add", "s", type="Series", x=0, y=0)],
         ]
         for calls in refused:
             with self.subTest(calls):

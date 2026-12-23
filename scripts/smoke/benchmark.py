@@ -12,8 +12,9 @@ guidance, give the agent a task's text, write down the calls it made, and replay
 F.json is a list of calls in order: {"tool": "gh_canvas", "action": "add", "type": "Series", "x": 0,
 "y": 0, "as": "series"}. "as" names the id in that reply, and "$series" stands for it in any later
 argument. A batch takes no "as": the "ref" of each of its steps names what that step made, in the same
-way. Each name is used once in a sequence. The objects a task starts with have names too; --list prints
-them. Actions are written in lower case, and a snapshot is given a name, so that what the run made can be
+way, when the ref is a word. A later batch may give a ref again, as a batch sent again after a refusal
+does, and "$ref" then stands for what the latest one made. Each other name is given once in a sequence.
+The objects a task starts with have names too; --list prints them. Actions are written in lower case, and a snapshot is given a name, so that what the run made can be
 known and removed.
 
 What is counted, for the sequence only (not for the setup, the final check or the cleanup):
@@ -95,7 +96,7 @@ def check_sequence(calls, known):
     """Refuse a sequence that is malformed, or names something it may not send or never named."""
     if not isinstance(calls, list) or not calls:
         raise BadSequence("the calls must be a JSON list with at least one call")
-    names = set(known)
+    names, refs = set(known), set()
     for index, call in enumerate(calls):
         where = f"call {index}"
         if not isinstance(call, dict) or not all(isinstance(call.get(key), str) for key in ("tool", "action")):
@@ -107,14 +108,20 @@ def check_sequence(calls, known):
             raise BadSequence(f"{where}: {tool} {action} is not sent by the benchmark")
         if (tool, action) == ("gh_document", "snapshot") and not isinstance(call.get("name"), str):
             raise BadSequence(f"{where}: give the snapshot a name, so that the benchmark can remove it")
-        made = [] if name is None else [("'as'", name)]
         if (tool, action) == ("gh_canvas", "batch"):
             if name is not None:
                 raise BadSequence(f"{where}: a batch takes no 'as'; the 'ref' of each step names what it makes")
-            made = [(f"step {number}'s 'ref'", ref) for number, ref in batch_refs(call.get("steps"))]
-        for what, name in made:
+            # A ref belongs to its batch, so a later batch may use it again, as one sent again after a
+            # refusal does. A ref that is not a word cannot be written as $ref, and names nothing.
+            for number, ref in batch_refs(call.get("steps")):
+                if isinstance(ref, str) and NAME.fullmatch(f"${ref}"):
+                    if ref in names and ref not in refs:
+                        raise BadSequence(f"{where}: step {number}'s ref '{ref}' is already the name of something else")
+                    refs.add(ref)
+                    names.add(ref)
+        elif name is not None:
             if not isinstance(name, str) or not NAME.fullmatch(f"${name}"):
-                raise BadSequence(f"{where}: {what} must be a word")
+                raise BadSequence(f"{where}: 'as' must be a word")
             if name in names:
                 raise BadSequence(f"{where}: the name '{name}' is already taken")
             names.add(name)
@@ -122,8 +129,8 @@ def check_sequence(calls, known):
 
 
 def batch_refs(steps):
-    """(step, ref) for each step of a batch that names what it makes. Steps the server cannot read name
-    nothing: the server refuses them."""
+    """(step, ref) for each step of a batch that gives a ref. Steps the server cannot read name nothing:
+    the server refuses them."""
     if isinstance(steps, str):
         try:
             steps = json.loads(steps)
