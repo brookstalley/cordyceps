@@ -21,7 +21,7 @@ a test now fails when one does. The server instructions name the guide.
 characters and whether the final state was reached. It uses the smoke harness's client, its refusal of a
 canvas that is not empty, and its cleanup. Its tests run in the harness's self-test, which CI runs. The
 `build` reference is one batch, as the guide teaches, and a batch step's `ref` names its object for the
-later calls. A sequence that writes an action in capitals or a snapshot without a name is refused before
+later calls; a batch sent again after a refusal may give the same refs. A sequence that writes an action in capitals or a snapshot without a name is refused before
 anything is sent, because the run could not remove what it made; Ctrl+C still removes it.
 
 ### Decisions

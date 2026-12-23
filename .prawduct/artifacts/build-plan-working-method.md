@@ -53,7 +53,8 @@ Critic mode: one `cumulative` review at the end (Chunk 02 is `cumulative-final`)
 - **Decided at integration** (after the cumulative review): the `build` reference is one
   `gh_canvas(action='batch')` with a `timeout`, then its item count, because that is how the guide says to
   build; a batch step's `ref` names what it made for the later calls of a sequence, so a guided agent's
-  calls can be replayed as recorded. A sequence is refused, before anything is sent, for an action not in
+  calls can be replayed as recorded. A ref belongs to its batch, as on the server: a later batch, such as
+  one sent again after a refusal, may give it again, and a ref that is not a word names nothing. A sequence is refused, before anything is sent, for an action not in
   lower case or a snapshot without a name; Ctrl+C removes what the task made; a call given a long
   `timeout` gets longer than that for its reply.
 - **#96:** passages about `gh_canvas(action='batch')` were written from its branch before it merged, and
