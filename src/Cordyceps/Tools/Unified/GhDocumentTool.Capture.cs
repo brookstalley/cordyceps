@@ -186,8 +186,14 @@ namespace Cordyceps.Tools.Unified
             });
         }
 
-        private string ActionCaptureRegion(string path, float xMin, float yMin, float xMax, float yMax)
+        private string ActionCaptureRegion(string path, double left, double top, double right, double bottom)
         {
+            var regionError = CanvasPosition.Refusal(("xMin", left), ("yMin", top), ("xMax", right), ("yMax", bottom),
+                ("xMax - xMin", right - left), ("yMax - yMin", bottom - top));
+            if (regionError != null)
+                return ToolHelpers.ErrorResponse(regionError);
+            float xMin = (float)left, yMin = (float)top, xMax = (float)right, yMax = (float)bottom;
+
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))

@@ -77,7 +77,6 @@ namespace Cordyceps.Tests
         [InlineData(2, true)]
         [InlineData(8, true)]     // Grasshopper's most decimal places
         [InlineData(-1, false)]   // sentinel: not provided
-        [InlineData(-5, false)]   // any negative is "not provided"
         public void Plan_Decimals_HonorsNonNegativeSentinel(int decimals, bool expectedSet)
         {
             var plan = SliderConfig.Plan(NoMin, NoMax, NoValue, decimals);
@@ -222,6 +221,21 @@ namespace Cordyceps.Tests
 
             Assert.NotNull(plan.Error);
             Assert.StartsWith("decimals must be 0 to 8", plan.Error);
+            Assert.False(plan.HasAny);
+        }
+
+        [Theory]
+        [InlineData(-2)]
+        [InlineData(-5)]
+        [InlineData(int.MinValue)]
+        public void Plan_NegativeDecimals_OtherThanNotGiven_AreRefused(int decimals)
+        {
+            // Only SliderConfig.DecimalsNotGiven means "left out"; any other negative was asked for,
+            // and ignoring it would answer success for a setting that was never made.
+            var plan = SliderConfig.Plan(NoMin, NoMax, NoValue, decimals);
+
+            Assert.StartsWith("decimals must be 0 to 8", plan.Error);
+            Assert.Equal("decimals", plan.ErrorArgument);
             Assert.False(plan.HasAny);
         }
 

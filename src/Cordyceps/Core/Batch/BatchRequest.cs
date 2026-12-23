@@ -253,8 +253,8 @@ namespace Cordyceps.Core.Batch
                 step.Refuse(name, ActionArguments.Reply(new[] { name }, UnknownArgument(form, name)));
 
             step.Type = Text(step, given, "type", form);
-            step.X = Number(step, given, "x", form);
-            step.Y = Number(step, given, "y", form);
+            step.X = Coordinate(step, given, "x", form);
+            step.Y = Coordinate(step, given, "y", form);
             step.Nickname = Text(step, given, "nickname", form);
             step.Min = Number(step, given, "min", form);
             step.Max = Number(step, given, "max", form);
@@ -351,6 +351,14 @@ namespace Cordyceps.Core.Batch
             if (!double.IsNaN(number) && !double.IsInfinity(number)) return number;
             step.Refuse(name, $"'{name}' must be a finite number.");
             return double.NaN;
+        }
+
+        private static double Coordinate(BatchStep step, Dictionary<string, JsonElement> given, string name, Form form)
+        {
+            var number = Number(step, given, name, form);
+            var refusal = CanvasPosition.Refusal((name, number));
+            if (refusal != null) step.Refuse(name, refusal);
+            return number;
         }
 
         private static int Whole(BatchStep step, Dictionary<string, JsonElement> given, string name, Form form, int absent) =>

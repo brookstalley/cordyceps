@@ -344,7 +344,7 @@ namespace Cordyceps.Tools.Unified
                 // Capture actions
                 "capture_canvas" => ActionCaptureCanvas(path, fitBool, padding),
                 "capture_viewport" => ActionCaptureViewport(path, view, width, height, transparentBool),
-                "capture_region" => ActionCaptureRegion(path, (float)xMin, (float)yMin, (float)xMax, (float)yMax),
+                "capture_region" => ActionCaptureRegion(path, xMin, yMin, xMax, yMax),
                 "capture_views" => ActionCaptureViews(),
                 _ => JsonConvert.SerializeObject(new { success = false, error = $"Unknown action: {action}" })
             };

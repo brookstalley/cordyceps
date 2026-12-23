@@ -25,6 +25,22 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void SliderSettings_AreRefusedWhenAddingAnythingElse()
+        {
+            Assert.Null(ControlArguments.RefuseOnAdd("Panel", Array.Empty<string>()));
+
+            var reply = ControlArguments.RefuseOnAdd("Panel", new[] { "value" });
+            Assert.Equal(new[] { "value" }, Unused(reply));
+            Assert.Contains("when adding 'Panel'", (string)reply["error"]);
+            Assert.Contains("Number Slider only", (string)reply["error"]);
+            Assert.Contains("action='set'", (string)reply["error"]);
+
+            reply = ControlArguments.RefuseOnAdd("Circle", new[] { "min", "max", "decimals" });
+            Assert.Equal(new[] { "min", "max", "decimals" }, Unused(reply));
+            Assert.DoesNotContain("action='set'", (string)reply["error"]);
+        }
+
+        [Fact]
         public void Items_AreRefusedOnASlider()
         {
             Assert.Null(ControlArguments.RefuseOnSlider(null));

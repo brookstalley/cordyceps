@@ -69,7 +69,7 @@ namespace Cordyceps.Tools.Unified
                         "'Python 3 Script' (and python, 'python script', ghpython) creates the dedicated Python 3 Script component (GUID 719467e6-7cf5-4848-99b0-c5dd57e5442c), which runs a plain Python body with no '#!' line. Rhino's unified 'Script' component, which has no language until its code starts with '#! python 3' or '// #! csharp', is 'Maths/Script'.",
                         "Nothing is created unless the name resolves. An ambiguous name returns code='ambiguous_name' with every match and a 'use' spelling for each; an unknown name returns code='unknown_type' with 'suggestions' (each with a 'use' spelling). Retry with one of those, or browse with action='search'.",
                         "A GUID is always exact.",
-                        "Adding a slider: pass min/max/value/decimals to configure it in one call (e.g. type='slider', min=0, max=100, value=50, decimals=2). Non-slider components ignore these.",
+                        "Adding a slider: pass min/max/value/decimals to configure it in one call (e.g. type='slider', min=0, max=100, value=50, decimals=2). For any other type they are refused (code unused_argument): give a panel, toggle or value list its value with action='set' afterwards.",
                         "value must lie within the range the call leaves the slider with: the min/max you pass, else the new slider's default 0-1. Outside it the call is refused ('Value V out of range [min, max]') and nothing is added. Same slider config as action='config'.",
                         "Adding a slider with a value replies value, the number the slider holds. A slider rounds to its decimals; when that changes the number, the reply adds requested (what you sent) and note.",
                         "A slider value that doesn't parse as a number is an error — the component is NOT added (parity with action='config').",
@@ -107,6 +107,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='move', id='abc', x=100, y=200",
                     Tips = new[] {
                         "Use id/x/y for single, 'moves' JSON array for bulk",
+                        "A group is refused (code wrong_kind): it has no position of its own. action='group_move' moves its members by an offset",
                         "Each id may be a GUID, an 8+ hex GUID prefix, or a unique nickname; every entry is resolved before anything moves, and failures are per-entry",
                         "The entries that move are one undo step. An object already at its target is reported as moved but records nothing; an object with no canvas attributes fails its entry. A call that moves nothing returns no undo"
                     }
@@ -616,8 +617,10 @@ namespace Cordyceps.Tools.Unified
         private static PlannedAdd PlanAdd(string type, double x, double y, string nickname,
             double min, double max, string value, int decimals, TypeCatalog catalog, out string argument, out string refusal)
         {
-            argument = null;
-            refusal = null;
+            var positionError = CanvasPosition.Refusal(out argument, ("x", x), ("y", y));
+            refusal = positionError == null ? null : ToolHelpers.ErrorResponse(positionError);
+            if (refusal != null) return null;
+
             var (component, resolution, typeError) = ComponentRegistry.TryCreate(type, catalog);
 
             if (component == null)
@@ -650,6 +653,17 @@ namespace Cordyceps.Tools.Unified
                     return null;
                 }
             }
+            else
+            {
+                var settings = ControlArguments.SliderSettings(min, max, value, decimals);
+                var unusable = ControlArguments.RefuseOnAdd(component.Name, settings);
+                if (unusable != null)
+                {
+                    argument = settings[0];
+                    refusal = unusable.ToString(Formatting.None);
+                    return null;
+                }
+            }
 
             return new PlannedAdd { Object = component, Resolution = resolution, Slider = sliderPlan, Value = value };
         }
@@ -664,7 +678,7 @@ namespace Cordyceps.Tools.Unified
             tx.AddObject(component);
 
             // Apply slider configuration when the caller passed min/max/value/decimals on add.
-            // Non-slider components ignore these params. Shares the plan and the apply step
+            // The plan refused them for anything else. Shares the plan and the apply step
             // with the 'config' action so add and config configure a slider identically. The
             // slider is new in this edit, so its range and value need no undo record of
             // their own.
@@ -802,6 +816,9 @@ namespace Cordyceps.Tools.Unified
                 }
                 else if (!string.IsNullOrEmpty(id) && !double.IsNaN(x) && !double.IsNaN(y))
                 {
+                    var positionError = CanvasPosition.Refusal(("x", x), ("y", y));
+                    if (positionError != null)
+                        return ToolHelpers.ErrorResponse(positionError);
                     entries = new List<MoveEntry> { new MoveEntry(id, x, y, null) };
                 }
                 else
@@ -815,7 +832,7 @@ namespace Cordyceps.Tools.Unified
                 // attributes has no position to set, so it is refused here, not partway through.
                 // Pass 2 moves only the entries that passed, as one undo step.
                 var lookup = new ObjectLookup(doc);
-                var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, ResolveIntent.Ordinary, out var resolved);
+                var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: false, ResolveIntent.Ordinary, out var resolved, worksOn: IdBatch.GroupHasNoPosition);
 
                 var pending = new List<(IGH_DocumentObject Obj, PointF Pivot)>();
                 var report = IdBatch.ReportMoves(IdBatch.RefuseMalformed(outcomes, entries), outcome =>
@@ -1011,6 +1028,10 @@ namespace Cordyceps.Tools.Unified
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
+
+                var positionError = CanvasPosition.Refusal(("x", x), ("y", y));
+                if (positionError != null)
+                    return ToolHelpers.ErrorResponse(positionError);
 
                 var panel = new GH_Panel();
                 panel.CreateAttributes();
@@ -1216,6 +1237,10 @@ namespace Cordyceps.Tools.Unified
                         visibleRegion = new { x = visible.X, y = visible.Y, width = visible.Width, height = visible.Height }
                     });
                 }
+
+                var centerError = CanvasPosition.Refusal(("centerX", centerX), ("centerY", centerY));
+                if (centerError != null)
+                    return ToolHelpers.ErrorResponse(centerError);
 
                 // Set view parameters
                 var newCenter = canvas.Viewport.MidPoint;

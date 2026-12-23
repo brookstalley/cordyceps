@@ -48,7 +48,7 @@ namespace Cordyceps.Tests
             var tool = Tool(name);
             Assert.Equal(tool.Parameters.Select(p => p.Name).Where(n => n != "action").OrderBy(n => n, StringComparer.Ordinal),
                 tool.Given.Select(g => g.Name).OrderBy(n => n, StringComparer.Ordinal));
-            Assert.Empty(tool.Given.Select(g => WrongValue(tool.Parameters.Single(p => p.Name == g.Name), g.Expression)).Where(e => e != null));
+            Assert.Empty(tool.Given.Select(g => WrongValue(tool.Parameters.Single(p => p.Name == g.Name), g.Expression)).Where(e => e != null).ToList());
         }
 
         [Theory]

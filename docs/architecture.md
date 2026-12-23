@@ -109,7 +109,8 @@ that changes its ports as it is added, a plugin that throws) is left to the roll
 action dispatch, help generation, and standardized response formatting. `ValidateAction` holds every
 call to what its action's `ActionInfo` declares; `Core/ActionArguments.cs` decides which arguments the
 call would not use, for the seven tools and for a batch's steps, and `Core/ControlArguments.cs` does so
-where that depends on the object. `ActionArgumentGuardTests` reads the tools' source and fails when an
+where that depends on the object. `Core/CanvasPosition.cs` refuses a canvas coordinate that a `float`
+cannot hold, wherever a call takes one. `ActionArgumentGuardTests` reads the tools' source and fails when an
 action's metadata and its code disagree.
 
 **Core/ToolHelpers.cs** - Shared document/component utilities used across every tool:

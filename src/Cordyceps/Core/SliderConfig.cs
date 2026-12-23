@@ -38,7 +38,7 @@ namespace Cordyceps.Core
     /// parity with <c>config</c>.</para>
     ///
     /// <para>"Not provided" sentinels match the tool's parameter defaults exactly:
-    /// <c>min</c>/<c>max</c> = <c>double.NaN</c>, <c>decimals</c> &lt; 0, and a null, empty or
+    /// <c>min</c>/<c>max</c> = <c>double.NaN</c>, <c>decimals</c> = <see cref="DecimalsNotGiven"/>, and a null, empty or
     /// whitespace <c>value</c> string. Anything else a slider cannot hold is refused by the plan
     /// itself (<see cref="SliderConfigPlan.Error"/>), before either action touches the document.</para>
     ///
@@ -65,7 +65,7 @@ namespace Cordyceps.Core
         /// <para>Refused: a <c>value</c> that is not a number; a <c>min</c>, <c>max</c> or
         /// <c>value</c> that is infinite, NaN (for <c>value</c>) or beyond <see cref="decimal"/>'s
         /// range, because a slider holds decimals and the conversion would throw; <c>decimals</c>
-        /// above <see cref="MaxDecimals"/>; and a range whose minimum exceeds its maximum. The range
+        /// below 0 or above <see cref="MaxDecimals"/>; and a range whose minimum exceeds its maximum. The range
         /// is checked on what the slider would hold: a bound not given is the slider's current one
         /// when <paramref name="currentMinimum"/>/<paramref name="currentMaximum"/> are passed, and
         /// unchecked when they are not. Also refused: a <c>value</c> outside that range, which the
@@ -74,7 +74,7 @@ namespace Cordyceps.Core
         /// <param name="min">Requested minimum, or <c>double.NaN</c> if not provided.</param>
         /// <param name="max">Requested maximum, or <c>double.NaN</c> if not provided.</param>
         /// <param name="value">Requested value as a string; null, empty or whitespace means "leave as-is".</param>
-        /// <param name="decimals">Requested decimal places, or a negative value if not provided.</param>
+        /// <param name="decimals">Requested decimal places, or <see cref="DecimalsNotGiven"/>.</param>
         /// <param name="currentMinimum">The slider's minimum now, for a call that does not pass <paramref name="min"/>.</param>
         /// <param name="currentMaximum">The slider's maximum now, for a call that does not pass <paramref name="max"/>.</param>
         public static SliderConfigPlan Plan(double min, double max, string value, int decimals,
@@ -82,7 +82,7 @@ namespace Cordyceps.Core
         {
             bool setMin = !double.IsNaN(min);
             bool setMax = !double.IsNaN(max);
-            bool setDecimals = decimals >= 0;
+            bool setDecimals = decimals != DecimalsNotGiven;
 
             // InvariantCulture keeps parsing deterministic regardless of the Rhino host's locale:
             // MCP/JSON-sourced numeric strings ("3.14") are always invariant.
@@ -104,7 +104,7 @@ namespace Cordyceps.Core
             if (setValue && !TryToDecimal(parsedValue, out target))
                 return SliderConfigPlan.Refused("value", NotADecimal("value", value));
 
-            if (decimals > MaxDecimals)
+            if (setDecimals && (decimals < 0 || decimals > MaxDecimals))
                 return SliderConfigPlan.Refused("decimals",
                     $"decimals must be 0 to {MaxDecimals}; got {decimals}. Grasshopper keeps at most {MaxDecimals} decimal places on a slider.");
 

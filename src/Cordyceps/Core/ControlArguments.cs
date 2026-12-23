@@ -21,6 +21,16 @@ namespace Cordyceps.Core
                 (Name: "decimals", Given: decimals != SliderConfig.DecimalsNotGiven)
             }.Where(s => s.Given).Select(s => s.Name).ToList();
 
+        /// <summary>Why <c>add</c> cannot use slider settings on an object that is not a slider, or null.</summary>
+        /// <param name="typeName">The type the call adds, for the message.</param>
+        /// <param name="settings">From <see cref="SliderSettings"/>.</param>
+        public static JObject RefuseOnAdd(string typeName, IReadOnlyList<string> settings) =>
+            settings.Count == 0
+                ? null
+                : ActionArguments.Reply(settings,
+                    $"{NotUsed(settings)} when adding '{typeName}'; add takes min, max, value, decimals for a Number Slider only. Add it without them."
+                    + (settings.Contains("value") ? " To give a panel, toggle or value list its value, use action='set' on it afterwards." : ""));
+
         /// <summary>Why <c>config</c> cannot use <paramref name="items"/> on a slider, or null.</summary>
         public static JObject RefuseOnSlider(string items) =>
             string.IsNullOrEmpty(items)

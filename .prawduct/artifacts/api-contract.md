@@ -74,7 +74,13 @@ argument is another name for which. Not given, and so never refused: `null`, emp
 to the argument's documented default, because a tool cannot tell that from an argument left out. A boolean
 without a default (leaving it out means "leave this as it is") counts whenever it is sent. `action='help'`
 is not checked. So making an action stop taking an argument is breaking, and so is giving an argument a
-default that was not there.
+default that was not there. What depends on the object is refused by the action, before it changes
+anything, with the same code: `add` given `min`, `max`, `value` or `decimals` for anything but a Number
+Slider, `config` given the settings of the other kind of control (`Core/ControlArguments.cs`). Under the
+same rule `move` refuses a group (`wrong_kind`: it has no position of its own; `group_move` moves its
+members), and a canvas coordinate Grasshopper cannot hold (beyond ±3.4E+38, where a `float` becomes
+infinite) is refused wherever one is taken: `add`, `constant`, `move`, `group_move` (the offset, and its
+sum with each member's position), `view`, `capture_region`, and batch steps (`Core/CanvasPosition.cs`).
 
 Names of canvas objects, groups,
 ports and component types follow `data-model.md` → Entities: exact match or a refusal with

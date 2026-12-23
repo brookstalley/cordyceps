@@ -13,6 +13,10 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionZoomable(string id, string side, string operation, int count, int index)
         {
+            var indexError = PortIndex.Refusal(index);
+            if (indexError != null)
+                return ToolHelpers.ErrorResponse(indexError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))

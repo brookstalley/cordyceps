@@ -178,6 +178,16 @@ namespace Cordyceps.Tests
             Assert.Contains("'nicknam' (did you mean 'nickname'?)", fault.Error);
         }
 
+        [Theory]
+        [InlineData(@"{""action"":""move"",""id"":""a"",""x"":1e39,""y"":0}", "x")]
+        [InlineData(@"{""action"":""add"",""type"":""Panel"",""x"":0,""y"":-1e39}", "y")]
+        public void APositionTheCanvasCannotHold_IsRefused(string step, string argument)
+        {
+            var fault = TheFault(step);
+            Assert.Equal(argument, fault.Argument);
+            Assert.Contains("beyond what the canvas can hold", fault.Error);
+        }
+
         [Fact]
         public void AnArgumentTheStepDoesNotTake_IsRefused_AsTheSingleActionRefusesIt()
         {

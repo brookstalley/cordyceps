@@ -118,3 +118,51 @@ The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.
 `.prawduct/operator-verification.md`, because several pull requests that append to the same place
 collide at merge; it applies the text below in one records commit after the wave. The text is
 completed in Chunk 04.
+
+### CHANGELOG.md, under `## [Unreleased]` → `### Changed`, beside the strict argument names bullet
+
+- **Breaking: a call uses every argument it is given, or is refused** - Each of the seven tools takes one list of arguments for all its actions, and an argument the chosen action does not use was ignored under `success: true`: `timeout` on `save`, `x` on `bounds`, `id` beside `ids`, `count` on a `zoomable` add. Such a call is now refused before anything runs, with `code: "unused_argument"`, `unused` (every argument at fault) and what the action takes (`required`, `optional`, `example`). `action='help'` lists each action's `conditions`, the cases where another argument of the same call rules one out (`id` when `ids` is given, `timeout` when the solver is being turned off). Not counted as given, and so never refused: JSON `null`, empty text, and a value equal to the argument's documented default, because a tool cannot tell it from an argument left out; a boolean whose omission means "leave this as it is" (`enabled`, `visible`, `locked`) counts whenever it is sent. The same check runs on every step of a `batch`. Four refusals depend on the object or the value rather than the action: `add` given `min`, `max`, `value` or `decimals` for anything but a Number Slider (give a panel, toggle or value list its value with `set` afterwards); `move` given a group (`code: "wrong_kind"`: a group has no position of its own, and the move used to answer success and move nothing; use `group_move`); a canvas coordinate beyond ±3.4E+38, which Grasshopper turned into infinity, refused in `add`, `constant`, `move`, `group_move` (the offset and its sum with each member's position), `view` and `capture_region`; and a negative `decimals` or zoomable `index` other than -1, which were read as "not given" and "the last port". `gh_document`'s own refusal of an `id` on an action other than `target` is replaced by this one. There is no lenient mode ([#114](https://github.com/brookstalley/cordyceps/issues/114)).
+
+### CHANGELOG.md, under `## [Unreleased]` → `### Fixed` (the section has one)
+
+- **A refused `batch` blames the right steps** - A step whose action a batch does not take lost its nickname when the nickname was a number, and kept any nickname even when the step would not have made an object, so later steps that named it were blamed for a missing object, or were not blamed when they should have been. Such a step now keeps its nickname, a numeric one included, and offers it to later steps only when it would have made an object (it gives a `type`, or its action is `constant` or a misspelled `add`). Malformed `ids` text keeps the parser's detail. The reply no longer says that every fault is listed: a refusal can hide faults that only show once it is fixed ([#180](https://github.com/brookstalley/cordyceps/issues/180)).
+
+### `.prawduct/operator-verification.md`, appended as the next free VRF number
+
+```markdown
+## VRF-0NN — per-action-arguments Chunks 01–04 — a call uses every argument it is given, or is refused
+
+**Status:** pending
+**Added:** 2026-12-22 (per-action-arguments)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a new empty definition.
+
+**Why this needs a human:** the rule, the metadata and every refusal's wording are tested without Rhino,
+and a guard test reads the tools' source to check that each action's help names what its code reads. That
+the MCP layer delivers an omitted argument as its default (so it is not refused), that Grasshopper ignores a
+position set on a group, and that a `float` coordinate beyond range really becomes infinity were read, not run.
+
+**Verify:**
+
+1. **Unused, refused:** `gh_document(action='save', path='<tmp>/a.gh', timeout=5)` is refused with
+   `code: "unused_argument"`, `unused: ["timeout"]`, and no file is written. The same call without
+   `timeout` saves.
+2. **Defaults are not "given":** `gh_canvas(action='add', type='Panel', x=0, y=0)` succeeds (no slider
+   argument is refused, although the MCP client may send their defaults). `gh_canvas(action='help')` lists
+   `conditions` under `delete` (`id` not used when `ids` is given).
+3. **A condition:** `gh_canvas(action='delete', id='<panel id>', ids='["<panel id>"]')` is refused naming
+   `id`, and the panel is still there.
+4. **Slider arguments on another type:** `gh_canvas(action='add', type='Panel', x=0, y=100, value='hi')` is
+   refused naming `value`, and no second panel appears. `add` with `type='Number Slider', min=0, max=10,
+   value=4` still makes a slider holding 4.
+5. **A group is not moved:** put the panel in a group (`group_create`), then `gh_canvas(action='move',
+   id='<group id>', x=500, y=500)`: refused with `code: "wrong_kind"` and the `group_move` advice; the
+   panel has not moved. `group_move` with that id, `dx=50, dy=0` moves the panel 50 to the right.
+6. **Beyond the canvas:** `gh_canvas(action='move', id='<panel id>', x=1e39, y=0)` and
+   `gh_canvas(action='view', centerX=1e39)` are refused naming the argument; the panel and the view are
+   where they were. `group_move` with `dx=3e38` twice: the first succeeds or is refused, and the second
+   is refused naming the panel, which is still drawn and can still be zoomed to.
+7. **A batch step:** `gh_canvas(action='batch', steps='[{"action":"add","type":"Panel","x":0,"y":0,"min":1}]')`
+   is refused naming step 0's `min`, and nothing is added.
+8. **Zoomable index:** on a Merge component, `zoomable` with `operation='add', index=-3` is refused; the
+   component keeps its inputs. Leaving `index` out adds an input at the end.
+```

@@ -32,3 +32,21 @@ and a batch step goes through it too. `help` lists the conditions under `conditi
 the same advice. Its two tests, `AnIdOnAnotherAction_IsRefused_NotIgnored` and `AnIdOnTarget_OrNoId_IsFine`,
 now make the same calls through `ValidateAction`; the one assertion dropped is that `id=''` is refused there,
 because empty text now means "not given" everywhere.
+
+### Chunk 04: add, move and positions say what happens
+**Breaking.** Four more arguments that were ignored under `success: true` are refused before anything
+changes:
+- `add` given `min`, `max`, `value` or `decimals` for anything but a Number Slider: `unused_argument`,
+  naming them; nothing is added. A panel, toggle or value list gets its value from `set` afterwards. In a
+  batch the `add` step is refused the same way.
+- `move` given a group: `wrong_kind`. Grasshopper draws a group around its members and ignores a position
+  set on it, so the move answered success and moved nothing. `group_move` moves its members. The hint an
+  unknown name gets no longer lists `move` among the actions that take a group's id. A batch `move` step
+  is refused the same way.
+- A canvas coordinate beyond what a `float` holds (±3.4E+38), which Grasshopper would have turned into
+  infinity: refused, naming the argument, in `add`, `constant`, `move` (in a bulk `moves` list, only that
+  entry), `group_move` (`dx`/`dy`, and their sum with any member's position, before any member moves),
+  `view` (`centerX`/`centerY`), `capture_region` (each bound and the width and height), and the `add` and
+  `move` steps of a batch (`Core/CanvasPosition.cs`, `GroupMove.OffsetRefusal`).
+- A negative `decimals` other than -1 (on `add` or `config`) and a negative zoomable `index` other than -1:
+  refused. They were read as "not given" and as "the last port" (`Core/PortIndex.cs`).
