@@ -28,6 +28,18 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-23.** Asked five things after the backlog sweep, the owner answered: "Yes to all,
+confirmed on pr". The five, as put to them: (1) build `develop`, restart the Rhino open on this
+Mac to load the build, and run the smoke harness against it; (2) whether the sweep's merges of
+feature PRs into `develop` were covered by the 2026-12-22 instruction, which "confirmed on pr"
+answers: they were, and this settles the open part of the entry below; (3) add `sweep` to
+`CLAUDE.md` as a third exception to the `_context.Edit` rule, with the sentence "So does
+`sweep`, which sets its control once per value and puts it back itself (why:
+`docs/architecture.md`)."; (4) go on norm ratification, which discharges the "Ratify norms
+later, but yes" of 2026-11-11; (5) go on drafting the learnings compaction, the proposed drops
+to come back for approval. Landed: `CLAUDE.md` (3); the rest is work, not text. Not asked and
+not covered: the `develop`→`main` release, #76, and approval of any particular dropped rule.
+
 **2026-12-22.** On the open backlog and the items left open by earlier sessions: "please orient
 and get substantially all backlog and open items using subagents, as many as will be efficient.
 Use prawduct delegation protocol and keep your context light. I'll be away so I need you to

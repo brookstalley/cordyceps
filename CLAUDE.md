@@ -37,7 +37,9 @@ output, and what differs from its pytest-shaped instructions: read `docs/testing
   undo step, rolled back on a throw. Validate every input before it opens, record each change
   (`tx.Record*`) before making it, add or remove objects with `tx.AddObject`/`tx.RemoveObject`
   (rules: `Core/Edits/EditTransaction.cs`). Reads use `_context.ExecuteOnUiThread()`, and so, by
-  design, do the solver switch (`solver`; `Edit` restores it at commit) and `revert`.
+  design, do the solver switch (`solver`; `Edit` restores it at commit) and `revert`. So does
+  `sweep`, which sets its control once per value and puts it back itself (why:
+  `docs/architecture.md`).
 - Component-type names resolve in `Core/Naming/TypeNameRule.cs` (never a partial match). Change
   resolution or aliases there, not in the `ComponentRegistry` adapter.
 - Object and group ids resolve in `Core/Canvas/ObjectResolver.cs`. Change name resolution there,
