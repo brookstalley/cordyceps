@@ -21,7 +21,7 @@ public class BooleanArgumentGuardTests
     /// <summary>A required argument: <c>TryParseBool(name, …)</c>.</summary>
     private static readonly Regex Parsed = new(@"\bTryParseBool\(\s*(?<argument>\w+)\s*,", RegexOptions.Compiled);
     private static readonly Regex ParsedOrRefused = new(
-        @"!ToolHelpers\.TryParseBool\(\s*(?<argument>\w+)\s*,[^\n]*\)\)\s*return ToolHelpers\.ErrorResponse\(BoolArguments\.Unreadable\(""\k<argument>"", \k<argument>\)\);",
+        @"!ParseHelpers\.TryParseBool\(\s*(?<argument>\w+)\s*,[^\n]*\)\)\s*return ResponseHelpers\.ErrorResponse\(BoolArguments\.Unreadable\(""\k<argument>"", \k<argument>\)\);",
         RegexOptions.Compiled);
 
     private static readonly Regex OtherReads = new(
@@ -46,7 +46,7 @@ public class BooleanArgumentGuardTests
             {
                 var (reader, name) = (read.Groups["reader"].Value, read.Groups["name"].Value);
                 Assert.True(name == read.Groups["argument"].Value, $"{file} reports '{read.Groups["argument"].Value}' as '{name}'.");
-                var refusal = source.IndexOf($"return ToolHelpers.ErrorResponse({reader}.Error);", read.Index, StringComparison.Ordinal);
+                var refusal = source.IndexOf($"return ResponseHelpers.ErrorResponse({reader}.Error);", read.Index, StringComparison.Ordinal);
                 Assert.True(refusal >= 0 && refusal < dispatch, $"{file} runs the action before it refuses an unreadable '{name}'.");
             }
         }

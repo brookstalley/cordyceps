@@ -294,7 +294,7 @@ namespace Cordyceps.Tools.Unified
             bool embedBitmapBool = flags.Read("embedBitmap", embedBitmap) ?? false;
             bool asMeshBool = flags.Read("asMesh", asMesh) ?? false;
             if (flags.Error != null)
-                return ToolHelpers.ErrorResponse(flags.Error);
+                return ResponseHelpers.ErrorResponse(flags.Error);
 
             return action.ToLowerInvariant() switch
             {
@@ -322,13 +322,13 @@ namespace Cordyceps.Tools.Unified
         {
             var limitError = WholeArguments.AtLeast("limit", limit, 1, 100, "Leave it out for 100.");
             if (limitError != null)
-                return ToolHelpers.ErrorResponse(limitError);
+                return ResponseHelpers.ErrorResponse(limitError);
 
             return _context.ExecuteOnUiThread(() =>
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var objects = new List<object>();
                 bool truncated = false;
@@ -389,20 +389,20 @@ namespace Cordyceps.Tools.Unified
             // A bare select must never silently grab the whole document — selecting everything
             // is an explicit opt-in via type='all'.
             if (string.IsNullOrEmpty(ids) && string.IsNullOrEmpty(type) && string.IsNullOrEmpty(layer))
-                return ToolHelpers.ErrorResponse("select requires ids, type, or layer — to select everything pass type='all'");
+                return ResponseHelpers.ErrorResponse("select requires ids, type, or layer — to select everything pass type='all'");
 
             return _context.ExecuteOnUiThread(() =>
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 BulkOutcome outcome;
 
                 if (!string.IsNullOrEmpty(ids))
                 {
-                    if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                        return ToolHelpers.ErrorResponse(error);
+                    if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                        return ResponseHelpers.ErrorResponse(error);
 
                     // Look before UnselectAll: if all ids are stale the call fails without
                     // destroying the user's existing selection as a side effect.
@@ -420,14 +420,14 @@ namespace Cordyceps.Tools.Unified
                     bool selectAll = type != null && type.Equals("all", StringComparison.OrdinalIgnoreCase);
                     var typeFilter = selectAll ? null : ParseObjectType(type);
                     if (!selectAll && !string.IsNullOrEmpty(type) && !typeFilter.HasValue)
-                        return ToolHelpers.ErrorResponse($"Unknown type filter: '{type}'. Use brep, curve, mesh, point, surface, annotation, extrusion, subd, pointcloud, hatch, light — or 'all' to select everything");
+                        return ResponseHelpers.ErrorResponse($"Unknown type filter: '{type}'. Use brep, curve, mesh, point, surface, annotation, extrusion, subd, pointcloud, hatch, light — or 'all' to select everything");
 
                     HashSet<int> layerFilter = null;
                     if (!string.IsNullOrEmpty(layer))
                     {
                         layerFilter = GetLayerFilterIndices(doc, layer);
                         if (layerFilter.Count == 0)
-                            return ToolHelpers.ErrorResponse($"Layer '{layer}' not found");
+                            return ResponseHelpers.ErrorResponse($"Layer '{layer}' not found");
                     }
 
                     if (!add)
@@ -455,7 +455,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 doc.Objects.UnselectAll();
                 doc.Views.Redraw();
@@ -469,19 +469,19 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(layer))
-                    return ToolHelpers.ErrorResponse("layer is required");
+                    return ResponseHelpers.ErrorResponse("layer is required");
 
-                if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // A missing layer is created only when some id names an object to put on it.
                 var anyObject = guids.Any(guid => FindLive(doc, guid) != null);
                 var layers = new DocLayers(doc);
                 if (!LayerTarget.TryResolve(layers, layer, anyObject, out var target, out var createdLayers, out var layerError))
-                    return ToolHelpers.ErrorResponse(layerError);
+                    return ResponseHelpers.ErrorResponse(layerError);
                 var layerPath = target?.FullPath;
 
                 // With no object found, every id is reported missing and no attribute is written.
@@ -504,13 +504,13 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("name is required");
+                    return ResponseHelpers.ErrorResponse("name is required");
 
-                if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var outcome = new BulkOutcome(BulkAction.SetName);
                 ModifyEach(doc, outcome, guids, attrs => attrs.Name = name);
@@ -527,16 +527,16 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(color))
-                    return ToolHelpers.ErrorResponse("color is required");
+                    return ResponseHelpers.ErrorResponse("color is required");
 
-                if (!ToolHelpers.TryParseColor(color, out var parsedColor))
-                    return ToolHelpers.ErrorResponse($"Invalid color format: {color}");
+                if (!ParseHelpers.TryParseColor(color, out var parsedColor))
+                    return ResponseHelpers.ErrorResponse($"Invalid color format: {color}");
 
-                if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var outcome = new BulkOutcome(BulkAction.SetColor);
                 ModifyEach(doc, outcome, guids, attrs =>
@@ -547,7 +547,7 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                return outcome.Reply(ToolHelpers.ColorToHex(parsedColor));
+                return outcome.Reply(ParseHelpers.ColorToHex(parsedColor));
             }));
         }
 
@@ -596,13 +596,13 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (guids.Count == 0)
-                    return ToolHelpers.ErrorResponse("bbox needs at least one id");
+                    return ResponseHelpers.ErrorResponse("bbox needs at least one id");
 
                 var outcome = Measure(doc, BulkAction.Bbox, guids, out var bbox);
                 var center = bbox.Center;
@@ -649,15 +649,15 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(ids) && !selectedOnly)
-                    return ToolHelpers.ErrorResponse("Either 'ids' or 'selected=true' is required for hide action");
+                    return ResponseHelpers.ErrorResponse("Either 'ids' or 'selected=true' is required for hide action");
 
                 if (!string.IsNullOrEmpty(ids))
                 {
-                    if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                        return ToolHelpers.ErrorResponse(error);
+                    if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                        return ResponseHelpers.ErrorResponse(error);
 
                     var outcome = new BulkOutcome(BulkAction.Hide);
                     outcome.Apply(guids, guid =>
@@ -689,10 +689,10 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(ids) && !showAll)
-                    return ToolHelpers.ErrorResponse("Either 'ids' or 'all=true' is required for show action");
+                    return ResponseHelpers.ErrorResponse("Either 'ids' or 'all=true' is required for show action");
 
                 if (showAll)
                 {
@@ -704,8 +704,8 @@ namespace Cordyceps.Tools.Unified
                     return allOutcome.Reply();
                 }
 
-                if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var outcome = new BulkOutcome(BulkAction.Show);
                 outcome.Apply(guids, guid =>
@@ -729,10 +729,10 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var outcome = new BulkOutcome(BulkAction.Delete);
                 outcome.Apply(guids, guid => FindLive(doc, guid) == null
@@ -748,7 +748,7 @@ namespace Cordyceps.Tools.Unified
         private string ActionScript(string cmd)
         {
             if (string.IsNullOrEmpty(cmd))
-                return ToolHelpers.ErrorResponse("cmd is required");
+                return ResponseHelpers.ErrorResponse("cmd is required");
 
             return _context.ExecuteOnUiThread(() =>
             {

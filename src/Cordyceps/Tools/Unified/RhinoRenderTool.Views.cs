@@ -18,14 +18,14 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("name is required");
+                    return ResponseHelpers.ErrorResponse("name is required");
 
                 var targetView = GetView(doc, view);
                 if (targetView == null)
-                    return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
+                    return ResponseHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
                 var vp = targetView.ActiveViewport;
 
@@ -36,7 +36,7 @@ namespace Cordyceps.Tools.Unified
 
                 var index = doc.NamedViews.Add(name, vp.Id);
                 if (index < 0)
-                    return ToolHelpers.ErrorResponse($"Failed to save named view '{name}': the named view table rejected the add");
+                    return ResponseHelpers.ErrorResponse($"Failed to save named view '{name}': the named view table rejected the add");
 
                 return JsonConvert.SerializeObject(new
                 {
@@ -57,10 +57,10 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("name is required");
+                    return ResponseHelpers.ErrorResponse("name is required");
 
                 var index = doc.NamedViews.FindByName(name);
                 if (index < 0)
@@ -68,19 +68,19 @@ namespace Cordyceps.Tools.Unified
                     var available = doc.NamedViews.Count > 0
                         ? string.Join(", ", Enumerable.Range(0, doc.NamedViews.Count).Select(i => doc.NamedViews[i].Name))
                         : "(none)";
-                    return ToolHelpers.ErrorResponse($"Named view '{name}' not found. Available: {available}");
+                    return ResponseHelpers.ErrorResponse($"Named view '{name}' not found. Available: {available}");
                 }
 
                 var targetView = GetView(doc, view);
                 if (targetView == null)
-                    return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
+                    return ResponseHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
                 var restored = doc.NamedViews.Restore(index, targetView.ActiveViewport);
                 doc.Views.Redraw();
 
                 var vp = targetView.ActiveViewport;
                 if (!restored)
-                    return ToolHelpers.ErrorResponse($"Failed to restore named view '{name}' into viewport '{vp.Name}'");
+                    return ResponseHelpers.ErrorResponse($"Failed to restore named view '{name}' into viewport '{vp.Name}'");
 
                 return JsonConvert.SerializeObject(new
                 {
@@ -99,7 +99,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var views = new List<object>();
                 for (int i = 0; i < doc.NamedViews.Count; i++)
@@ -127,18 +127,18 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("name is required");
+                    return ResponseHelpers.ErrorResponse("name is required");
 
                 var index = doc.NamedViews.FindByName(name);
                 if (index < 0)
-                    return ToolHelpers.ErrorResponse($"Named view '{name}' not found");
+                    return ResponseHelpers.ErrorResponse($"Named view '{name}' not found");
 
                 var deleted = doc.NamedViews.Delete(index);
                 if (!deleted)
-                    return ToolHelpers.ErrorResponse($"Failed to delete named view '{name}': the named view table rejected the delete");
+                    return ResponseHelpers.ErrorResponse($"Failed to delete named view '{name}': the named view table rejected the delete");
 
                 return JsonConvert.SerializeObject(new { success = true, name, deleted = true });
             }));

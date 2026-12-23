@@ -5,8 +5,8 @@ using Xunit;
 namespace Cordyceps.Tests;
 
 /// <summary>
-/// Tests for <see cref="ResponseHelpers"/> — the JSON response shape every MCP tool returns
-/// (ToolHelpers keeps thin forwarders, so these tests cover the tool-facing behavior).
+/// Tests for <see cref="ResponseHelpers"/> — the JSON response shape every MCP tool returns;
+/// the tools call it directly, so these tests cover the tool-facing behavior.
 /// </summary>
 public class ResponseHelpersTests
 {

@@ -26,7 +26,7 @@ namespace Cordyceps.Tools.Unified
             // is worse than a rejected call, and the plan is host-free so it costs no UI thread.
             var requested = DataModifiers.Plan(mapping, simplify, reverse, expression);
             if (!requested.IsValid)
-                return ToolHelpers.ErrorResponse(requested.Error);
+                return ResponseHelpers.ErrorResponse(requested.Error);
 
             bool isInput = true;
             if (!string.IsNullOrWhiteSpace(side))
@@ -34,23 +34,23 @@ namespace Cordyceps.Tools.Unified
                 if (side.Trim().Equals("output", StringComparison.OrdinalIgnoreCase))
                     isInput = false;
                 else if (!side.Trim().Equals("input", StringComparison.OrdinalIgnoreCase))
-                    return ToolHelpers.ErrorResponse($"Invalid side: {side}. Use 'input' or 'output'");
+                    return ResponseHelpers.ErrorResponse($"Invalid side: {side}. Use 'input' or 'output'");
             }
 
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var obj, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var target = ToolHelpers.ResolveParamOnObject(obj, param, isInput, "modify", "param", out var resolveError);
                 if (target == null)
-                    return ToolHelpers.ErrorResponse(resolveError);
+                    return ResponseHelpers.ErrorResponse(resolveError);
 
                 var ownExpression = ParamExpression.Of(target);
                 if (!DataModifiers.TryFit(requested, takesExpression: ownExpression != null,
                         () => DataModifiers.NoExpressionError(target.Name, target.GetType().Name, ExpressionComponent.Is(obj)),
                         out var plan, out var expressionError))
-                    return ToolHelpers.ErrorResponse(expressionError);
+                    return ResponseHelpers.ErrorResponse(expressionError);
 
                 var before = ToolHelpers.BuildModifierInfo(target);
 

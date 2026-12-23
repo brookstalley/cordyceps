@@ -29,11 +29,11 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var validationError = PlaceImageValidation.Validate(path, width, height);
                 if (validationError != null)
-                    return ToolHelpers.ErrorResponse(validationError);
+                    return ResponseHelpers.ErrorResponse(validationError);
 
                 // Resolve the destination layer (current layer when none specified).
                 int layerIndex = doc.Layers.CurrentLayerIndex;
@@ -43,7 +43,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     if (!LayerTarget.TryResolve(layers, layer, createIfMissing: true,
                             out var target, out createdLayers, out var layerError))
-                        return ToolHelpers.ErrorResponse(layerError);
+                        return ResponseHelpers.ErrorResponse(layerError);
                     layerIndex = target.Index;
                 }
 
@@ -67,7 +67,7 @@ namespace Cordyceps.Tools.Unified
                 if (objectId == Guid.Empty)
                 {
                     LayerTarget.Discard(layers, createdLayers);
-                    return ToolHelpers.ErrorResponse("AddPictureFrame failed to create the object");
+                    return ResponseHelpers.ErrorResponse("AddPictureFrame failed to create the object");
                 }
 
                 // Runs AFTER the new add succeeded, so a failed add never destroys the old picture.

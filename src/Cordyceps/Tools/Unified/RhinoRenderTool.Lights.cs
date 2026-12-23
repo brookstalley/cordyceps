@@ -19,25 +19,25 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 // 'type' and 'location' presence is enforced upstream by ValidateAction
                 // (they are Required params for light_add).
 
                 if (!ToolHelpers.TryParsePoint3d(location, out var loc))
-                    return ToolHelpers.ErrorResponse($"Invalid location: {location} (expected 'x,y,z')");
+                    return ResponseHelpers.ErrorResponse($"Invalid location: {location} (expected 'x,y,z')");
 
                 Point3d tgt = Point3d.Origin;
                 if (!string.IsNullOrEmpty(target))
                 {
                     if (!ToolHelpers.TryParsePoint3d(target, out tgt))
-                        return ToolHelpers.ErrorResponse($"Invalid target: {target} (expected 'x,y,z')");
+                        return ResponseHelpers.ErrorResponse($"Invalid target: {target} (expected 'x,y,z')");
                 }
 
                 // SpotAngleRadians contract is 0 to pi/2 (0 to 90 degrees); validate in degrees
                 // before converting.
                 if (!double.IsNaN(spotAngle) && (spotAngle <= 0 || spotAngle > 90))
-                    return ToolHelpers.ErrorResponse($"Invalid spotAngle: {spotAngle} (must be > 0 and <= 90 degrees)");
+                    return ResponseHelpers.ErrorResponse($"Invalid spotAngle: {spotAngle} (must be > 0 and <= 90 degrees)");
 
                 var light = new Light();
                 var lightTypeLower = lightType.ToLowerInvariant();
@@ -55,7 +55,7 @@ namespace Cordyceps.Tools.Unified
                             tgt = new Point3d(loc.X, loc.Y, 0); // Default to looking down
                         var spotDir = tgt - loc;
                         if (spotDir.IsZero)
-                            return ToolHelpers.ErrorResponse(
+                            return ResponseHelpers.ErrorResponse(
                                 "Spot light direction is zero-length: target equals location. " +
                                 "Note: with no target, a spot light aims straight down at z=0, so a spot placed AT z=0 needs an explicit target — pass target='x,y,z' distinct from location.");
                         light.Direction = spotDir;
@@ -74,20 +74,20 @@ namespace Cordyceps.Tools.Unified
                             tgt = Point3d.Origin;
                         var dir = tgt - loc;
                         if (dir.IsZero)
-                            return ToolHelpers.ErrorResponse(
+                            return ResponseHelpers.ErrorResponse(
                                 "Directional light direction is zero-length: target equals location. " +
                                 "Note: with no target, a directional light aims at the world origin, so a directional light placed AT the origin needs an explicit target — pass target='x,y,z' distinct from location.");
                         light.Direction = dir;
                         break;
                     default:
-                        return ToolHelpers.ErrorResponse($"Invalid type: '{lightType}'. Use: point, spot, directional");
+                        return ResponseHelpers.ErrorResponse($"Invalid type: '{lightType}'. Use: point, spot, directional");
                 }
 
                 // Set color if provided
                 if (!string.IsNullOrEmpty(color))
                 {
-                    if (!ToolHelpers.TryParseColor(color, out var lightColor))
-                        return ToolHelpers.ErrorResponse($"Invalid color: {color}");
+                    if (!ParseHelpers.TryParseColor(color, out var lightColor))
+                        return ResponseHelpers.ErrorResponse($"Invalid color: {color}");
                     light.Diffuse = lightColor;
                 }
                 else
@@ -107,7 +107,7 @@ namespace Cordyceps.Tools.Unified
 
                 var index = doc.Lights.Add(light);
                 if (index < 0)
-                    return ToolHelpers.ErrorResponse("Failed to add light");
+                    return ResponseHelpers.ErrorResponse("Failed to add light");
 
                 var lightObj = doc.Lights[index];
                 doc.Views.Redraw();
@@ -119,7 +119,7 @@ namespace Cordyceps.Tools.Unified
                     name = light.Name ?? "",
                     lightType = lightTypeLower,
                     location = $"{light.Location.X:F3},{light.Location.Y:F3},{light.Location.Z:F3}",
-                    color = ToolHelpers.ColorToHex(light.Diffuse),
+                    color = ParseHelpers.ColorToHex(light.Diffuse),
                     intensity = light.Intensity,
                     enabled = light.IsEnabled
                 });
@@ -132,7 +132,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var lights = new List<object>();
                 foreach (var lightObj in doc.Lights)
@@ -146,7 +146,7 @@ namespace Cordyceps.Tools.Unified
                         ["name"] = light.Name ?? "",
                         ["lightType"] = GetLightTypeName(light.LightStyle),
                         ["location"] = $"{light.Location.X:F3},{light.Location.Y:F3},{light.Location.Z:F3}",
-                        ["color"] = ToolHelpers.ColorToHex(light.Diffuse),
+                        ["color"] = ParseHelpers.ColorToHex(light.Diffuse),
                         ["intensity"] = light.Intensity,
                         ["enabled"] = light.IsEnabled
                     };
@@ -180,34 +180,34 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // Validate every property up front so a bad value is a hard error instead of a
                 // silent per-light skip (consistent with layer_set).
                 var loc = Point3d.Unset;
                 if (!string.IsNullOrEmpty(location) && !ToolHelpers.TryParsePoint3d(location, out loc))
-                    return ToolHelpers.ErrorResponse($"Invalid location: {location} (expected 'x,y,z')");
+                    return ResponseHelpers.ErrorResponse($"Invalid location: {location} (expected 'x,y,z')");
 
                 var tgt = Point3d.Unset;
                 if (!string.IsNullOrEmpty(target) && !ToolHelpers.TryParsePoint3d(target, out tgt))
-                    return ToolHelpers.ErrorResponse($"Invalid target: {target} (expected 'x,y,z')");
+                    return ResponseHelpers.ErrorResponse($"Invalid target: {target} (expected 'x,y,z')");
 
                 var lightColor = System.Drawing.Color.Empty;
-                if (!string.IsNullOrEmpty(color) && !ToolHelpers.TryParseColor(color, out lightColor))
-                    return ToolHelpers.ErrorResponse($"Invalid color: {color}");
+                if (!string.IsNullOrEmpty(color) && !ParseHelpers.TryParseColor(color, out lightColor))
+                    return ResponseHelpers.ErrorResponse($"Invalid color: {color}");
 
                 // SpotAngleRadians contract is 0 to pi/2 (0 to 90 degrees).
                 if (!double.IsNaN(spotAngle) && (spotAngle <= 0 || spotAngle > 90))
-                    return ToolHelpers.ErrorResponse($"Invalid spotAngle: {spotAngle} (must be > 0 and <= 90 degrees)");
+                    return ResponseHelpers.ErrorResponse($"Invalid spotAngle: {spotAngle} (must be > 0 and <= 90 degrees)");
 
                 bool anyProperty = !string.IsNullOrEmpty(location) || !string.IsNullOrEmpty(target) ||
                                    !string.IsNullOrEmpty(color) || !double.IsNaN(intensity) ||
                                    !double.IsNaN(spotAngle) || enabled.HasValue;
                 if (!anyProperty)
-                    return ToolHelpers.ErrorResponse("light_set requires at least one property to change: location, target, color, intensity, spotAngle, enabled");
+                    return ResponseHelpers.ErrorResponse("light_set requires at least one property to change: location, target, color, intensity, spotAngle, enabled");
 
                 var modified = new List<string>();
                 var outcome = new BulkOutcome(BulkAction.LightSet);
@@ -282,10 +282,10 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // The table deletes by index. -1 marks an id that names no light.
                 var indexOf = guids.Distinct().ToDictionary(guid => guid, guid =>

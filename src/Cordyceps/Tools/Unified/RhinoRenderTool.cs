@@ -447,7 +447,7 @@ namespace Cordyceps.Tools.Unified
             var skylightEnabledFlag = flags.Read("skylightEnabled", skylightEnabled);
             var enabledFlag = flags.Read("enabled", enabled);
             if (flags.Error != null)
-                return ToolHelpers.ErrorResponse(flags.Error);
+                return ResponseHelpers.ErrorResponse(flags.Error);
 
             return action.ToLowerInvariant() switch
             {
@@ -494,11 +494,11 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var targetView = GetView(doc, view);
                 if (targetView == null)
-                    return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
+                    return ResponseHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
                 if (!string.IsNullOrEmpty(mode))
                 {
@@ -507,7 +507,7 @@ namespace Cordyceps.Tools.Unified
                     if (displayMode == null)
                     {
                         var avail = string.Join(", ", DisplayModeDescription.GetDisplayModes().Select(m => m.EnglishName));
-                        return ToolHelpers.ErrorResponse($"Mode '{mode}' not found. Available: {avail}");
+                        return ResponseHelpers.ErrorResponse($"Mode '{mode}' not found. Available: {avail}");
                     }
                     targetView.ActiveViewport.DisplayMode = displayMode;
                     doc.Views.Redraw();
@@ -530,11 +530,11 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var targetView = GetView(doc, view);
                 if (targetView == null)
-                    return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
+                    return ResponseHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
                 var vp = targetView.ActiveViewport;
                 string appliedPreset = null;
@@ -553,13 +553,13 @@ namespace Cordyceps.Tools.Unified
                     if (!string.IsNullOrEmpty(location))
                     {
                         if (!ToolHelpers.TryParsePoint3d(location, out var loc))
-                            return ToolHelpers.ErrorResponse($"Invalid location: {location}");
+                            return ResponseHelpers.ErrorResponse($"Invalid location: {location}");
                         newLoc = loc;
                     }
                     if (!string.IsNullOrEmpty(target))
                     {
                         if (!ToolHelpers.TryParsePoint3d(target, out var tgt))
-                            return ToolHelpers.ErrorResponse($"Invalid target: {target}");
+                            return ResponseHelpers.ErrorResponse($"Invalid target: {target}");
                         newTgt = tgt;
                     }
 
@@ -635,7 +635,7 @@ namespace Cordyceps.Tools.Unified
                     direction = new Vector3d(1, -1, 1);
                     break;
                 default:
-                    return ToolHelpers.ErrorResponse($"Invalid preset: '{preset}'. Valid: top, bottom, front, back, left, right, perspective, iso_nw, iso_ne, iso_sw, iso_se");
+                    return ResponseHelpers.ErrorResponse($"Invalid preset: '{preset}'. Valid: top, bottom, front, back, left, right, perspective, iso_nw, iso_ne, iso_sw, iso_se");
             }
 
             // Set perspective and position camera
@@ -656,19 +656,19 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var targetView = GetView(doc, view);
                 if (targetView == null)
-                    return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
+                    return ResponseHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
                 BulkOutcome fitted = null;
                 if (!string.IsNullOrEmpty(ids))
                 {
-                    if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
-                        return ToolHelpers.ErrorResponse(error);
+                    if (!ParseHelpers.TryParseGuidArray(ids, out var guids, out var error))
+                        return ResponseHelpers.ErrorResponse(error);
                     if (guids.Count == 0)
-                        return ToolHelpers.ErrorResponse("zoom needs at least one id in ids; leave ids out to zoom to everything");
+                        return ResponseHelpers.ErrorResponse("zoom needs at least one id in ids; leave ids out to zoom to everything");
 
                     fitted = RhinoSceneTool.Measure(doc, BulkAction.Zoom, guids, out var bbox);
                     if (!fitted.ChangedAny)
@@ -713,7 +713,7 @@ namespace Cordyceps.Tools.Unified
             var countError = WholeArguments.AtLeast("wait", wait, 1, 0, "Leave it out to read the render's status without waiting.")
                 ?? WholeArguments.AtLeast("timeout", timeout, 1, 30, "Leave it out for 30 seconds.");
             if (countError != null)
-                return ToolHelpers.ErrorResponse(countError);
+                return ResponseHelpers.ErrorResponse(countError);
 
             if (wait > 0)
             {
@@ -725,16 +725,16 @@ namespace Cordyceps.Tools.Unified
                 {
                     var doc = RhinoDoc.ActiveDoc;
                     if (doc == null)
-                        return ToolHelpers.ErrorResponse("No active Rhino document");
+                        return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                     var targetView = GetView(doc, view);
                     if (targetView == null)
-                        return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
+                        return ResponseHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
                     var vp = targetView.ActiveViewport;
                     bool isRaytraced = vp.DisplayMode?.EnglishName?.Equals("Raytraced", StringComparison.OrdinalIgnoreCase) ?? false;
                     if (!isRaytraced)
-                        return ToolHelpers.ErrorResponse(
+                        return ResponseHelpers.ErrorResponse(
                             $"View '{vp.Name}' is not in Raytraced display mode (current: {vp.DisplayMode?.EnglishName ?? "Unknown"}) — there are no render passes to wait for. Switch first with action='display', mode='Raytraced'.");
 
                     return null;
@@ -749,11 +749,11 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var targetView = GetView(doc, view);
                 if (targetView == null)
-                    return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
+                    return ResponseHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
                 var vp = targetView.ActiveViewport;
                 bool isRaytraced = vp.DisplayMode?.EnglishName?.Equals("Raytraced", StringComparison.OrdinalIgnoreCase) ?? false;

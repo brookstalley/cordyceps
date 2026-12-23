@@ -197,7 +197,7 @@ namespace Cordyceps.Tools.Unified
             var flags = new BoolArguments();
             bool clearBool = flags.Read("clear", clear) ?? false;
             if (flags.Error != null)
-                return ToolHelpers.ErrorResponse(flags.Error);
+                return ResponseHelpers.ErrorResponse(flags.Error);
 
             return action.ToLowerInvariant() switch
             {
@@ -243,7 +243,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 return StatusView.Reply(CanvasReader.Read(doc, CanvasDetail.Full, keepUnreadable: true), category).ToString(Formatting.None);
             });
@@ -254,7 +254,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponent(_context, id, out var obj, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var outputs = new List<object>();
                 IEnumerable<IGH_Param> outParams = obj is IGH_Component comp ? comp.Params.Output
@@ -274,12 +274,12 @@ namespace Cordyceps.Tools.Unified
         {
             // Asked before the canvas is read: a bad argument should not cost a full read.
             if (!TraceView.TryParseDirection(direction, out _, out var directionError))
-                return ToolHelpers.ErrorResponse(directionError);
+                return ResponseHelpers.ErrorResponse(directionError);
 
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 return TraceView.Reply(CanvasReader.Read(doc, CanvasDetail.Full, keepUnreadable: true), id, direction, ToolHelpers.DefaultGroupRefusal).ToString(Formatting.None);
             });
@@ -290,7 +290,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
                 var unread = new UnreadObjects();
@@ -346,7 +346,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponent(_context, id, out var obj, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var outputs = new List<object>();
                 IEnumerable<IGH_Param> outParams = obj is IGH_Component comp ? comp.Params.Output
@@ -369,7 +369,7 @@ namespace Cordyceps.Tools.Unified
         {
             // Validate before GetEntries: clearing is a mutation and must not happen on a bad limit.
             if (!LimitRule.TryResolveLog(limit, out var count, out var limitError))
-                return ToolHelpers.ErrorResponse(limitError);
+                return ResponseHelpers.ErrorResponse(limitError);
 
             var entries = DebugLog.GetEntries(clear);
             var recent = entries.Count > count ? entries.GetRange(entries.Count - count, count) : entries;
@@ -396,7 +396,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
                 var unread = new UnreadObjects();
@@ -456,7 +456,7 @@ namespace Cordyceps.Tools.Unified
 
                 var proxy = Instances.ComponentServer.ObjectProxies.FirstOrDefault(p => p.Guid == resolution.Match.Guid);
                 if (proxy == null)
-                    return ToolHelpers.ErrorResponse($"Component not found: {component}");
+                    return ResponseHelpers.ErrorResponse($"Component not found: {component}");
 
                 var inputs = new List<object>();
                 var outputs = new List<object>();

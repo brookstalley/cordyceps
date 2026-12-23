@@ -115,8 +115,9 @@ action's metadata and its code disagree.
 
 **Core/ToolHelpers.cs** - Shared document/component utilities used across every tool:
 active-document and component resolution, protected/infrastructure-id checks,
-component-info builders, JSON (de)serialization helpers, and
-`SuccessResponse`/`ErrorResponse` formatting.
+component-info builders, and the conversions to and from Rhino types. The host-free parsers
+(GUIDs, JSON lists, colours, booleans) are `Core/ParseHelpers.cs`, and the reply shapes
+(`SuccessResponse`, `ErrorResponse`) are `Core/ResponseHelpers.cs`; tools call those directly.
 
 **Core/SolveCoordinator.cs** - The one place Cordyceps starts a Grasshopper solve, including the
 solve an edit schedules when it commits. It expires

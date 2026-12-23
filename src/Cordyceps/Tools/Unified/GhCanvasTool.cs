@@ -529,8 +529,8 @@ namespace Cordyceps.Tools.Unified
             if (string.Equals(action, "preview", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(action, "enable", StringComparison.OrdinalIgnoreCase))
             {
-                if (!ToolHelpers.TryParseBool(enabled, out enabledBool))
-                    return ToolHelpers.ErrorResponse(BoolArguments.Unreadable("enabled", enabled));
+                if (!ParseHelpers.TryParseBool(enabled, out enabledBool))
+                    return ResponseHelpers.ErrorResponse(BoolArguments.Unreadable("enabled", enabled));
             }
 
             // Dispatch to action handler
@@ -585,7 +585,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var add = PlanAdd(type, x, y, nickname, min, max, value, decimals, catalog: null, out _, out var refusal);
                 if (add == null)
@@ -618,7 +618,7 @@ namespace Cordyceps.Tools.Unified
             double min, double max, string value, int decimals, TypeCatalog catalog, out string argument, out string refusal)
         {
             var positionError = CanvasPosition.Refusal(out argument, ("x", x), ("y", y));
-            refusal = positionError == null ? null : ToolHelpers.ErrorResponse(positionError);
+            refusal = positionError == null ? null : ResponseHelpers.ErrorResponse(positionError);
             if (refusal != null) return null;
 
             var (component, resolution, typeError) = ComponentRegistry.TryCreate(type, catalog);
@@ -649,7 +649,7 @@ namespace Cordyceps.Tools.Unified
                 if (sliderPlan.Error != null)
                 {
                     argument = sliderPlan.ErrorArgument;
-                    refusal = ToolHelpers.ErrorResponse(sliderPlan.Error);
+                    refusal = ResponseHelpers.ErrorResponse(sliderPlan.Error);
                     return null;
                 }
             }
@@ -748,14 +748,14 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 List<string> idList;
                 if (!string.IsNullOrEmpty(ids))
                 {
                     try { idList = JsonConvert.DeserializeObject<List<string>>(ids); }
-                    catch (JsonException ex) { return ToolHelpers.ErrorResponse($"Invalid ids format: {ex.Message}"); }
-                    if (idList == null) return ToolHelpers.ErrorResponse("Invalid ids format: expected a JSON array");
+                    catch (JsonException ex) { return ResponseHelpers.ErrorResponse($"Invalid ids format: {ex.Message}"); }
+                    if (idList == null) return ResponseHelpers.ErrorResponse("Invalid ids format: expected a JSON array");
                 }
                 else if (!string.IsNullOrEmpty(id))
                 {
@@ -763,7 +763,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 else
                 {
-                    return ToolHelpers.ErrorResponse(LookupError.Named(LookupCode.IdRequired, "Either 'id' or 'ids' is required"));
+                    return ResponseHelpers.ErrorResponse(LookupError.Named(LookupCode.IdRequired, "Either 'id' or 'ids' is required"));
                 }
 
                 // Pass 1: every id resolves against one lookup before the first removal, so a bad or
@@ -805,25 +805,25 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 List<MoveEntry> entries;
                 if (!string.IsNullOrEmpty(moves))
                 {
                     // Names stay text (a nickname can look like a date); see Core/BulkEntries.
                     if (!BulkEntries.TryParseMoves(moves, out entries, out var movesError))
-                        return ToolHelpers.ErrorResponse(movesError);
+                        return ResponseHelpers.ErrorResponse(movesError);
                 }
                 else if (!string.IsNullOrEmpty(id) && !double.IsNaN(x) && !double.IsNaN(y))
                 {
                     var positionError = CanvasPosition.Refusal(("x", x), ("y", y));
                     if (positionError != null)
-                        return ToolHelpers.ErrorResponse(positionError);
+                        return ResponseHelpers.ErrorResponse(positionError);
                     entries = new List<MoveEntry> { new MoveEntry(id, x, y, null) };
                 }
                 else
                 {
-                    return ToolHelpers.ErrorResponse("Provide 'id'+'x'+'y' for single move, or 'moves' array for bulk");
+                    return ResponseHelpers.ErrorResponse("Provide 'id'+'x'+'y' for single move, or 'moves' array for bulk");
                 }
 
                 // Pass 1: resolve every entry's id against one lookup, before anything moves. Each
@@ -888,9 +888,9 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
                 if (!ToolHelpers.TryGetUnprotectedObject(new ObjectLookup(doc), id, out var component, out var lookupError))
-                    return ToolHelpers.ErrorResponse(lookupError);
+                    return ResponseHelpers.ErrorResponse(lookupError);
 
                 string Reply() => JsonConvert.SerializeObject(new { success = true, id = component.InstanceGuid.ToString(), nickname });
 
@@ -914,7 +914,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 return ListView.FindReply(CanvasReader.Read(doc, CanvasDetail.Listing), nickname, exact).ToString(Formatting.None);
             });
@@ -924,7 +924,7 @@ namespace Cordyceps.Tools.Unified
         {
             var limitError = WholeArguments.AtLeast("limit", limit, 1, 50, "Leave it out for 50.");
             if (limitError != null)
-                return ToolHelpers.ErrorResponse(limitError);
+                return ResponseHelpers.ErrorResponse(limitError);
 
             return _context.ExecuteOnUiThread(() =>
             {
@@ -962,14 +962,14 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 HashSet<Guid> groupMemberIds = null;
                 if (!string.IsNullOrEmpty(group))
                 {
                     // The group's exact name (ordinal), full GUID or 8+ hex GUID prefix; never a substring.
                     if (!ToolHelpers.TryGetUnprotectedGroup(new ObjectLookup(doc), group, out var targetGroup, out var groupError))
-                        return ToolHelpers.ErrorResponse(groupError);
+                        return ResponseHelpers.ErrorResponse(groupError);
                     groupMemberIds = new HashSet<Guid>(targetGroup.ObjectIDs ?? new List<Guid>());
                 }
 
@@ -982,7 +982,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedObject(_context, id, out var obj, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var info = ToolHelpers.BuildFullComponentInfo(obj, includeSuccess: true);
                 return JsonConvert.SerializeObject(info);
@@ -994,7 +994,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedObject(_context, id, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var bounds = component.Attributes.Bounds;
                 var pivot = component.Attributes.Pivot;
@@ -1016,7 +1016,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var unread = new UnreadObjects();
                 var placed = ToolHelpers.PlacedObjects(doc, unread, includeGroups: false);
@@ -1031,11 +1031,11 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var positionError = CanvasPosition.Refusal(("x", x), ("y", y));
                 if (positionError != null)
-                    return ToolHelpers.ErrorResponse(positionError);
+                    return ResponseHelpers.ErrorResponse(positionError);
 
                 var panel = new GH_Panel();
                 panel.CreateAttributes();
@@ -1072,14 +1072,14 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(Rhino.RhinoDoc.ActiveDoc, "bake", () =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponent(_context, id, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (!(component is IGH_Component ghComp) || ghComp.Params.Output.Count == 0)
-                    return ToolHelpers.ErrorResponse("Component has no bakeable outputs");
+                    return ResponseHelpers.ErrorResponse("Component has no bakeable outputs");
 
                 var rhinoDoc = Rhino.RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 // Find or create the layer; with none named, the current one, where Rhino puts any new object.
                 int layerIndex = rhinoDoc.Layers.CurrentLayerIndex;
@@ -1090,7 +1090,7 @@ namespace Cordyceps.Tools.Unified
                     {
                         layerIndex = rhinoDoc.Layers.Add(layer, System.Drawing.Color.Black);
                         if (layerIndex < 0)
-                            return ToolHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create', name='...'), one level at a time with parent='...' when it is nested, then bake again.");
+                            return ResponseHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create', name='...'), one level at a time with parent='...' when it is nested, then bake again.");
                     }
                 }
 
@@ -1162,11 +1162,11 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
-                    return ToolHelpers.ErrorResponse(canvasError);
+                    return ResponseHelpers.ErrorResponse(canvasError);
 
                 var doc = canvas.Document;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse(DocumentRefusal.NoDocument);
+                    return ResponseHelpers.ErrorResponse(DocumentRefusal.NoDocument);
 
                 RectangleF bounds;
                 var unread = new UnreadObjects();
@@ -1175,7 +1175,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     // Zoom to specific component
                     if (!ToolHelpers.TryGetUnprotectedObject(_context, id, out var component, out var error))
-                        return ToolHelpers.ErrorResponse(error);
+                        return ResponseHelpers.ErrorResponse(error);
 
                     bounds = component.Attributes.Bounds;
                     bounds.Inflate(padding, padding);
@@ -1186,7 +1186,7 @@ namespace Cordyceps.Tools.Unified
                     var extent = LayoutView.Extent(ToolHelpers.PlacedObjects(doc, unread, includeGroups: true), padding, unread);
                     ToolHelpers.LogReadFailures(unread.Failures);
                     if (extent == null)
-                        return ToolHelpers.ErrorResponse(LayoutView.NothingToZoomTo(unread));
+                        return ResponseHelpers.ErrorResponse(LayoutView.NothingToZoomTo(unread));
                     bounds = extent.Value;
                 }
 
@@ -1223,7 +1223,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
-                    return ToolHelpers.ErrorResponse(canvasError);
+                    return ResponseHelpers.ErrorResponse(canvasError);
 
                 // If no parameters provided, return current view state
                 if (double.IsNaN(centerX) && double.IsNaN(centerY) && double.IsNaN(zoom))
@@ -1244,7 +1244,7 @@ namespace Cordyceps.Tools.Unified
 
                 var centerError = CanvasPosition.Refusal(("centerX", centerX), ("centerY", centerY));
                 if (centerError != null)
-                    return ToolHelpers.ErrorResponse(centerError);
+                    return ResponseHelpers.ErrorResponse(centerError);
 
                 // Set view parameters
                 var newCenter = canvas.Viewport.MidPoint;

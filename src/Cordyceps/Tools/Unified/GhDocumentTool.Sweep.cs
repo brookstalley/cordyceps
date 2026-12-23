@@ -34,10 +34,10 @@ namespace Cordyceps.Tools.Unified
         private string ActionSweep(string control, string values, string read, string allowSideEffects, int timeoutSeconds)
         {
             if (!SweepPlan.TryParseValues(values, out var texts, out var error) || !SweepPlan.TryParseReads(read, out var targets, out error))
-                return ToolHelpers.ErrorResponse(error);
+                return ResponseHelpers.ErrorResponse(error);
             bool allowed = false;
-            if (allowSideEffects != null && !ToolHelpers.TryParseBool(allowSideEffects, out allowed))
-                return ToolHelpers.ErrorResponse(BoolArguments.Unreadable("allowSideEffects", allowSideEffects));
+            if (allowSideEffects != null && !ParseHelpers.TryParseBool(allowSideEffects, out allowed))
+                return ResponseHelpers.ErrorResponse(BoolArguments.Unreadable("allowSideEffects", allowSideEffects));
 
             // As recompute: behind a running solve or a dialog, no step could say what it measured.
             var liveness = SolverState.Shared.Derive();
@@ -54,24 +54,24 @@ namespace Cordyceps.Tools.Unified
             var refused = _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var noDocument))
-                    return ToolHelpers.ErrorResponse(noDocument);
+                    return ResponseHelpers.ErrorResponse(noDocument);
 
                 var lookup = new ObjectLookup(doc);
                 if (!ToolHelpers.TryGetUnprotectedComponent(lookup, control, out var obj, out var controlError, worksOn: "sweep sets a control"))
-                    return ToolHelpers.ErrorResponse(controlError.In("control", "control"));
+                    return ResponseHelpers.ErrorResponse(controlError.In("control", "control"));
                 if (!GhControl.TryFor(obj, out var swept, out var problem))
-                    return ToolHelpers.ErrorResponse($"control: {problem}");
+                    return ResponseHelpers.ErrorResponse($"control: {problem}");
 
                 // Every control is an active object: a parameter, or the Expression component.
                 var active = (IGH_ActiveObject)obj;
                 problem = SweepPlan.ControlRefusal(obj.NickName, doc.Owner != null, active.Locked, obj is IGH_Param param && param.SourceCount > 0);
                 if (problem != null)
-                    return ToolHelpers.ErrorResponse(problem);
+                    return ResponseHelpers.ErrorResponse(problem);
 
                 if (!TryResolveReads(lookup, targets, out var reads, out var readError))
-                    return ToolHelpers.ErrorResponse(readError);
+                    return ResponseHelpers.ErrorResponse(readError);
                 if (!SweepPlan.TryPlan(swept, texts, out steps, out problem))
-                    return ToolHelpers.ErrorResponse(problem);
+                    return ResponseHelpers.ErrorResponse(problem);
 
                 // Grasshopper's own walk, not the one behind trace: that one stops at a depth limit and
                 // leaves out the Cordyceps component, and here either would be a silent miss.
@@ -98,7 +98,7 @@ namespace Cordyceps.Tools.Unified
                 // Last, so that a refusal above never has to give it back; and before the original is
                 // read, because an earlier sweep may still be about to put its own back.
                 if (!SweepGate.Shared.TryEnter(obj.NickName, out problem))
-                    return ToolHelpers.ErrorResponse(problem);
+                    return ResponseHelpers.ErrorResponse(problem);
                 bool ready = false;
                 try
                 {

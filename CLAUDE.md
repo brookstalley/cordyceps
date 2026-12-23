@@ -61,7 +61,7 @@ public string MyNewTool(
     {
         // Resolve and validate first: a refusal returns before anything changes.
         if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var obj, out var error))
-            return ToolHelpers.ErrorResponse(error);
+            return ResponseHelpers.ErrorResponse(error);
         return _context.Edit(doc, EditReplies.RecordName("my_tool", "rename"), tx =>
         {
             tx.RecordNickName(obj);   // record, then mutate

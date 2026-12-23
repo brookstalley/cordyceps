@@ -4,11 +4,10 @@ using Newtonsoft.Json;
 namespace Cordyceps.Core
 {
     /// <summary>
-    /// Host-free JSON response formatting shared by every MCP tool. Extracted from
-    /// <see cref="ToolHelpers"/> so the response shape can be unit-tested — this file is
-    /// linked directly into Cordyceps.Tests, so it must stay free of Grasshopper/Rhino/DebugLog
-    /// dependencies (BCL + Newtonsoft only).
-    /// <see cref="ToolHelpers"/> keeps thin forwarders so existing call sites are unchanged.
+    /// Host-free JSON response formatting shared by every MCP tool, which calls it directly. This
+    /// file is linked into Cordyceps.Tests so the response shape is unit-tested, so it must stay
+    /// free of Grasshopper/Rhino/DebugLog dependencies (BCL + Newtonsoft only). One name per
+    /// reply shape: a second copy elsewhere would take a fix made here without saying so.
     /// </summary>
     public static class ResponseHelpers
     {

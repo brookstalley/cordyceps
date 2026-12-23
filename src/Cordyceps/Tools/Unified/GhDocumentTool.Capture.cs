@@ -27,11 +27,11 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
-                    return ToolHelpers.ErrorResponse(canvasError);
+                    return ResponseHelpers.ErrorResponse(canvasError);
 
                 var doc = canvas.Document;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse(DocumentRefusal.NoDocument);
+                    return ResponseHelpers.ErrorResponse(DocumentRefusal.NoDocument);
 
                 var actualPath = path ?? GetTempImagePath("canvas", ".png");
 
@@ -40,7 +40,7 @@ namespace Cordyceps.Tools.Unified
                     EnsureDirectory(actualPath);
                     var format = GetImageFormat(actualPath);
                     if (format == null)
-                        return ToolHelpers.ErrorResponse("Unsupported format. Use .png, .jpg, .bmp");
+                        return ResponseHelpers.ErrorResponse("Unsupported format. Use .png, .jpg, .bmp");
 
                     Bitmap bitmap;
                     var unread = new UnreadObjects();
@@ -61,14 +61,14 @@ namespace Cordyceps.Tools.Unified
                     }
 
                     if (bitmap == null)
-                        return ToolHelpers.ErrorResponse("Canvas capture returned black image. Ensure the Grasshopper window is visible and not minimized.");
+                        return ResponseHelpers.ErrorResponse("Canvas capture returned black image. Ensure the Grasshopper window is visible and not minimized.");
 
                     // try/finally so the bitmap is disposed even when Save throws (the outer
                     // catch turns that into an error response).
                     try
                     {
                         if (!_context.TryCheckPin(out var movedError))
-                            return ToolHelpers.ErrorResponse(movedError);
+                            return ResponseHelpers.ErrorResponse(movedError);
 
                         bitmap.Save(actualPath, format);
                         var result = new Dictionary<string, object>
@@ -90,7 +90,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 catch (Exception ex)
                 {
-                    return ToolHelpers.ErrorResponse($"Capture failed: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Capture failed: {ex.Message}");
                 }
             });
         }
@@ -100,18 +100,18 @@ namespace Cordyceps.Tools.Unified
             var sizeError = WholeArguments.AtLeast("width", width, 1, 0, "Leave it out for the viewport's own width.")
                 ?? WholeArguments.AtLeast("height", height, 1, 0, "Leave it out for the viewport's own height.");
             if (sizeError != null)
-                return ToolHelpers.ErrorResponse(sizeError);
+                return ResponseHelpers.ErrorResponse(sizeError);
 
             return _context.ExecuteOnUiThread(() =>
             {
                 // The viewport is Rhino's, but what an agent reads in the picture is the focused
                 // definition's preview, so a pin to another definition refuses it.
                 if (!_context.TryCheckPin(out var pinError))
-                    return ToolHelpers.ErrorResponse(pinError);
+                    return ResponseHelpers.ErrorResponse(pinError);
 
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var actualPath = path ?? GetTempImagePath("viewport", ".png");
 
@@ -120,7 +120,7 @@ namespace Cordyceps.Tools.Unified
                     EnsureDirectory(actualPath);
                     var format = GetImageFormat(actualPath);
                     if (format == null)
-                        return ToolHelpers.ErrorResponse("Unsupported format. Use .png, .jpg, .bmp");
+                        return ResponseHelpers.ErrorResponse("Unsupported format. Use .png, .jpg, .bmp");
 
                     RhinoView targetView = null;
                     if (!string.IsNullOrEmpty(view))
@@ -130,7 +130,7 @@ namespace Cordyceps.Tools.Unified
                         if (targetView == null)
                         {
                             var avail = string.Join(", ", rhinoDoc.Views.Select(v => v.MainViewport.Name));
-                            return ToolHelpers.ErrorResponse($"View '{view}' not found. Available: {avail}");
+                            return ResponseHelpers.ErrorResponse($"View '{view}' not found. Available: {avail}");
                         }
                     }
                     else
@@ -139,7 +139,7 @@ namespace Cordyceps.Tools.Unified
                     }
 
                     if (targetView == null)
-                        return ToolHelpers.ErrorResponse("No active view");
+                        return ResponseHelpers.ErrorResponse("No active view");
 
                     Bitmap bitmap;
                     var displayMode = targetView.ActiveViewport.DisplayMode;
@@ -161,7 +161,7 @@ namespace Cordyceps.Tools.Unified
                     }
 
                     if (bitmap == null)
-                        return ToolHelpers.ErrorResponse("Failed to capture viewport");
+                        return ResponseHelpers.ErrorResponse("Failed to capture viewport");
 
                     // try/finally so the bitmap is disposed even when Save throws (the outer
                     // catch turns that into an error response).
@@ -186,7 +186,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 catch (Exception ex)
                 {
-                    return ToolHelpers.ErrorResponse($"Capture failed: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Capture failed: {ex.Message}");
                 }
             });
         }
@@ -196,16 +196,16 @@ namespace Cordyceps.Tools.Unified
             var regionError = CanvasPosition.Refusal(("xMin", left), ("yMin", top), ("xMax", right), ("yMax", bottom),
                 ("xMax - xMin", right - left), ("yMax - yMin", bottom - top));
             if (regionError != null)
-                return ToolHelpers.ErrorResponse(regionError);
+                return ResponseHelpers.ErrorResponse(regionError);
             float xMin = (float)left, yMin = (float)top, xMax = (float)right, yMax = (float)bottom;
 
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
-                    return ToolHelpers.ErrorResponse(canvasError);
+                    return ResponseHelpers.ErrorResponse(canvasError);
 
                 if (xMax <= xMin || yMax <= yMin)
-                    return ToolHelpers.ErrorResponse("Invalid region: xMax > xMin and yMax > yMin required");
+                    return ResponseHelpers.ErrorResponse("Invalid region: xMax > xMin and yMax > yMin required");
 
                 var actualPath = path ?? GetTempImagePath("region", ".png");
 
@@ -214,20 +214,20 @@ namespace Cordyceps.Tools.Unified
                     EnsureDirectory(actualPath);
                     var format = GetImageFormat(actualPath);
                     if (format == null)
-                        return ToolHelpers.ErrorResponse("Unsupported format. Use .png, .jpg, .bmp");
+                        return ResponseHelpers.ErrorResponse("Unsupported format. Use .png, .jpg, .bmp");
 
                     var bounds = new RectangleF(xMin, yMin, xMax - xMin, yMax - yMin);
                     var bitmap = CaptureCanvasRegion(canvas, bounds);
 
                     if (bitmap == null)
-                        return ToolHelpers.ErrorResponse("Region capture returned black image. Ensure the Grasshopper window is visible and not minimized.");
+                        return ResponseHelpers.ErrorResponse("Region capture returned black image. Ensure the Grasshopper window is visible and not minimized.");
 
                     // try/finally so the bitmap is disposed even when Save throws (the outer
                     // catch turns that into an error response).
                     try
                     {
                         if (!_context.TryCheckPin(out var movedError))
-                            return ToolHelpers.ErrorResponse(movedError);
+                            return ResponseHelpers.ErrorResponse(movedError);
 
                         bitmap.Save(actualPath, format);
                         var result = new
@@ -248,7 +248,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 catch (Exception ex)
                 {
-                    return ToolHelpers.ErrorResponse($"Capture failed: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Capture failed: {ex.Message}");
                 }
             });
         }
@@ -259,7 +259,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var views = rhinoDoc.Views.Select(v => new
                 {

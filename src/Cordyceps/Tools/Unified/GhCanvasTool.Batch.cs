@@ -31,11 +31,11 @@ namespace Cordyceps.Tools.Unified
             if (!string.IsNullOrEmpty(timeout))
             {
                 if (!SolvePolicy.TryParseTimeout(timeout, out var seconds, out var timeoutError, whenOmitted: "omit it to return without waiting for the solve"))
-                    return ToolHelpers.ErrorResponse(timeoutError);
+                    return ResponseHelpers.ErrorResponse(timeoutError);
                 wait = TimeSpan.FromSeconds(seconds);
             }
             if (!BatchRequest.TryParse(steps, out var list, out var stepsError))
-                return ToolHelpers.ErrorResponse(stepsError);
+                return ResponseHelpers.ErrorResponse(stepsError);
 
             Core.DebugLog.Info($"gh_canvas batch: {list.Count} steps");
 
@@ -46,7 +46,7 @@ namespace Cordyceps.Tools.Unified
             var reply = _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var planned = new BatchPlan(doc).Check(list, out var refusal);
                 if (planned == null)

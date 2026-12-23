@@ -50,7 +50,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var layers = doc.Layers
                     .Where(l => !l.IsDeleted)
@@ -75,10 +75,10 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("Layer name is required");
+                    return ResponseHelpers.ErrorResponse("Layer name is required");
 
                 var existingIndex = doc.Layers.FindByFullPath(name, -1);
                 if (existingIndex >= 0)
@@ -99,10 +99,10 @@ namespace Cordyceps.Tools.Unified
 
                 if (!string.IsNullOrEmpty(color))
                 {
-                    if (ToolHelpers.TryParseColor(color, out var parsedColor))
+                    if (ParseHelpers.TryParseColor(color, out var parsedColor))
                         layer.Color = parsedColor;
                     else
-                        return ToolHelpers.ErrorResponse($"Invalid color: {color}");
+                        return ResponseHelpers.ErrorResponse($"Invalid color: {color}");
                 }
 
                 if (!string.IsNullOrEmpty(parent))
@@ -115,13 +115,13 @@ namespace Cordyceps.Tools.Unified
                         parentIndex = parentLayer?.Index ?? -1;
                     }
                     if (parentIndex < 0)
-                        return ToolHelpers.ErrorResponse($"Parent layer '{parent}' not found");
+                        return ResponseHelpers.ErrorResponse($"Parent layer '{parent}' not found");
                     layer.ParentLayerId = doc.Layers[parentIndex].Id;
                 }
 
                 var index = doc.Layers.Add(layer);
                 if (index < 0)
-                    return ToolHelpers.ErrorResponse("Failed to create layer");
+                    return ResponseHelpers.ErrorResponse("Failed to create layer");
 
                 var created = doc.Layers[index];
                 return JsonConvert.SerializeObject(new
@@ -131,7 +131,7 @@ namespace Cordyceps.Tools.Unified
                     index,
                     name = created.Name,
                     fullPath = created.FullPath,
-                    color = ToolHelpers.ColorToHex(created.Color),
+                    color = ParseHelpers.ColorToHex(created.Color),
                     visible = created.IsVisible
                 });
             }));
@@ -143,18 +143,18 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("Layer name is required");
+                    return ResponseHelpers.ErrorResponse("Layer name is required");
 
                 var layerIndex = ResolveLayerIndex(doc, name, out var resolveError, out _);
                 if (layerIndex < 0)
-                    return ToolHelpers.ErrorResponse(resolveError);
+                    return ResponseHelpers.ErrorResponse(resolveError);
 
                 // Every value is parsed before any of them is applied.
                 if (!LayerSettings.TryParse(color, visible, locked, out var settings, out var valueError))
-                    return ToolHelpers.ErrorResponse(valueError);
+                    return ResponseHelpers.ErrorResponse(valueError);
 
                 var before = ReadLayer(doc, layerIndex);
 
@@ -199,14 +199,14 @@ namespace Cordyceps.Tools.Unified
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("Layer name is required");
+                    return ResponseHelpers.ErrorResponse("Layer name is required");
 
                 var layerIndex = ResolveLayerIndex(doc, name, out var resolveError, out _);
                 if (layerIndex < 0)
-                    return ToolHelpers.ErrorResponse(resolveError);
+                    return ResponseHelpers.ErrorResponse(resolveError);
 
                 var targetLayer = doc.Layers[layerIndex];
                 var layerName = targetLayer.Name;
@@ -237,7 +237,7 @@ namespace Cordyceps.Tools.Unified
                             !going.Contains(l.Index) && !l.IsDeleted);
 
                     if (destLayer == null)
-                        return ToolHelpers.ErrorResponse(
+                        return ResponseHelpers.ErrorResponse(
                             $"Cannot delete layer '{layerName}': no other layer exists to become current or receive its objects. Create another layer first.");
                 }
 
@@ -273,7 +273,7 @@ namespace Cordyceps.Tools.Unified
                 if (currentNeedsReplacement)
                 {
                     if (!doc.Layers.SetCurrentLayerIndex(destLayer.Index, true))
-                        return ToolHelpers.ErrorResponse(
+                        return ResponseHelpers.ErrorResponse(
                             $"Cannot delete layer '{layerName}': failed to change the current layer to '{destLayer.Name}'.");
                 }
 
