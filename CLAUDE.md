@@ -44,7 +44,8 @@ output, and what differs from its pytest-shaped instructions: read `docs/testing
   resolution or aliases there, not in the `ComponentRegistry` adapter.
 - Object and group ids resolve in `Core/Canvas/ObjectResolver.cs`. Change name resolution there,
   not at a call site.
-- New decision logic goes in a host-free `Core/` file linked into `Cordyceps.Tests`, with tests.
+- New decision logic goes in a host-free file linked into `Cordyceps.Tests`, with tests (not
+  every `Core/` file is host-free).
 - Tool methods return JSON strings with a `success` field (Newtonsoft.Json); log with
   `Core.DebugLog`. Component parameters can be referenced by name or 0-based index.
 

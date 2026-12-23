@@ -483,6 +483,10 @@ backlog_last_groomed_at: 2026-07-02
 # that performed it. Recovery of the pre-cutover file is via git history.
 backlog_service_repo: brookstalley/cordyceps
 
+# Norm registry ratification (/prawduct:doctor → Ratify Norms). The norms live in the artifacts'
+# `## Direction` sections and in project-preferences.md → Enforcement.
+norm_registry_ratified: 2026-12-23 — 17 norms ratified by the owner
+
 # =============================================================================
 # CHANGE LOG
 # =============================================================================

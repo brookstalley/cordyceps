@@ -13,9 +13,25 @@ The contract every Cordyceps user depends on: the MCP tools, their actions and p
 reply shape. Producers, consumers and the investigation a change owes are in
 `boundary-patterns.md` → MCP Tool / Action Contract.
 
-<!-- OPTIONAL norm home. One owner norm already governs this surface and lives in
-     project-preferences.md (few tools, many actions; owner, 2026-11-09). Other candidates are at
-     the end and bind only once ratified. -->
+## Direction
+
+The norms below bind this surface; the owner ratified them on 2026-12-23
+(`.prawduct/owner-rulings.md`). Two more govern it from `project-preferences.md`: few tools, many
+actions (owner, 2026-11-09), and the documentation audit. The rest of this file describes the
+surface as it is.
+
+- **Every tool reply is a JSON object with a boolean `success`; a tool failure is a normal result (`isError: true`), never thrown across the MCP boundary or turned into a JSON-RPC error, and it carries the message only, never a stack trace.**
+  Why: an agent reads every reply, success or failure, through one shape, and what is meant for the maintainer goes to the debug log (`project-state.yaml` → `design_decisions.error_handling_approach`; `project-preferences.md` → Architecture Patterns).
+  Status: steady-state
+- **Every input is resolved and validated before the first document change: a parse failure is an error, never an empty value; an argument the action does not take is refused; and a call over several ids reports each id's result, with `success: false` when any failed.**
+  Why: the 2026-07-02 janitor audit traced most of its high findings to one class of defect: calls that changed the document before finding they could not finish, read unparseable input as empty, or reported silent skips as success (`.claude/rules/learnings/core.md`).
+  Status: steady-state
+- **Agents do not call `gh_document undo` or `redo`; an agent restores state with `snapshot` and `revert`.**
+  Why: the undo list belongs to the human (owner, 2026-11-11, made permanent on 2026-12-23 in place of "for now").
+  Status: steady-state
+- **A tool is not renamed or removed without an owner decision; every breaking change ships with a `**Breaking:**` entry in `CHANGELOG.md` saying what changed and what to call instead; and there is no deprecation window.**
+  Why: the server, its schema and its instructions ship together in one `.gha` and clients read them live, so versioning is deferred (owner, 2026-11-11: "Deferral is OK. Our API is tightly coupled from client to server to MCP, and version mismatches are unlikely."); the CHANGELOG entry is what saved prompts and scripts have instead. The deferral's revisit trigger (§ Versioning) reopens this norm.
+  Status: steady-state
 
 ## Overview & Surface Type
 
@@ -302,10 +318,16 @@ never a stack trace. Two actions execute code by design (`gh_script set`/`config
 - **Correlation:** the JSON-RPC `id` is echoed exactly (including `"id": null`). No separate request
   id.
 
-## Norm candidates (not ratified)
+## Norm candidates (ruled on 2026-12-23)
+
+The owner ruled on these on 2026-12-23; what binds is the `## Direction` section above.
 
 1. Every tool reply is a JSON object with a boolean `success`, and every reply carries `status`.
+   — The `success` half is ratified as the reply contract (§ Direction); the `status` half in
+   `observability-strategy.md` § Direction.
 2. Tool failures are results, never protocol errors; the reply never carries a stack trace.
+   — Ratified as part of the reply contract (§ Direction).
 3. A change to a tool, action, parameter or reply field updates the server instructions,
    `action='help'`, the knowledge guides and the CHANGELOG in the same change (already a
-   preference row: the Documentation Audit).
+   preference row: the Documentation Audit). — Ratified; it lives in `project-preferences.md`
+   → Enforcement.

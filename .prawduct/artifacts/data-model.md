@@ -14,7 +14,14 @@ Cordyceps owns is a small amount of process-lifetime state that dies with Rhino,
 identifiers it uses to name host objects on the wire. Those identifiers are the part of this model
 that consumers depend on, so they get the most care below.
 
-<!-- OPTIONAL norm home. No norms are ratified yet; see "Norm candidates" at the end. -->
+## Direction
+
+The norm below binds this model; the owner ratified it on 2026-12-23 (`.prawduct/owner-rulings.md`).
+The rest of this file describes the model as it is.
+
+- **A name given for an object, group, port, component type, Rhino layer or Rhino material resolves exactly, case ignored, or the call refuses it; it never resolves by a partial or fuzzy match. Grasshopper object, group and component-type names resolve only in `src/Cordyceps/Core/Canvas/ObjectResolver.cs` and `src/Cordyceps/Core/Naming/TypeNameRule.cs`.**
+  Why: a guess acts on the wrong object without saying so, and the server has grown stricter, refusing what it used to guess at (`api-contract.md` § Deprecation & Compatibility); one resolver per kind of name keeps the rule in one place (`CLAUDE.md` → Rules for code changes). A refused object, group or type name carries a stable `code` and `candidates` (`api-contract.md` → Codes).
+  Status: steady-state
 
 ## Entities
 
@@ -125,8 +132,12 @@ reply and the object is named in `unread` (`UnreadObjects` in `Core/Canvas/NodeR
 `gh_inspect` `disconnected` and `reports`, `gh_canvas` `validate` and `zoom`, and `gh_document
 capture_canvas` walk the document themselves and name such an object in `unread` too.
 
-## Norm candidates (not ratified)
+## Norm candidates (ruled on 2026-12-23)
+
+The owner ruled on these on 2026-12-23; what binds is the `## Direction` section above.
 
 1. Cordyceps keeps no persisted format of its own; anything that must outlive Rhino is saved by
-   the human or by the host's own file format.
+   the human or by the host's own file format. — Not a norm, by the owner's choice: it stays a
+   description of the code.
 2. Object, group, port and type names resolve exactly or fail with candidates — never a guess.
+   — Ratified, extended to Rhino layer and material names (§ Direction).

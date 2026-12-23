@@ -13,7 +13,18 @@ mostly means **never make Rhino worse to use**: no hangs, no lost work, no surpr
 platform and Rhino version users have. Thousands of people rely on it (owner, 2026-11-11), so a
 regression is felt widely even though each install is single-user.
 
-<!-- OPTIONAL norm home. No norms are ratified yet; see "Norm candidates" at the end. -->
+## Direction
+
+The norms below bind these requirements; the owner ratified them on 2026-12-23
+(`.prawduct/owner-rulings.md`). The release gate is in `operational-spec.md` § Direction. The rest
+of this file describes the product as it is.
+
+- **No caller waits without a bound: a call waiting for another call's document work fails after 120 s with a busy error, a solve wait is caller-chosen (1–300 s, default 30 s) and holds no lock, and an edit schedules its solve rather than running it in the call.**
+  Why: one stuck operation once wedged every later request until Rhino restarted (`project-state.yaml` → `technical_decisions`, 2026-06-21); the owner confirmed the solve policy on 2026-11-11 (`build-plan-solve-policy.md` § Goals). The bound is on waiters, because the work holding the UI thread cannot be bounded: `RhinoApp.InvokeAndWait` cannot be cancelled.
+  Status: steady-state
+- **Every in-memory buffer or store that grows with use has a cap: request bodies (10 MB), the debug log (500 entries) and snapshots (20).**
+  Why: growth inside the Rhino process is invisible to the user until Rhino slows or fails, and snapshots are whole documents (`project-state.yaml` → `technical_decisions`, 2026-07-02). Files on disk, such as temp captures, are outside this norm.
+  Status: steady-state
 
 ## Responsiveness
 
@@ -76,17 +87,25 @@ This is the dimension where thousands of users matter most:
 | Other Grasshopper plugins | Components from any installed plugin can be added and wired | Best effort; third-party objects that do not save all their state may not undo exactly (CHANGELOG, Unreleased) |
 
 **Gap:** live-Rhino checks are queued per change (`.prawduct/operator-verification.md`, step 17 of
-`.prawduct/runbooks/ship-a-release.md`), but no release records a pass on both Windows and macOS
-against the current Rhino 8 service release. A two-row platform line in the release runbook is the
-cheapest guard.
+`.prawduct/runbooks/ship-a-release.md`). macOS live checks gate a release, and Windows is
+best-effort, recorded as unverified (`operational-spec.md` § Direction); the release runbook has no
+line yet where a release records either.
 
 ## Cost Constraints
 
 No hosting, no paid services: it runs on the user's machine and is distributed free through Yak and
 GitHub releases. The ongoing costs are CI minutes (GitHub Actions) and maintainer time.
 
-## Norm candidates (not ratified)
+## Norm candidates (ruled on 2026-12-23)
+
+The owner ruled on these on 2026-12-23; what binds is the `## Direction` section above.
 
 1. Nothing Cordyceps does may hang Rhino without a bound, and the liveness probe must always answer.
-2. Every buffer or store that grows with use has a cap (request size, log, snapshots).
+   — Not ratified as worded: work holding the UI thread cannot be bounded. Ratified instead as "no
+   caller waits without a bound" (§ Direction); the probe half is in `observability-strategy.md`
+   § Direction.
+2. Every buffer or store that grows with use has a cap (request size, log, snapshots). — Ratified,
+   scoped to in-memory stores (§ Direction).
 3. A release is not shipped until it has been run in live Rhino on both Windows and macOS.
+   — Replaced: macOS live checks gate a release and Windows is recorded as unverified
+   (`operational-spec.md` § Direction; owner, 2026-11-11, #91).

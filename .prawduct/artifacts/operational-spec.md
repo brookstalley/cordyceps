@@ -20,7 +20,17 @@ fleet. "Operations" here means two things:
 A defect cannot be rolled back centrally, because every install updates on its own schedule. So
 the operational weight sits on the release gate, not on recovery.
 
-<!-- OPTIONAL norm home. No norms are ratified yet; see "Norm candidates" at the end. -->
+## Direction
+
+The norms below bind operations; the owner ratified them on 2026-12-23 (`.prawduct/owner-rulings.md`).
+The rest of this file describes operations as they are.
+
+- **A release ships only after its live-Rhino checks pass on macOS; Windows is best-effort, and the release records it as unverified.**
+  Why: the maintainers cannot test on Windows, and the owner ruled that it must not block a release (owner, 2026-11-11: "yes we can't test on windows, and cannot block the release", #91); a Yak publish cannot be withdrawn, so the macOS gate carries the weight that recovery cannot.
+  Status: steady-state
+- **Releases and pre-releases go only through `scripts/release.sh`, which sets the version in `src/Cordyceps/Cordyceps.csproj`, `manifest.yml` and `CHANGELOG.md` together; no `.gha` is committed; and `develop → main` is a promotion the owner runs, onto a strict-protected `main`.**
+  Why: a hand bump left `manifest.yml` at 1.4.0 while 1.4.9 shipped, and a tracked `.gha` went stale on `develop` and was once shipped unbuilt (`.claude/rules/learnings/release.md`); the release stays with the owner (`project-preferences.md` → Workflow; owner, 2026-12-22).
+  Status: steady-state
 
 ## Deployment
 
@@ -103,7 +113,7 @@ is the right answer more often than not.
 **For a bad release:** fix forward. A Yak publish cannot be withdrawn or replaced, so the fix is a
 new patch version through the normal pipeline. Users already on the bad version stay on it until
 they update. That makes a broken release expensive to undo, which is why the release gate
-(operator verification on both platforms) carries more weight than recovery does. Whether Rhino's
+(live-Rhino checks on macOS; Windows recorded as unverified) carries more weight than recovery does. Whether Rhino's
 package manager lets a user pick an older version was not verified while writing this spec. The
 GitHub Release for every version is the fallback.
 
@@ -116,13 +126,21 @@ next one worth writing.
 - **No staging for Rhino itself.** CI cannot run Grasshopper, so host-dependent behaviour is
   checked only by hand (#37 proposes a scripted live-Rhino smoke harness, #38 the operator queue
   backlog).
-- **No two-platform release record.** No release yet records a pass on both Windows and macOS
-  (also in `nonfunctional-requirements.md`).
+- **No platform record in the release runbook.** A release is gated on macOS and records Windows
+  as unverified (§ Direction), but `ship-a-release.md` has no line where it records either (also in
+  `nonfunctional-requirements.md`).
 - **No bad-release runbook** (above).
 
-## Norm candidates (not ratified)
+## Norm candidates (ruled on 2026-12-23)
 
-1. A release ships only after its live-Rhino checks pass on both Windows and macOS.
+The owner ruled on these on 2026-12-23; what binds is the `## Direction` section above.
+
+1. A release ships only after its live-Rhino checks pass on both Windows and macOS. — Replaced:
+   macOS gates a release and Windows is recorded as unverified (§ Direction; owner, 2026-11-11,
+   #91).
 2. Every published version is fixed forward, never replaced: a fix is always a new version.
+   — Not put to the owner as a norm: Yak cannot replace a publish, so this is a fact of the
+   channel, described under § Failure Recovery.
 3. Cordyceps makes no outbound network calls. Any future telemetry is opt-in and documented
-   before it ships.
+   before it ships. — The first sentence is ratified in `security-model.md` § Direction. The
+   telemetry sentence is not a norm.

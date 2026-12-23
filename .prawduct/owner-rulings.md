@@ -28,6 +28,25 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-23 (later).** On the eighteen candidate norms put to them (seven as one bulk confirm, eleven
+as forks each with a recommendation), the owner answered: "1. Confirmed all, including
+recommendations". So: the seven declared norms are ratified as written (host objects only on the UI
+thread; canvas changes through `_context.Edit` with `solver`, `revert` and `sweep` as recorded
+exceptions; the reply contract; bounded waits; few tools, many actions; the documentation audit;
+releases only through `scripts/release.sh`). And on the forks, each as recommended: macOS live checks
+gate a release and Windows is recorded as unverified (this replaces the two-platform gate in the NFR
+and operational spec, in line with 2026-11-11 "we can't test on windows, and cannot block the
+release"); the shared-machine risk is accepted for a single-user tool and documented, with loopback
+only and no outbound connections ratified; liveness from cached state is ratified as in transition,
+tracked by #214; agents do not call undo or redo, permanently, because the undo list belongs to the
+human (this replaces "for now" of 2026-11-11); validate before changing anything is ratified; exact
+name matching extends to Rhino layer and material names; breaking changes get a `Breaking:` entry and
+no deprecation window; the host-free rule is stated as a property of the file, not of the `Core/`
+folder; caps on growth are scoped to in-memory stores; "keeps nothing between sessions" stays a
+description, not a norm; serial tests become a preference row. Landed: `## Direction` sections in the
+artifacts each norm governs, the Enforcement table in `project-preferences.md`, and
+`norm_registry_ratified` in `project-state.yaml`.
+
 **2026-12-23.** Asked five things after the backlog sweep, the owner answered: "Yes to all,
 confirmed on pr". The five, as put to them: (1) build `develop`, restart the Rhino open on this
 Mac to load the build, and run the smoke harness against it; (2) whether the sweep's merges of
