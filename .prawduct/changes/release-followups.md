@@ -28,6 +28,15 @@ the run would be refused again, so the message says to save them and
 failed against the unchanged script. The new function was also run with real `git` between two
 local repositories, including a single-branch clone. `prep` and `publish` were not run for real.
 
+**2. The runbook's step 15 contradicted `docs/release-process.md` on `release=` tags.** The step
+said to add `release=vX.Y.Z` by hand to untagged entries in `.prawduct/change-log.md`; the doc said
+to run `prawduct-hook cut-change-log` and never to hand-write the tag. The doc is right. Prawduct's
+cut and `check-releasability` take the pending set from `.prawduct/changes/` fragments alone, the
+cut writes `release=` into the archive entry it creates, and an untagged entry left in
+`change-log.md` refuses both. Following the old step would have left every fragment pending. Step 15
+now runs the cut. A dry run here (`--release v1.5.1 --scope release-script`) named that fragment as
+shipping and wrote nothing. The doc's reason for the hand-tagging rule was reworded to match.
+
 ## Consumer note
 For maintainers: `prep` and `publish` now need a checkout at exactly origin's head. No change to
 the plugin.

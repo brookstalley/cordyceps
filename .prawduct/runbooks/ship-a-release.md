@@ -145,11 +145,17 @@ The script reports its own success. These three check the systems it wrote to.
 
 ## Phase E — Close out
 
-15. Tag the change-log entries this release shipped — add `release=vX.Y.Z` to the
-    `<!-- prawduct: ... -->` line of every entry that has no `release=` yet, then:
-    `prawduct-hook plan-backfill --apply`
-    **Expected:** `check-releasability` no longer lists those entries as pending.
-    *Never write a placeholder `release=` value — its absence is the release-pending state.*
+15. Cut the shipped change fragments and archive the finished plans, on a branch off `develop`
+    (`git checkout develop && git pull && git checkout -b chore/records-vX.Y.Z`). The fragments
+    that shipped are the ones in the tagged tree:
+    `git ls-tree --name-only vX.Y.Z .prawduct/changes/`
+    Pass each filename, without `.md`, as a `--scope`:
+    `prawduct-hook cut-change-log --release vX.Y.Z --scope <scope>...`
+    **Expected:** a dry run naming those scopes as shipping. Then run the same command with
+    `--apply`, run `prawduct-hook plan-backfill --apply`, commit, and merge the branch by PR.
+    **If it prints `refused:`:** nothing was written; the message names what to fix.
+    *Never write a `release=` tag by hand. See `docs/release-process.md` →
+    "Governance bookkeeping (Prawduct)".*
 
 16. Close each issue from step 4, naming the release:
     `gh issue close <N> --comment "Shipped in vX.Y.Z: <link>"`

@@ -215,8 +215,9 @@ Pass one `--scope` per shipping fragment (its filename stem), or write
 `--scope`. Without either, the cut refuses with `no-release-plan`. For each shipping fragment it
 writes an entry tagged `release=vX.Y.Z` into `.prawduct/change-log-archive/YYYY-MM.md`, then
 removes the fragment. A fragment left out stays pending for the next release. The cut writes
-nothing on any refusal. Never hand-write a `release=` tag, because any value at all drops the
-scope out of `prawduct-hook check-releasability`'s pending set.
+nothing on any refusal. Never hand-write a `release=` tag: the cut writes it, and
+`prawduct-hook check-releasability` counts only the fragments as pending, so a tag added to
+`.prawduct/change-log.md` releases nothing.
 
 Then archive the build plans this release shipped:
 
