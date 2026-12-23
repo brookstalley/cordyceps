@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Cordyceps.Core;
 using Xunit;
@@ -7,11 +8,101 @@ namespace Cordyceps.Tests;
 
 public class PlaceImageValidationTests
 {
+    private static readonly byte[] Png = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0 };
+
+    private static string TempFile(byte[] bytes, string ext = ".png")
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cordyceps-place-image-{Guid.NewGuid():N}{ext}");
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    private static byte[] Pad(params byte[] head)
+    {
+        var b = new byte[16];
+        Array.Copy(head, b, head.Length);
+        return b;
+    }
+
+    public static IEnumerable<object[]> ImageHeaders => new[]
+    {
+        new object[] { "png", Png },
+        new object[] { "jpeg", Pad(0xFF, 0xD8, 0xFF, 0xE0) },
+        new object[] { "gif87a", Pad(0x47, 0x49, 0x46, 0x38, 0x37, 0x61) },
+        new object[] { "gif89a", Pad(0x47, 0x49, 0x46, 0x38, 0x39, 0x61) },
+        new object[] { "bmp", Pad(0x42, 0x4D) },
+        new object[] { "tiff-le", Pad(0x49, 0x49, 0x2A, 0x00) },
+        new object[] { "tiff-be", Pad(0x4D, 0x4D, 0x00, 0x2A) },
+        new object[] { "webp", Pad(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50) },
+    };
+
+    [Theory]
+    [MemberData(nameof(ImageHeaders))]
+    public void Accepts_EachImageFormat(string label, byte[] bytes)
+    {
+        var path = TempFile(bytes, ".dat");
+        try { Assert.Null(PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Error_WhenTextFileHasImageExtension()
+    {
+        var path = TempFile(System.Text.Encoding.UTF8.GetBytes("this is not a picture at all"));
+        try
+        {
+            var result = PlaceImageValidation.Validate(path, 200, 150);
+            Assert.StartsWith("File is not a recognized image:", result);
+            Assert.Contains(path, result);
+            Assert.Contains("PNG", result);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Error_WhenFileEmptyOrShorterThanAnySignature(int length)
+    {
+        var path = TempFile(new byte[length]);
+        try { Assert.StartsWith("File is not a recognized image:", PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Error_WhenSignatureIsTruncated()
+    {
+        var path = TempFile(new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+        try { Assert.StartsWith("File is not a recognized image:", PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Error_WhenFileCannotBeRead()
+    {
+        if (OperatingSystem.IsWindows()) return; // permission bits are the unreadable-file lever here
+        var path = TempFile(Png);
+        try
+        {
+            File.SetUnixFileMode(path, UnixFileMode.None);
+            if (Environment.UserName == "root") return; // root reads anything
+            var result = PlaceImageValidation.Validate(path, 200, 150);
+            Assert.StartsWith("Image file could not be read:", result);
+            Assert.Contains(path, result);
+        }
+        finally
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.Delete(path);
+        }
+    }
+
     // A real, existing file so the path/exists checks pass and dimension checks are exercised.
     private static string TempImage()
     {
         var path = Path.Combine(Path.GetTempPath(), $"cordyceps-place-image-{Guid.NewGuid():N}.png");
-        File.WriteAllBytes(path, new byte[] { 0x89, 0x50, 0x4E, 0x47 }); // PNG magic, content irrelevant
+        File.WriteAllBytes(path, Png); // PNG signature, content irrelevant
         return path;
     }
 
@@ -57,7 +148,7 @@ public class PlaceImageValidationTests
         // rejected — the absolute-path rule fires before the existence check.
         var fileName = $"cordyceps-relative-{Guid.NewGuid():N}.png";
         var cwdPath = Path.Combine(Directory.GetCurrentDirectory(), fileName);
-        File.WriteAllBytes(cwdPath, new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+        File.WriteAllBytes(cwdPath, Png);
         try
         {
             Assert.True(File.Exists(fileName)); // relative form resolves against CWD
