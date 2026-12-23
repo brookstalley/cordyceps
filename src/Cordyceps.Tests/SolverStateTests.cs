@@ -453,8 +453,9 @@ namespace Cordyceps.Tests
             var state = NewState(new FakeClock());
             var doc = Guid.NewGuid();
 
-            state.Heartbeat(doc, "focused.gh");
+            state.Heartbeat(doc, "focused.gh", "/work/focused.gh");
 
+            Assert.Equal("/work/focused.gh", state.Derive(new StatusInputs()).DocumentPath);
             Assert.Equal(doc, state.ActiveDocument.DocumentId);
             Assert.Equal("focused.gh", state.ActiveDocument.DocumentName);
             Assert.Equal(T0, state.LastHeartbeatUtc);

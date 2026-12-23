@@ -148,7 +148,7 @@ Cordyceps provides **7 tools with over 100 actions** — consolidated to minimiz
 |------|-------------|
 | `gh_canvas` | Components, values, groups, a compact outline of the whole definition, baking, variable parameters, data modifiers (flatten/graft/simplify/reverse) |
 | `gh_wire` | Connection management |
-| `gh_document` | Save, clear, snapshots per document (max 20 kept, oldest evicted), solver control, canvas capture (agents cannot call undo/redo — use snapshots) |
+| `gh_document` | Save, clear, snapshots per document (max 20 kept, oldest evicted), solver control, canvas capture, pinning work to one document (`target`) (agents cannot call undo/redo — use snapshots) |
 | `gh_script` | Script component configuration |
 | `gh_inspect` | Connection/liveness probe, status, outputs, data-tree shape (paths and counts without the data), data tracing, debugging |
 

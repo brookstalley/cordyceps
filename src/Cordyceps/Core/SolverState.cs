@@ -124,14 +124,18 @@ namespace Cordyceps.Core
     /// <summary>The document the bridge last saw focused, captured on the UI thread.</summary>
     public sealed class ActiveDocumentRef
     {
-        public ActiveDocumentRef(Guid? documentId, string documentName)
+        public ActiveDocumentRef(Guid? documentId, string documentName, string documentPath = null)
         {
             DocumentId = documentId;
             DocumentName = documentName;
+            DocumentPath = documentPath;
         }
 
         public Guid? DocumentId { get; }
         public string DocumentName { get; }
+
+        /// <summary>The document's file; null when it was never saved.</summary>
+        public string DocumentPath { get; }
     }
 
     /// <summary>
@@ -203,6 +207,12 @@ namespace Cordyceps.Core
         public string DocumentName { get; set; }
 
         public Guid? DocumentId { get; set; }
+
+        /// <summary>
+        /// The focused document's file, null when never saved or not known. A copy of a definition
+        /// keeps its id, so the document pin compares the file as well.
+        /// </summary>
+        public string DocumentPath { get; set; }
 
         /// <summary>
         /// The document that is solving, when one is — not necessarily the focused one. Several
@@ -512,9 +522,9 @@ namespace Cordyceps.Core
         /// here, on the UI thread, so the off-thread status path never has to touch a Grasshopper
         /// object to name the document it is describing.
         /// </summary>
-        public void Heartbeat(Guid? documentId, string documentName)
+        public void Heartbeat(Guid? documentId, string documentName, string documentPath = null)
         {
-            Volatile.Write(ref _activeDocument, new ActiveDocumentRef(documentId, documentName));
+            Volatile.Write(ref _activeDocument, new ActiveDocumentRef(documentId, documentName, documentPath));
             Heartbeat();
         }
 
@@ -623,6 +633,7 @@ namespace Cordyceps.Core
                 // heartbeat, so the name is never blank when something is known.
                 DocumentName = active?.DocumentName ?? solve?.DocumentName,
                 DocumentId = active?.DocumentId ?? solve?.DocumentId,
+                DocumentPath = active?.DocumentPath,
                 SolvingDocumentName = solve?.DocumentName,
                 SolvingDocumentId = solve?.DocumentId,
                 ServerListening = inputs.ServerListening,

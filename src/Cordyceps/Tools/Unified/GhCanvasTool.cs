@@ -1138,9 +1138,8 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                var canvas = Instances.ActiveCanvas;
-                if (canvas == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper canvas");
+                if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
+                    return ToolHelpers.ErrorResponse(canvasError);
 
                 var doc = canvas.Document;
                 if (doc == null)
@@ -1213,9 +1212,8 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                var canvas = Instances.ActiveCanvas;
-                if (canvas == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper canvas");
+                if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
+                    return ToolHelpers.ErrorResponse(canvasError);
 
                 // If no parameters provided, return current view state
                 if (double.IsNaN(centerX) && double.IsNaN(centerY) && double.IsNaN(zoom))

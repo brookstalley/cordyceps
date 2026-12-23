@@ -72,6 +72,7 @@
     <Compile Include="..\Cordyceps\Core\JsonRpcRequest.cs" Link="JsonRpcRequest.cs" />
     <Compile Include="..\Cordyceps\Core\ServerState.cs" Link="ServerState.cs" />
     <Compile Include="..\Cordyceps\Core\SnapshotStore.cs" Link="SnapshotStore.cs" />
+    <Compile Include="..\Cordyceps\Core\DocumentPin.cs" Link="DocumentPin.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeSummary.cs" Link="DataTrees\TreeSummary.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeAlignment.cs" Link="DataTrees\TreeAlignment.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeStatusText.cs" Link="DataTrees\TreeStatusText.cs" />
