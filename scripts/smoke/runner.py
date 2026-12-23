@@ -369,6 +369,8 @@ class Run:
             self.solver_off = True
         elif (tool, action) == ("gh_document", "snapshot"):
             self.snapshots.append(arguments["name"])
+        if (tool, action) == ("rhino_scene", "place_image"):
+            return self.place_image(arguments)
         reply = self.client.call(tool, action, **arguments)
         # These three refuse at once while any solve runs, and every edit schedules a short one.
         deadline = time.monotonic() + 30
@@ -380,6 +382,30 @@ class Run:
             raise StopRun(f"another operation holds Rhino and did not let go: {reply.error}")
         self.track(tool, action, arguments, reply)
         return reply
+
+    def place_image(self, arguments):
+        """Rhino gives each picture a render material named after its file, and the reply does not name
+        it. So the materials are listed before and after, and a new one named after this file is the
+        run's to remove, if the file's name carries the run's tag. Read from the model, not guessed:
+        one that appears under another name is not claimed."""
+        stem = os.path.splitext(os.path.basename(arguments["path"]))[0].lower()
+        if self.tag.lower() not in stem:
+            reply = self.client.call("rhino_scene", "place_image", **arguments)
+            self.track("rhino_scene", "place_image", arguments, reply)
+            return reply
+
+        def materials():
+            return {m["name"] for m in self.client.call("rhino_render", "material_list")["materials"]}
+        before = materials()
+        try:
+            reply = self.client.call("rhino_scene", "place_image", **arguments)
+            self.track("rhino_scene", "place_image", arguments, reply)
+            return reply
+        finally:
+            try:
+                self.materials += sorted(n for n in materials() - before if n.lower().startswith(stem) and n not in self.materials)
+            except CALL_FAILED:
+                pass  # no listing to compare: nothing is claimed that was not seen
 
     def guard_model(self):
         """Rhino tools act on whichever model is active, and no reply names it. So the first change

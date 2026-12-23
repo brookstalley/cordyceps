@@ -93,8 +93,10 @@ then decimals) — only runs with a real Grasshopper document. The build agent h
   call, no follow-up `action='config'`. Before this fix it landed at the default 0–1 / 0.5.
 - **Range-before-value ordering:** add a slider with `min=10, max=20, value=15`. Expected value is
   **15**, not clamped to a stale 0–1 range.
-- **Non-slider unaffected:** `gh_canvas(action='add', type='panel', ...)` (or any non-slider) with the
-  same params present ignores them and adds normally.
+- **Non-slider refused:** `gh_canvas(action='add', type='panel', ...)` (or any non-slider) with the
+  same params present is refused with `code: unused_argument`, `unused` naming each setting given,
+  and an error reading `'min', 'max', 'value', 'decimals' are not used when adding 'Panel'; …`;
+  no panel is added. (The settings used to be ignored; VRF-046 made them a refusal.)
 - **Parity with config:** a slider added with these params matches one added plain then `action='config'`-ed
   to the same values.
 
@@ -418,17 +420,22 @@ only exists in a running document.
 **Verify:**
 
 1. Place a component with exactly two inputs whose second input's name contains a digit — a variable-
-   parameter component whose ports Grasshopper auto-numbers is the natural case, or add a second input
-   with `gh_canvas(action='zoomable', id='...', side='input', operation='add')`.
+   parameter component whose ports Grasshopper auto-numbers is the natural case (a fresh Merge has
+   `Data 1` and `Data 2`), or add a second input with
+   `gh_canvas(action='zoomable', id='...', side='input', operation='add')`. Run step 2 before step 3:
+   wiring a Merge's last input makes Grasshopper add another one.
 2. `gh_wire(action='connect', sourceId=..., targetId=..., targetParam='2')`.
    Expect `success: false`, an error reading `Target: Parameter index 2 is out of range for the input
    side (0-1). Available: ...`, and **no new wire on the canvas**.
 3. `gh_wire(action='connect', ..., targetParam='1')` connects to the second port (by position, not by
-   the digit in its name).
+   the digit in its name). On a Merge this wires its last input, and Grasshopper then adds a third
+   (`Data 3`) by itself, so the input side now has three ports.
 4. `gh_wire(action='disconnect', ..., sourceParam='', targetParam='0')` now reports
    `Source: 'sourceParam' is required for a component — …` instead of silently disconnecting port 0.
-5. `gh_canvas(action='modifier', id='...', side='input', param='2')` still reports the same
-   out-of-range message it did before this change (unchanged behaviour, now from the shared rule).
+5. `gh_canvas(action='modifier', id='...', side='input', param='<the input count now>')` (re-read the
+   count with `info` first: `'3'` on a Merge after step 3, `'2'` on a component that did not grow)
+   still reports the same out-of-range message it did before this change (unchanged behaviour, now
+   from the shared rule). `param='2'` on a grown Merge names the real `Data 3` and succeeds.
 
 ## VRF-016 — strict-inputs Chunk 01 — every Cordyceps component is protected infrastructure
 
@@ -616,7 +623,10 @@ carrying it) and a group made with Ctrl+G; nothing before them depends on either
     its items.
 22. (Run before step 17, while POSTS still exists.) A group's GUID on `gh_wire(action='list')`, `gh_inspect(action='outputs')` and
     `gh_canvas(action='get')` is refused (`… is a group; this action works on components and
-    parameters, not groups`), while `gh_canvas(action='move')` still acts on POSTS by its GUID.
+    parameters, not groups`). `gh_canvas(action='move')` with POSTS's GUID is refused too, with
+    `code: wrong_kind` and `… is a group; Grasshopper draws it around its members, so it has no
+    position to set. …` in `results[0]` (a failed move reports in its entry, not in a top-level
+    `error`); `group_move` moves its members (VRF-046 step 5).
     For `delete`, make a throwaway group around one Pt (`group_create name='TMP'`) and delete it by
     its GUID: the group goes. (Deleting POSTS here would leave step 17 nothing to act on.)
 23. `gh_canvas(action='move', moves='[{"id":"R","x":0,"y":0},{"id":"<R short id>","x":50,"y":50}]')`:
@@ -692,12 +702,14 @@ modifiers, need a running solve.
 
 **Verify:**
 
-1. Feed a Series of 10 into a Number parameter and graft it:
-   `gh_inspect(action='tree', id='<param>')` shows `paths: ["{0;0}..{0;9}: 1 each"]` and the note
+1. Feed a Series of 10 into a Number parameter and graft it. Series is item-access, so its list sits
+   on `{0;0}`, and the graft puts each item one level below:
+   `gh_inspect(action='tree', id='<param>')` shows `paths: ["{0;0;0}..{0;0;9}: 1 each"]` and the note
    `one item per branch (grafted shape)`. Flatten instead: one branch, `{0}: 10`. A Partition List
    of size 3 on the 10 items shows `perBranch: {min: 1, max: 3}`.
-2. Graft input B of a component and read `tree id='<component>', side='input'`: does B's tree show
-   the grafted paths (is an input param's `VolatileData` the post-modifier tree)? Record which.
+2. Graft input B of a component and read `tree id='<component>', side='input'`: B's tree shows the
+   grafted paths, one branch per item. An input param's `VolatileData` is the tree after its own
+   modifier (read in the decompiled Rhino 8 runtime; this step confirms it live).
 3. Turn the solver off via `gh_document(action='solver', enabled=false)`, then via the canvas
    solver-lock button, then both: `solver` reads `off: this document's solver is disabled`,
    `off: Grasshopper's solver is disabled`, or the combined text, matching the route used.
