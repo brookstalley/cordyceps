@@ -360,6 +360,17 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void SolveField_SaysHowManyObjectsWereNotCounted_OnlyWhenThereAreSome()
+        {
+            var solved = new SolveOutcome(SolveState.Completed, 10, 8);
+
+            Assert.Equal(
+                "{\"state\":\"completed\",\"elapsedMs\":10,\"solveMs\":8,\"errors\":2,\"warnings\":0,\"unreadable\":1}",
+                solved.WithCounts(2, 0, 1).ToField().ToString(Newtonsoft.Json.Formatting.None));
+            Assert.Null(solved.WithCounts(2, 0).ToField()["unreadable"]);
+        }
+
+        [Fact]
         public void ScheduledField_IsScheduled_OrTheSwitchThatStoppedIt()
         {
             var scheduled = SolvePolicy.ScheduledField(null);

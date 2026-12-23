@@ -80,7 +80,8 @@ candidates, never a guess.
 - `undo` names the Grasshopper undo step a canvas-changing call recorded; absent when nothing
   changed.
 - `solve` appears on calls that wait for, or were refused, a solve:
-  `{state, elapsedMs, solveMs, errors, warnings, remedy}`.
+  `{state, elapsedMs, solveMs, errors, warnings, remedy}`, plus `unreadable` when some objects threw
+  while they were counted.
 - `status` is added to **every** reply, failures included, by one choke point
   (`McpServer.WithStatus`): `document`, `ui`, `solving`, plus `solving_since`, `modal_inferred`,
   `solving_document`, `hint` when something is off.

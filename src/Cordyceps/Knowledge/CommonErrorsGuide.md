@@ -142,7 +142,7 @@ either way; only the solve's outcome differs.
 
 | `solve.state` | What happened | What to do |
 |---|---|---|
-| `completed` | The solve finished. `errors`/`warnings` count objects at that level, as `gh_inspect(action='status')` does | Read `status` for details when either is non-zero |
+| `completed` | The solve finished. `errors`/`warnings` count objects at that level, as `gh_inspect(action='status')` does | Read `status` for details when either is non-zero. `unreadable: N`, when it is there, is how many objects threw while being counted, so they are in neither number; `status` names them |
 | `aborted` | The solve was stopped before it finished: someone pressed **Escape** in Grasshopper, or an abort was requested. Outputs may be partial or stale | A human usually stops a solve on purpose. Ask before recomputing again; `outline` shows `the last solution was aborted` and `tree` notes which owners it did not reach |
 | `over_budget` | The wait ran out while the solve was **still running**. Cordyceps cannot cancel a solve | Poll `gh_inspect(action='connection')` until `solving` is false, then `gh_inspect(action='status')`. `recompute` is refused while it runs. Pass a larger `timeout` (up to 300) next time |
 | `solver_disabled` | This document's own solver is off, so nothing was computed | `gh_document(action='solver', enabled=true)` — Cordyceps can flip this switch, and so can the human |

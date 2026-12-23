@@ -139,6 +139,23 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void HealthCounts_CountTheUnreadableObjectApart_AndEveryOtherAsStatusDoes()
+        {
+            var snap = TestCanvas.Snap(new[]
+            {
+                Good(A, "a"), Bad(B),
+                new CanvasNode { Id = C, Kind = NodeKind.Component, NickName = "c", TypeName = "Loft", HasSolveState = true, MessageLevel = MessageLevel.Error },
+                Bad(D, solves: false) // a scribble has no health, so it is not counted
+            });
+
+            var counts = HealthCounts.Of(snap);
+            Assert.Equal((1, 0, 0, 1), (counts.Errors, counts.Warnings, counts.Disconnected, counts.Unreadable));
+
+            var summary = StatusView.Reply(snap)["summary"];
+            Assert.Equal(((int)summary["error"], (int)summary["unreadable"]), (counts.Errors, counts.Unreadable));
+        }
+
+        [Fact]
         public void Status_ListsTheUnreadableObject_AndStillReportsEveryOther()
         {
             var snap = TestCanvas.Snap(new[] { Good(A, "a"), Bad(B), Good(C, "c", In("X")) });

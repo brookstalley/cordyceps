@@ -29,8 +29,8 @@ namespace Cordyceps.Core.Canvas
             if (doc == null) throw new ArgumentNullException(nameof(doc));
 
             var failures = new ReadFailures();
-            var infra = ReadInfrastructure(doc, failures);
-            var objects = ReadActiveObjects(doc, infra, failures);
+            var infra = ToolHelpers.GetCordycepsInfrastructureIds(doc, failures);
+            var objects = ToolHelpers.GetActiveObjects(doc, infra, failures).ToList();
             var defaults = ReadTypeDefaults();
 
             var nodeIds = new HashSet<Guid>(objects.Where(o => !(o is GH_Group)).Select(o => o.InstanceGuid));
@@ -54,8 +54,7 @@ namespace Cordyceps.Core.Canvas
                 DebugLog.Debug($"CanvasReader: skipped {dropped.Count} wire source(s) it could not place: {string.Join("; ", dropped.Take(10))}{(dropped.Count > 10 ? "; ..." : "")}");
 
             // The read went on, so no caller will log these: a tool that fails logs its own exception.
-            var failed = failures.LogText();
-            if (failed != null) DebugLog.Error($"CanvasReader: {failed}");
+            ToolHelpers.LogReadFailures(failures);
 
             var solver = detail == CanvasDetail.Full
                 ? new SolverFlags
@@ -185,51 +184,6 @@ namespace Cordyceps.Core.Canvas
                 category: () => CategoryOf(obj, defaults),
                 keepUnreadable: keepUnreadable,
                 onKept: onKept);
-
-        /// <summary>
-        /// The infrastructure ids, by the shared scan. That scan asks every component its name, so one
-        /// that throws there would end the read before any object is reported; the ids are then
-        /// collected with each object guarded.
-        /// </summary>
-        private static HashSet<Guid> ReadInfrastructure(GH_Document doc, ReadFailures failures) =>
-            NodeRead.Try(() => ToolHelpers.GetCordycepsInfrastructureIds(doc), _ => ScanInfrastructure(doc, failures));
-
-        // The inputs of the shared rule (InfrastructureIds.Compute), as the shared scan gathers them.
-        private static HashSet<Guid> ScanInfrastructure(GH_Document doc, ReadFailures failures)
-        {
-            var bridges = new List<BridgeLinks>();
-            var groups = new List<GroupMembers>();
-            foreach (var obj in doc.Objects)
-            {
-                // A component whose name throws is not a bridge: a bridge is known by its .NET type
-                // before its name is asked. The throw is reported when the object itself is read.
-                if (obj is IGH_Component comp && NodeRead.Try(() => ToolHelpers.IsCordycepsComponent(comp), _ => false))
-                    bridges.Add(new BridgeLinks(comp.InstanceGuid,
-                        OwnerIds(comp.Params.Input.SelectMany(i => i.Sources), failures),
-                        OwnerIds(comp.Params.Output.SelectMany(o => o.Recipients), failures)));
-                else if (obj is GH_Group group)
-                    groups.Add(new GroupMembers(group.InstanceGuid, group.ObjectIDs));
-            }
-            return InfrastructureIds.Compute(bridges, groups);
-        }
-
-        private static List<Guid> OwnerIds(IEnumerable<IGH_Param> wired, ReadFailures failures) =>
-            wired.Select(p => NodeRead.Try(() => p.Attributes?.GetTopLevel?.DocObject?.InstanceGuid, ex =>
-                {
-                    failures.Add("the owner of a wire on the Cordyceps component", ex);
-                    return null;
-                }))
-                .Where(id => id.HasValue).Select(id => id.Value).ToList();
-
-        // As ToolHelpers.GetActiveObjects, except that an object which throws when asked whether it is
-        // active is kept: the document holds it, and leaving it out would hide it.
-        private static List<IGH_DocumentObject> ReadActiveObjects(GH_Document doc, HashSet<Guid> infra, ReadFailures failures) =>
-            doc.Objects.Where(o => !ToolHelpers.IsCordycepsInfrastructure(o, infra)
-                                   && NodeRead.Try(() => ToolHelpers.IsActiveDocumentObject(o, doc), ex =>
-                                   {
-                                       failures.Add($"whether object {o.InstanceGuid} ({o.GetType().FullName}) is in the document", ex);
-                                       return true;
-                                   })).ToList();
 
         private static CanvasNode ReadFullNode(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
             HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped, ReadFailures failures)

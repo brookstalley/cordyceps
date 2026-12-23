@@ -94,7 +94,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[]
                     {
                         "timeout: whole seconds to wait, 1-300, default 30 (a whole-valued number such as 120.0 is accepted). Out of range or not a whole number is refused before anything is touched.",
-                        "The reply has solve: {state, elapsedMs, solveMs, errors, warnings, remedy}. elapsedMs is how long Cordyceps waited; solveMs is Grasshopper's own solve time, present when a solve ended. state is completed | aborted | over_budget | not_started | solver_disabled | solutions_locked | not_watched | document_closed; success and recomputed are true only for completed. errors/warnings count objects at that runtime-message level, as gh_inspect(action='status') does.",
+                        "The reply has solve: {state, elapsedMs, solveMs, errors, warnings, remedy}, plus unreadable when some objects threw while being counted (status names them). elapsedMs is how long Cordyceps waited; solveMs is Grasshopper's own solve time, present when a solve ended. state is completed | aborted | over_budget | not_started | solver_disabled | solutions_locked | not_watched | document_closed; success and recomputed are true only for completed. errors/warnings count objects at that runtime-message level, as gh_inspect(action='status') does.",
                         "aborted: someone pressed Escape in Grasshopper (or asked for an abort), so outputs may be partial. A human usually does that on purpose: ask before recomputing again.",
                         "over_budget: the solve is STILL RUNNING and Cordyceps cannot cancel it. Poll gh_inspect(action='connection') until grasshopper.solving is false, then gh_inspect(action='status'). Pass a larger timeout next time.",
                         "not_started: the wait ran out with nothing solving and no solve finished, so the scheduled solve never ran (the solver was locked meanwhile, the Grasshopper editor was unavailable, or the document raises no solution events). Check gh_inspect(action='connection') and status, then retry.",
@@ -506,7 +506,7 @@ namespace Cordyceps.Tools.Unified
                 return outcome;
 
             var counts = _context.ExecuteOnUiThread(() => SolveCoordinator.CountRuntimeMessages(ticket.DocumentId));
-            return counts == null ? outcome : outcome.WithCounts(counts.Value.Errors, counts.Value.Warnings);
+            return counts == null ? outcome : outcome.WithCounts(counts.Errors, counts.Warnings, counts.Unreadable);
         }
 
         private string ActionUndo()
