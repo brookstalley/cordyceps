@@ -91,13 +91,14 @@ it before you send it again: the same call gets the same answer, unless the host
 | `unknown_type`, `unknown_category` | Pass a `use` from `suggestions`, else `gh_canvas(action='search')` |
 | `guid_not_installed`, `not_instantiated` | Do not retry. The plugin is missing or failed: use another type, or tell the person |
 | `id_required`, `type_required` | Send the argument that was missing |
+| `unused_argument` | Nothing was run. Send it again without the arguments in `unused`, or use the action that takes them: `error` lists what this one takes |
 | `unresolved_ids` | Correct every entry in `unresolved` and resend the whole list |
 | `pin_mismatch` | Do not resend it: the answer stays the same until the focus or the pin changes. If you set the pin and the focused definition is the one to work on, pin that one. If you set it and it is not, ask the person to focus the pinned one. If you did not set the pin, ask before you move it |
 | `no_document` | Ask the person to open a Grasshopper definition |
 
 **Without a `code`**, the `error` says what to do:
 
-- **A port or argument**: it lists the valid ones.
+- **A port**: it lists the valid ones.
 - **`success: false` with `solving: true` beside it**: the call was not run. Wait: poll
   `gh_inspect(action='connection')` until `grasshopper.solving` is false, then resend. "Document is busy"
   was not run either.

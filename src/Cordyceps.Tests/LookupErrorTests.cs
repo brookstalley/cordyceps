@@ -410,6 +410,20 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void TheWorkingMethod_SaysWhatToDoForEveryCode()
+        {
+            // The method's recovery table is where an agent branches on a refusal; a code missing from it has no next step.
+            var guide = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "Knowledge", "BestPracticesGuide.md"));
+            var table = string.Join("\n", guide.Split('\n').SkipWhile(l => !l.StartsWith("| `code` |", StringComparison.Ordinal))
+                .TakeWhile(l => l.StartsWith("|", StringComparison.Ordinal)));
+            var codes = new[] { typeof(LookupCode), typeof(DocumentCode), typeof(ArgumentCode) }
+                .SelectMany(t => t.GetFields()).Select(f => (string)f.GetRawConstantValue()).ToList();
+
+            Assert.NotEmpty(table);
+            Assert.All(codes, code => Assert.Matches($@"(?m)^\| [^|]*`{code}`", table));
+        }
+
+        [Fact]
         public void EveryCodeOfARefusedName_IsInTheToolHelp_AndTheServerInstructions()
         {
             var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
