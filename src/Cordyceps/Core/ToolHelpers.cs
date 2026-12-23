@@ -190,6 +190,17 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Every object the canvas shows, Cordyceps's own left out, for a rule that asks each for its
+        /// name or bounds. What throws while they are gathered goes to <paramref name="unread"/>'s
+        /// failures; the caller logs them once it has asked. Must be called on the UI thread.
+        /// </summary>
+        public static List<PlacedObject> PlacedObjects(GH_Document doc, UnreadObjects unread, bool includeGroups) =>
+            GetActiveObjects(doc, GetCordycepsInfrastructureIds(doc, unread.Failures), unread.Failures)
+                .Where(o => includeGroups || !(o is GH_Group))
+                .Select(o => new PlacedObject(o.InstanceGuid, () => o.NickName ?? o.Name, () => o.Attributes.Bounds))
+                .ToList();
+
+        /// <summary>
         /// Get the set of GUIDs for the Cordyceps component, all components directly connected to it,
         /// and any groups containing those components.
         /// These are internal infrastructure components that should be filtered from user-facing results.

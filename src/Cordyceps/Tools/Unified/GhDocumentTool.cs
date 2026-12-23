@@ -203,7 +203,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Capture the Grasshopper canvas to an image",
                     Optional = new[] { "path", "fit", "padding" },
                     Example = "action='capture_canvas' OR action='capture_canvas', path='/tmp/canvas.png'",
-                    Tips = new[] { "fit=true (default) auto-zooms to content", "Use Read tool to view captured image" }
+                    Tips = new[] { "fit=true (default) auto-zooms to content", "Use Read tool to view captured image", "An object that threw when asked for its position does not stop the capture: unread names it, and the picture may leave it out" }
                 },
                 ["capture_viewport"] = new ActionInfo
                 {

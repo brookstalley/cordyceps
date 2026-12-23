@@ -122,8 +122,8 @@ document once per call into a `CanvasSnapshot` (`Core/Canvas/CanvasReader.cs`) a
 identity and `ReadError`; all three keep such nodes and report them. The four listings read at
 `Listing` detail, where each part of an object is read on its own: a part that threw is null in the
 reply and the object is named in `unread` (`UnreadObjects` in `Core/Canvas/NodeRead.cs`).
-`gh_inspect` `disconnected` and `reports` walk the document themselves and name such an object in
-`unread` too; `gh_canvas validate` walks it and still fails on one.
+`gh_inspect` `disconnected` and `reports`, `gh_canvas` `validate` and `zoom`, and `gh_document
+capture_canvas` walk the document themselves and name such an object in `unread` too.
 
 ## Norm candidates (not ratified)
 

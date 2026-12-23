@@ -148,7 +148,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "validate",
                     Description = "Check canvas for overlaps and spacing issues",
-                    Example = "action='validate'"
+                    Example = "action='validate'",
+                    Tips = new[] { "unread appears only when some objects threw when asked for their bounds, or for a name this reply prints, and names them. One whose bounds threw was not compared; then isClean is null, not true, unless another overlap was found" }
                 },
                 ["constant"] = new ActionInfo
                 {
@@ -174,7 +175,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Zoom canvas to fit all components or a specific component",
                     Optional = new[] { "id", "padding" },
                     Example = "action='zoom' OR action='zoom', id='abc-123', padding=100",
-                    Tips = new[] { "No id = zoom to fit all components", "padding adds margin around content (default 50)" }
+                    Tips = new[] { "No id = zoom to fit all components", "padding adds margin around content (default 50)", "An object that threw when asked for its position does not stop the zoom: unread names it, and the view may leave it out" }
                 },
                 ["view"] = new ActionInfo
                 {
@@ -920,40 +921,11 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var overlaps = new List<object>();
-                var suggestions = new List<string>();
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                // Use GetActiveObjects to filter out phantom/orphaned objects
-                var components = ToolHelpers.GetActiveObjects(doc, infraIds).Where(c => !(c is GH_Group)).ToList();
-
-                for (int i = 0; i < components.Count; i++)
-                {
-                    for (int j = i + 1; j < components.Count; j++)
-                    {
-                        var bounds1 = components[i].Attributes.Bounds;
-                        var bounds2 = components[j].Attributes.Bounds;
-
-                        if (bounds1.IntersectsWith(bounds2))
-                        {
-                            overlaps.Add(new
-                            {
-                                component1 = new { id = components[i].InstanceGuid.ToString(), name = components[i].NickName ?? components[i].Name },
-                                component2 = new { id = components[j].InstanceGuid.ToString(), name = components[j].NickName ?? components[j].Name }
-                            });
-                            suggestions.Add($"'{components[i].NickName ?? components[i].Name}' overlaps with '{components[j].NickName ?? components[j].Name}'");
-                        }
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    componentCount = components.Count,
-                    overlapCount = overlaps.Count,
-                    overlaps,
-                    suggestions,
-                    isClean = overlaps.Count == 0
-                });
+                var unread = new UnreadObjects();
+                var placed = ToolHelpers.PlacedObjects(doc, unread, includeGroups: false);
+                var reply = LayoutView.ValidateReply(placed, unread);
+                ToolHelpers.LogReadFailures(unread.Failures);
+                return reply.ToString(Formatting.None);
             });
         }
 
@@ -1094,6 +1066,7 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse("No active Grasshopper document");
 
                 RectangleF bounds;
+                var unread = new UnreadObjects();
 
                 if (!string.IsNullOrEmpty(id))
                 {
@@ -1107,28 +1080,11 @@ namespace Cordyceps.Tools.Unified
                 else
                 {
                     // Zoom to fit all components
-                    var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                    float minX = float.MaxValue, minY = float.MaxValue;
-                    float maxX = float.MinValue, maxY = float.MinValue;
-                    bool hasContent = false;
-
-                    foreach (var obj in doc.Objects)
-                    {
-                        if (ToolHelpers.IsCordycepsInfrastructure(obj, infraIds)) continue;
-                        hasContent = true;
-                        var b = obj.Attributes.Bounds;
-                        minX = Math.Min(minX, b.Left);
-                        minY = Math.Min(minY, b.Top);
-                        maxX = Math.Max(maxX, b.Right);
-                        maxY = Math.Max(maxY, b.Bottom);
-                    }
-
-                    if (!hasContent)
-                        return ToolHelpers.ErrorResponse("No components on canvas to zoom to");
-
-                    bounds = new RectangleF(minX - padding, minY - padding,
-                                           (maxX - minX) + padding * 2,
-                                           (maxY - minY) + padding * 2);
+                    var extent = LayoutView.Extent(ToolHelpers.PlacedObjects(doc, unread, includeGroups: true), padding, unread);
+                    ToolHelpers.LogReadFailures(unread.Failures);
+                    if (extent == null)
+                        return ToolHelpers.ErrorResponse(LayoutView.NothingToZoomTo(unread));
+                    bounds = extent.Value;
                 }
 
                 // Calculate center and zoom to fit bounds in viewport
@@ -1145,14 +1101,17 @@ namespace Cordyceps.Tools.Unified
                 canvas.Viewport.Zoom = newZoom;
                 canvas.Refresh();
 
-                return JsonConvert.SerializeObject(new
+                var reply = new Dictionary<string, object>
                 {
-                    success = true,
-                    centerX = center.X,
-                    centerY = center.Y,
-                    zoom = newZoom,
-                    bounds = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
-                });
+                    ["success"] = true,
+                    ["centerX"] = center.X,
+                    ["centerY"] = center.Y,
+                    ["zoom"] = newZoom,
+                    ["bounds"] = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
+                };
+                var unreadText = unread.Text("the view may leave them out", inStatus: false);
+                if (unreadText != null) reply["unread"] = unreadText;
+                return JsonConvert.SerializeObject(reply);
             });
         }
 
