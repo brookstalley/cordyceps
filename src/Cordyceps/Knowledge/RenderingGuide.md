@@ -140,9 +140,10 @@ All Point3d as comma-separated: `"x,y,z"` (e.g., `"100.5,50.25,30.0"`)
 
 ## Bulk Replies
 
-`select`, `set_layer`, `set_name`, `set_color`, `hide`, `show`, `delete`, `light_set` and
-`light_delete` report ids that name nothing in `notFound`, and objects that exist and were not
-changed in `failed` (`notSelectable` for `select`). An id in
+`select`, `set_layer`, `set_name`, `set_color`, `hide`, `show`, `delete`, `bbox`, `light_set`,
+`light_delete` and `material_apply` report ids that name nothing in `notFound` (for the light actions,
+an object that is not a light too), and objects that exist and were not
+changed in `failed` (`notSelectable` for `select`; for `bbox`, objects with no box to measure). An id in
 either list makes the reply `success:false` with an `error`, and the other objects
 stay changed: read the counts and the list before retrying. A repeated id is acted on once.
 

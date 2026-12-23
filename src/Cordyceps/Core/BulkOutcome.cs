@@ -15,7 +15,7 @@ namespace Cordyceps.Core
         /// <summary>The object was already as requested, so nothing was asked of the host.</summary>
         Already,
 
-        /// <summary>The id names nothing in the document.</summary>
+        /// <summary>The id names nothing in the document that the action works on.</summary>
         Missing,
 
         /// <summary>The host was asked to change the object and refused.</summary>
@@ -34,6 +34,8 @@ namespace Cordyceps.Core
         private const string NoSuchObjects = "none of the given ids exist in the document";
         private const string NoSuchLights = "none of the given ids match lights in the document";
         private const string RhinoRefused = "Rhino refused the change";
+        private const string SomeDoNotExist = "{0} of {1} do not exist in the document";
+        private const string SomeAreNoLight = "{0} of {1} match no light in the document";
         private const string AttributesRejected = "the attribute change was rejected for every object";
 
         public static readonly BulkAction Select = new BulkAction(
@@ -85,19 +87,30 @@ namespace Cordyceps.Core
 
         public static readonly BulkAction LightSet = new BulkAction(
             "modifiedCount", "No lights were modified", "Not every light was modified", NoSuchLights,
-            "the light table rejected every change", detailField: "modified",
+            "the light table rejected every change", detailField: "modified", partlyMissing: SomeAreNoLight,
             noneApply: "none of the requested properties apply to the matching lights' types (see failed)",
             someDoNotApply: "the light table rejected some changes, and none of the requested properties apply to the other lights (see failed)");
 
         public static readonly BulkAction LightDelete = new BulkAction(
             "deletedCount", "No lights were deleted", "Not every light was deleted", NoSuchLights,
-            "the light table rejected every delete");
+            "the light table rejected every delete", partlyMissing: SomeAreNoLight);
+
+        public static readonly BulkAction MaterialApply = new BulkAction(
+            "succeeded", "The material was applied to no object", "The material was not applied to every object",
+            NoSuchObjects, AttributesRejected, detailField: "material", totalField: "total");
+
+        /// <summary><c>bbox</c>: nothing is changed; an object is "refused" when it has no box to measure.</summary>
+        public static readonly BulkAction Bbox = new BulkAction(
+            "objectCount", "No objects were measured", "Not every object was measured", NoSuchObjects,
+            "the matching objects have no valid bounding box", refusedReason: "no valid bounding box",
+            partlyRefused: "{0} of {1} have no valid bounding box");
 
         private BulkAction(string countField, string nothingDone, string notAllDone, string noneExist,
             string otherwise, string detailField = null, string alreadyField = null,
             string refusedField = "failed", string refusedReason = RhinoRefused,
             string partlyRefused = RhinoRefused + " for {0} of {1}",
-            string noneApply = null, string someDoNotApply = null)
+            string noneApply = null, string someDoNotApply = null,
+            string partlyMissing = SomeDoNotExist, string totalField = null)
         {
             CountField = countField;
             NothingDone = nothingDone;
@@ -112,6 +125,8 @@ namespace Cordyceps.Core
             ListsNotFound = true;
             NoneApply = noneApply;
             SomeDoNotApply = someDoNotApply;
+            PartlyMissing = partlyMissing;
+            TotalField = totalField;
         }
 
         /// <summary>
@@ -130,6 +145,9 @@ namespace Cordyceps.Core
 
         /// <summary>The field holding how many objects were acted on.</summary>
         public string CountField { get; }
+
+        /// <summary>The field holding how many distinct ids were given; null when the action has none.</summary>
+        public string TotalField { get; }
 
         /// <summary>The opening of the error when the call achieved nothing.</summary>
         public string NothingDone { get; }
@@ -157,6 +175,9 @@ namespace Cordyceps.Core
 
         /// <summary>The reason given when some objects were refused: {0} refused of {1} requested.</summary>
         public string PartlyRefused { get; }
+
+        /// <summary>The reason given when some ids name nothing the action works on: {0} missing of {1} requested.</summary>
+        public string PartlyMissing { get; }
 
         /// <summary>
         /// The <c>note</c> of an action whose caller names a filter or a class: {0} skipped of {1}
@@ -255,7 +276,11 @@ namespace Cordyceps.Core
         /// succeeds, and its <c>note</c> says how many matches were skipped and why.
         /// </summary>
         /// <param name="detail">The value of <see cref="BulkAction.DetailField"/>.</param>
-        public string Reply(object detail = null)
+        /// <param name="result">
+        /// An object whose properties become fields of the reply when something was done, for an action
+        /// that answers with more than one value.
+        /// </param>
+        public string Reply(object detail = null, object result = null)
         {
             bool byIds = _action.SkippedNote == null;
             bool nothing = byIds && _done == 0 && _already == 0 && _requested.Count > 0;
@@ -266,6 +291,8 @@ namespace Cordyceps.Core
                 reply["error"] = nothing
                     ? $"{_action.NothingDone}: {WhyNothing()}"
                     : $"{_action.NotAllDone}: {WhyNotAll()}";
+            if (_action.TotalField != null)
+                reply[_action.TotalField] = _requested.Count;
             reply[_action.CountField] = _done;
             if (!nothing)
             {
@@ -273,6 +300,8 @@ namespace Cordyceps.Core
                     reply[_action.AlreadyField] = _already > 0 ? new JValue(_already) : JValue.CreateNull();
                 if (_action.DetailField != null)
                     reply[_action.DetailField] = detail == null ? JValue.CreateNull() : JToken.FromObject(detail);
+                if (result != null)
+                    reply.Merge(JObject.FromObject(result));
             }
             if (_action.ListsNotFound)
                 reply["notFound"] = ListOrNull(_notFound);
@@ -310,7 +339,7 @@ namespace Cordyceps.Core
             if (_failed.Count > 0)
                 reasons.Add($"{WhyUnchanged()} (see {_action.RefusedField})");
             if (_notFound.Count > 0)
-                reasons.Add($"{_notFound.Count} of {_requested.Count} do not exist in the document (see notFound)");
+                reasons.Add($"{string.Format(_action.PartlyMissing, _notFound.Count, _requested.Count)} (see notFound)");
             return string.Join("; ", reasons);
         }
 

@@ -325,7 +325,7 @@ public class BulkOutcomeTests
     public void LightSet_Replies()
     {
         Assert.Equal(
-            "{\"success\":false,\"error\":\"Not every light was modified: 1 of 2 do not exist in the document (see notFound)\",\"modifiedCount\":1,\"modified\":[\"color\",\"intensity\"],\"notFound\":[" + IdA + "],\"failed\":null}",
+            "{\"success\":false,\"error\":\"Not every light was modified: 1 of 2 match no light in the document (see notFound)\",\"modifiedCount\":1,\"modified\":[\"color\",\"intensity\"],\"notFound\":[" + IdA + "],\"failed\":null}",
             Outcome(BulkAction.LightSet, Missing(A), Done(C)).Reply(new List<string> { "color", "intensity" }));
         Assert.Equal(
             "{\"success\":false,\"error\":\"No lights were modified: the light table rejected every change\","
@@ -381,7 +381,7 @@ public class BulkOutcomeTests
     public void LightDelete_Replies()
     {
         Assert.Equal(
-            "{\"success\":false,\"error\":\"Not every light was deleted: 1 of 2 do not exist in the document (see notFound)\",\"deletedCount\":1,\"notFound\":[" + IdB + "],\"failed\":null}",
+            "{\"success\":false,\"error\":\"Not every light was deleted: 1 of 2 match no light in the document (see notFound)\",\"deletedCount\":1,\"notFound\":[" + IdB + "],\"failed\":null}",
             Outcome(BulkAction.LightDelete, Done(A), Missing(B)).Reply());
         Assert.Equal(
             "{\"success\":false,\"error\":\"Not every light was deleted: Rhino refused the change for 1 of 2 (see failed)\","
@@ -395,5 +395,52 @@ public class BulkOutcomeTests
             "{\"success\":false,\"error\":\"No lights were deleted: the light table rejected every delete\","
                 + "\"deletedCount\":0,\"notFound\":null,\"failed\":[" + RefusedB + "]}",
             Outcome(BulkAction.LightDelete, Refused(B)).Reply());
+    }
+
+    // ---- material_apply ----
+
+    [Fact]
+    public void MaterialApply_Replies()
+    {
+        Assert.Equal(
+            "{\"success\":true,\"total\":2,\"succeeded\":2,\"material\":\"Red\",\"notFound\":null,\"failed\":null}",
+            Outcome(BulkAction.MaterialApply, Done(A), Done(B)).Reply("Red"));
+        Assert.Equal(
+            "{\"success\":false,\"error\":\"The material was not applied to every object: Rhino refused the change for 1 of 3 (see failed); 1 of 3 do not exist in the document (see notFound)\","
+                + "\"total\":3,\"succeeded\":1,\"material\":\"Red\",\"notFound\":[" + IdA + "],\"failed\":[" + RefusedB + "]}",
+            Outcome(BulkAction.MaterialApply, Missing(A), Refused(B), Done(C)).Reply("Red"));
+        Assert.Equal(
+            "{\"success\":false,\"error\":\"The material was applied to no object: none of the given ids exist in the document\","
+                + "\"total\":1,\"succeeded\":0,\"notFound\":[" + IdA + "],\"failed\":null}",
+            Outcome(BulkAction.MaterialApply, Missing(A)).Reply("Red"));
+    }
+
+    // ---- bbox ----
+
+    [Fact]
+    public void Bbox_Replies()
+    {
+        var box = new { min = new { x = 0.0 }, max = new { x = 2.5 } };
+        const string Unmeasured = "\"22222222-2222-2222-2222-222222222222: no valid bounding box\"";
+
+        Assert.Equal(
+            "{\"success\":true,\"objectCount\":1,\"min\":{\"x\":0.0},\"max\":{\"x\":2.5},\"notFound\":null,\"failed\":null}",
+            Outcome(BulkAction.Bbox, Done(A)).Reply(result: box));
+        Assert.Equal(
+            "{\"success\":false,\"error\":\"Not every object was measured: 1 of 3 have no valid bounding box (see failed); 1 of 3 do not exist in the document (see notFound)\","
+                + "\"objectCount\":1,\"min\":{\"x\":0.0},\"max\":{\"x\":2.5},\"notFound\":[" + IdA + "],\"failed\":[" + Unmeasured + "]}",
+            Outcome(BulkAction.Bbox, Missing(A), Refused(B), Done(C)).Reply(result: box));
+    }
+
+    [Fact]
+    public void Bbox_WithNothingMeasured_GivesNoBox()
+    {
+        Assert.Equal(
+            "{\"success\":false,\"error\":\"No objects were measured: none of the given ids exist in the document\","
+                + "\"objectCount\":0,\"notFound\":[" + IdA + "],\"failed\":null}",
+            Outcome(BulkAction.Bbox, Missing(A)).Reply(result: new { min = 1 }));
+        Assert.Contains(
+            "\"error\":\"No objects were measured: the matching objects have no valid bounding box\"",
+            Outcome(BulkAction.Bbox, Missing(A), Refused(B)).Reply(result: new { min = 1 }));
     }
 }

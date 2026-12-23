@@ -254,7 +254,10 @@ namespace Cordyceps.Tools.Unified
                     Description = "Apply material to objects",
                     Required = new[] { "ids", "material" },
                     Example = "action='material_apply', ids='[\"abc\"]', material='Red Metal'",
-                    Tips = new[] { "material accepts a render material name, a legacy material name, or a legacy material table index" }
+                    Tips = new[] {
+                        "material accepts a render material name, a legacy material name, or a legacy material table index",
+                        "Ids that name nothing are in notFound, objects Rhino refused to change in failed; success:false with an error when any id is in either, and the others keep the material. succeeded counts them, total the distinct ids given"
+                    }
                 },
                 ["material_delete"] = new ActionInfo
                 {

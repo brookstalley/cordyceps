@@ -150,7 +150,10 @@ namespace Cordyceps.Tools.Unified
                     Description = "Get the combined bounding box of objects",
                     Required = new[] { "ids" },
                     Example = "action='bbox', ids='[\"abc\",\"def\"]'",
-                    Tips = new[] { "Returns min, max, center, and size" }
+                    Tips = new[] {
+                        "Returns min, max, center, and size",
+                        "Ids that name nothing are in notFound, objects without a valid box in failed. Either makes success:false with an error, and the box covers only the objectCount objects measured"
+                    }
                 },
                 ["place_image"] = new ActionInfo
                 {
@@ -188,7 +191,7 @@ namespace Cordyceps.Tools.Unified
                 "Boolean arguments take true/false, 1/0 or yes/no; anything else is an error naming the argument, and nothing is changed",
                 "Object IDs are GUIDs that can be used across calls",
                 "Use 'layers' to see valid layer names for filtering",
-                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array. success:false with an error when any id is in either list; the others stay changed. A repeated id is acted on once. Calls that name no ids (select by type/layer, hide selected=true, show all=true) succeed, count what they skipped in 'note' and list at most 50 of those ids",
+                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color, bbox) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array. success:false with an error when any id is in either list; the others stay changed. A repeated id is acted on once. Calls that name no ids (select by type/layer, hide selected=true, show all=true) succeed, count what they skipped in 'note' and list at most 50 of those ids",
                 "Document-mutating actions (objects, layers, place_image) run inside one undo record ('Cordyceps <action>'), so a single Ctrl-Z in Rhino reverts the whole action — including bulk operations. Exceptions: action='script' (native Rhino commands create their own undo records) and select/deselect (selection is not undoable)"
             }
         };
@@ -535,10 +538,11 @@ namespace Cordyceps.Tools.Unified
         }
 
         /// <summary>
-        /// The object an id names, or null. A deleted object stays in the table for undo; to a
-        /// caller it no longer exists.
+        /// The object an id names, or null. Rhino keeps a deleted object for undo; to a caller it no
+        /// longer exists. <c>FindId</c> is documented not to find one, and the check here holds that
+        /// for every host version.
         /// </summary>
-        private static RhinoObject FindLive(RhinoDoc doc, Guid id)
+        internal static RhinoObject FindLive(RhinoDoc doc, Guid id)
         {
             var obj = doc.Objects.FindId(id);
             return obj == null || obj.IsDeleted ? null : obj;
@@ -576,32 +580,30 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
+                if (guids.Count == 0)
+                    return ToolHelpers.ErrorResponse("bbox needs at least one id");
+
                 var bbox = BoundingBox.Empty;
-                int foundCount = 0;
-
-                foreach (var guid in guids)
+                var outcome = new BulkOutcome(BulkAction.Bbox);
+                outcome.Apply(guids, guid =>
                 {
-                    var obj = doc.Objects.FindId(guid);
-                    if (obj?.Geometry == null) continue;
+                    var obj = FindLive(doc, guid);
+                    if (obj == null)
+                        return BulkStep.Missing;
 
-                    var objBbox = obj.Geometry.GetBoundingBox(true);
-                    if (objBbox.IsValid)
-                    {
-                        bbox.Union(objBbox);
-                        foundCount++;
-                    }
-                }
+                    var objBbox = obj.Geometry?.GetBoundingBox(true) ?? BoundingBox.Unset;
+                    if (!objBbox.IsValid)
+                        return BulkStep.Refused;
 
-                if (foundCount == 0 || !bbox.IsValid)
-                    return ToolHelpers.ErrorResponse("No valid objects found for bounding box calculation");
+                    bbox.Union(objBbox);
+                    return BulkStep.Done;
+                });
 
                 var center = bbox.Center;
                 var size = bbox.Max - bbox.Min;
 
-                return JsonConvert.SerializeObject(new
+                return outcome.Reply(result: new
                 {
-                    success = true,
-                    objectCount = foundCount,
                     min = new { x = bbox.Min.X, y = bbox.Min.Y, z = bbox.Min.Z },
                     max = new { x = bbox.Max.X, y = bbox.Max.Y, z = bbox.Max.Z },
                     center = new { x = center.X, y = center.Y, z = center.Z },
