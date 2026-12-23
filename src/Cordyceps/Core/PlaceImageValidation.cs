@@ -88,6 +88,18 @@ namespace Cordyceps.Core
             return true;
         }
 
+        // HEIC, HEIF and AVIF share the "ftyp" box at bytes 4-7 with MP4, MOV and M4A, so the box
+        // alone would let a video through. The major brand that follows says which it is.
+        private static readonly string[] HeifBrands =
+            { "heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1", "avif", "avis" };
+
+        private static bool IsHeifFamily(byte[] h, int read)
+        {
+            if (read < 12 || h[4] != 0x66 || h[5] != 0x74 || h[6] != 0x79 || h[7] != 0x70) return false;
+            var brand = System.Text.Encoding.ASCII.GetString(h, 8, 4);
+            return Array.IndexOf(HeifBrands, brand) >= 0;
+        }
+
         // "BM" alone is two letters any text can start with, so the four reserved bytes that
         // follow the file size in a BMP header, always zero, are required as well.
         private static bool IsBmp(byte[] h, int read)
@@ -138,7 +150,7 @@ namespace Cordyceps.Core
                 || StartsWith(h, read, 0x38, 0x42, 0x50, 0x53)                            // PSD
                 || StartsWith(h, read, 0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20)    // JPEG 2000 file
                 || StartsWith(h, read, 0xFF, 0x4F, 0xFF, 0x51)                            // JPEG 2000 codestream
-                || (read >= 8 && h[4] == 0x66 && h[5] == 0x74 && h[6] == 0x79 && h[7] == 0x70) // HEIC/HEIF/AVIF "ftyp"
+                || IsHeifFamily(h, read)
                 || StartsWith(h, read, 0x44, 0x44, 0x53, 0x20);                           // DDS
         }
     }

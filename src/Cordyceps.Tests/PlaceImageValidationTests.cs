@@ -41,7 +41,8 @@ public class PlaceImageValidationTests
         new object[] { "psd", Pad(0x38, 0x42, 0x50, 0x53) },
         new object[] { "jp2", Pad(0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20) },
         new object[] { "j2k", Pad(0xFF, 0x4F, 0xFF, 0x51) },
-        new object[] { "heif", Pad(0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70) },
+        new object[] { "heic", Pad(0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63) },
+        new object[] { "avif", Pad(0, 0, 0, 0x1C, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66) },
         new object[] { "dds", Pad(0x44, 0x44, 0x53, 0x20) },
         new object[] { "pcx", Pad(0x0A, 0x05, 0x01) },
         new object[] { "webp", Pad(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50) },
@@ -137,6 +138,19 @@ public class PlaceImageValidationTests
     {
         var path = TempFile(new byte[0], ".tga");
         try { Assert.Contains("empty", PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData("isom")]
+    [InlineData("qt  ")]
+    [InlineData("M4A ")]
+    public void Error_WhenTheFileIsAVideoOrAudioContainer(string brand)
+    {
+        var head = new byte[] { 0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70 };
+        var bytes = Pad(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(head, System.Text.Encoding.ASCII.GetBytes(brand))));
+        var path = TempFile(bytes, ".heic");
+        try { Assert.StartsWith("File is not a recognized image:", PlaceImageValidation.Validate(path, 200, 150)); }
         finally { File.Delete(path); }
     }
 
