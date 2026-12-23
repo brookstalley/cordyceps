@@ -267,6 +267,12 @@ under "Held for the wave records commit".
 are for the coordinator to apply there at the merge. Until then the help for `group_remove` and
 `group_move` describes the old behaviour.
 
+- `group_move`, Description: `Move every object in a group by an offset, those in nested groups included`.
+- `group_move`, second tip: replace its first two sentences ("movedCount counts the members with a
+  position on the canvas. Any other id the group lists is named in notMoved [{id, error}].") with:
+  `movedCount counts the objects moved, each once, those inside nested groups included; nestedGroups lists the ids of those groups (absent when there are none). Any id left behind is named in notMoved [{id, error}], which says when a nested group is the one listing it.`
+- `group_remove`, one more tip: `A member whose object is no longer on the canvas (group_move names it in notMoved) is removed by its full GUID, not by a prefix or a name. The reply lists it in notOnCanvas as well as removedIds; undoing the delete then no longer puts the object back in the group.`
+
 ## Held for the wave records commit
 
 Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or

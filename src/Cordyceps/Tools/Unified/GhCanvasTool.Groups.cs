@@ -385,7 +385,8 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 // Exact name (ordinal), full GUID or 8+ hex GUID prefix; infrastructure is not found.
-                if (!ToolHelpers.TryGetUnprotectedGroup(new ObjectLookup(doc), groupSpec, out var targetGroup, out error))
+                var lookup = new ObjectLookup(doc);
+                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupSpec, out var targetGroup, out error))
                     return ToolHelpers.ErrorResponse(error);
 
                 var memberIds = targetGroup.ObjectIDs?.ToList() ?? new List<Guid>();
@@ -402,11 +403,15 @@ namespace Cordyceps.Tools.Unified
 
                 // Every member is looked up before the first one moves. A zero offset reports the
                 // same members and bounds as any other move, without opening an edit.
-                var split = GroupMove.Split(memberIds, memberId => doc.FindObject(memberId, true),
-                    member => member.Attributes != null, member => member.NickName);
+                var split = GroupMove.Split(targetGroup.InstanceGuid, memberIds, memberId => doc.FindObject(memberId, true),
+                    member => member.Attributes != null, member => member.NickName,
+                    member => member is GH_Group nested ? nested.ObjectIDs ?? new List<Guid>() : null,
+                    lookup.Infrastructure.Contains);
 
                 string Reply()
                 {
+                    // A group's bounds are drawn from its members', so the inner ones are renewed too.
+                    foreach (var (_, nested) in split.NestedGroups) ((GH_Group)nested).ExpireCaches();
                     targetGroup.ExpireCaches();
                     var bounds = targetGroup.Attributes?.Bounds ?? RectangleF.Empty;
                     return GroupMove.Reply(targetGroup.InstanceGuid, split, dx, dy, bounds);

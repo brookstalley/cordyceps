@@ -106,7 +106,8 @@ Structured failure fields that clients can rely on: `rolledBack` (boolean) and `
 (`[{step, kind, id, error}]`) on a failed edit; `notFound` (array) on bulk Rhino id actions;
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
-that id is no longer on the canvas; `solve.state` and `solve.remedy`.
+that id is no longer on the canvas; `notOnCanvas` (array of ids) on a `group_remove` that dropped a
+member whose object is gone; `solve.state` and `solve.remedy`.
 
 **Gap: no stable error codes.** `error` is an English sentence written for the agent to read, and it
 is good at that: it names the bad input, the candidates and the fix. A script cannot branch on it
