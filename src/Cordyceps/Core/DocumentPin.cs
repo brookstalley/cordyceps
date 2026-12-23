@@ -250,15 +250,13 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// The error for an <c>id</c> given to another <c>gh_document</c> action, or null. Those
-        /// actions work on the focused document; ignoring the id would let <c>revert</c> with
+        /// What to do instead, for the refusal of an <c>id</c> given to another <c>gh_document</c>
+        /// action. Those work on the focused document; ignoring the id would let <c>revert</c> with
         /// one document's id replace another.
         /// </summary>
-        public static string MisplacedId(string action, string id) =>
-            id == null || string.Equals(action, "target", StringComparison.OrdinalIgnoreCase)
-                ? null
-                : $"'id' is only for action='target'. '{action}' works on the focused document and cannot be given another; nothing was run. "
-                  + $"To be sure which document that is, pin it first: gh_document(action='target', id='...').";
+        public const string MisplacedIdHint =
+            "'id' is only for action='target'; every other action works on the focused document and cannot be given another. "
+            + "To be sure which document that is, pin it first: gh_document(action='target', id='...').";
 
         /// <summary>
         /// What the liveness probe says about the pin; null when nothing is pinned. Reads the cached

@@ -31,6 +31,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Create wire(s) between components",
                     Required = new string[0],
                     Optional = new[] { "sourceId", "sourceParam", "targetId", "targetParam", "connections" },
+                    NotUsed = new[] { UnusedWhen.Given("connections", "sourceId", "sourceParam", "targetId", "targetParam") },
                     Example = "action='connect', sourceId='a', sourceParam='0', targetId='b', targetParam='R'",
                     Tips = new[] { "Name a port by its exact name or nickname, or by 0-based index. Case is ignored only when that leaves one match; partial names are never matched, and the error suggests the port you probably meant and lists every port on that side", "On a component, an index that does not exist is refused with the valid range — it never falls back to a name match. A free-floating param object is its own single port: give 0 or its own name or nickname; any other spec is refused", "For bulk: connections='[{sourceId,sourceParam,targetId,targetParam},...]'", "Bulk: an entry that fails to resolve is reported in results and never wired; the wires that are made are one undo step", "A wire that already exists changes nothing and records nothing, so a call that adds no new wire returns no undo", "Refused before anything is wired: a target that takes no input (slider, toggle, value list, button; a panel does take input), a source that gives no output, either end being the placeholder Grasshopper shows for an object whose plugin is not loaded, and a wire that would make an object depend on itself, directly or through others. The error names the loop. In bulk, entries are judged in order and each counts the ones accepted before it, so of two entries that only loop together the first is wired and the second refused: success=false, with one result per entry in the order sent. There is no override; a person can draw a loop by hand for a feedback component that needs one" }
                 },
@@ -46,17 +47,20 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "list",
                     Description = "List all connections on canvas",
-                    Optional = new[] { "componentId" },
-                    Example = "action='list' OR action='list', componentId='abc' (filter by component)",
-                    Tips = new[] { "unread appears only when the list may be short. It names objects that threw while being read: a wire to or from one may be missing or have a null name. It also counts wires that could not be placed between two objects on the canvas, with the object each one goes into and why: the source has no owner, or is no longer an output of it, or one end is an object the document holds but does not show, which an undo can leave behind. These are not listed, and they are counted whatever id you filter by. Every other wire is listed, except those of the Cordyceps component itself and of what is wired to it, which no action shows." }
+                    Optional = new[] { "id", "componentId" },
+                    Aliases = new Dictionary<string, string> { ["componentId"] = "id" },
+                    Example = "action='list' OR action='list', id='abc' (filter by component)",
+                    Tips = new[] { "id keeps only the wires into and out of that object; componentId is another name for it", "unread appears only when the list may be short. It names objects that threw while being read: a wire to or from one may be missing or have a null name. It also counts wires that could not be placed between two objects on the canvas, with the object each one goes into and why: the source has no owner, or is no longer an output of it, or one end is an object the document holds but does not show, which an undo can leave behind. These are not listed, and they are counted whatever id you filter by. Every other wire is listed, except those of the Cordyceps component itself and of what is wired to it, which no action shows." }
                 },
                 ["clear"] = new ActionInfo
                 {
                     Name = "clear",
                     Description = "Clear all inputs on a component",
                     Required = new[] { "id" },
+                    Optional = new[] { "componentId" },
+                    Aliases = new Dictionary<string, string> { ["componentId"] = "id" },
                     Example = "action='clear', id='abc-123'",
-                    Tips = new[] { "Removes wires, so id never resolves by a default nickname (one every new object of the type gets, like 'Circle'), even a unique one: pass the GUID or prefix the error prints, or a nickname you set with gh_canvas(action='rename')", "One undo step restores every wire it removed. A component with no wired inputs records nothing and returns no undo" }
+                    Tips = new[] { "Removes wires, so id never resolves by a default nickname (one every new object of the type gets, like 'Circle'), even a unique one: pass the GUID or prefix the error prints, or a nickname you set with gh_canvas(action='rename')", "componentId is accepted as an alias for id", "One undo step restores every wire it removed. A component with no wired inputs records nothing and returns no undo" }
                 },
                 ["validate"] = new ActionInfo
                 {
@@ -64,6 +68,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Check if a connection is valid before creating it, without changing anything",
                     Required = new[] { "sourceId" },
                     Optional = new[] { "sourceParam", "targetId", "targetParam" },
+                    NotUsed = new[] { UnusedWhen.NotGiven("targetId", "sourceParam", "targetParam") },
                     Example = "action='validate', sourceId='a', targetId='b'",
                     Tips = new[] { "Runs connect's own checks: a wire connect would refuse answers success=false with the same error, and success=true with valid=true means connect will make it. compatibility describes the types and never blocks a wire", "Without targetId, lists the outputs of the source" }
                 },
@@ -97,7 +102,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Target input port: exact name or nickname, or 0-based index")] string targetParam = null,
             [Description("JSON array of connections for bulk connect: [{sourceId,sourceParam,targetId,targetParam},...]; each id is an object: GUID, 8+ hex GUID prefix, or unique nickname")] string connections = null,
             [Description("Object: GUID, 8+ hex GUID prefix, or unique nickname, for list filter or clear (for clear, not a default nickname)")] string id = null,
-            [Description("Alias for id (for list filter). Object: GUID, 8+ hex GUID prefix, or unique nickname")] string componentId = null)
+            [Description("Alias for id (list, clear). Object: GUID, 8+ hex GUID prefix, or unique nickname")] string componentId = null)
         {
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
@@ -108,8 +113,8 @@ namespace Cordyceps.Tools.Unified
                 ("targetId", targetId),
                 ("targetParam", targetParam),
                 ("connections", connections),
-                ("id", id ?? componentId),
-                ("componentId", componentId ?? id)
+                ("id", id),
+                ("componentId", componentId)
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
@@ -120,8 +125,8 @@ namespace Cordyceps.Tools.Unified
             {
                 "connect" => ActionConnect(sourceId, sourceParam, targetId, targetParam, connections),
                 "disconnect" => ActionDisconnect(sourceId, sourceParam, targetId, targetParam),
-                "list" => ActionList(id ?? componentId),
-                "clear" => ActionClear(id ?? componentId),
+                "list" => ActionList(UnifiedToolHelpers.FirstGiven(id, componentId)),
+                "clear" => ActionClear(UnifiedToolHelpers.FirstGiven(id, componentId)),
                 "validate" => ActionValidate(sourceId, sourceParam, targetId, targetParam),
                 _ => JsonConvert.SerializeObject(new { success = false, error = $"Unknown action: {action}" })
             };

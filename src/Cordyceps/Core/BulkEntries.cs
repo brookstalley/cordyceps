@@ -95,6 +95,7 @@ namespace Cordyceps.Core
                 string coordError = null;
                 if (!TryNumber(o["x"], out var x)) coordError = $"Invalid x/y: moves[{I(i)}].x must be a number";
                 else if (!TryNumber(o["y"], out var yValue)) coordError = $"Invalid x/y: moves[{I(i)}].y must be a number";
+                else if (CanvasPosition.Refusal(("x", x), ("y", yValue)) is string beyond) coordError = $"Invalid x/y: moves[{I(i)}]: {beyond}";
                 else
                 {
                     list.Add(new MoveEntry(id, x, yValue, null));

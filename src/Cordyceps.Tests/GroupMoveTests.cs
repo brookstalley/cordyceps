@@ -191,5 +191,18 @@ namespace Cordyceps.Tests
             Assert.EndsWith("could not be moved — see notMoved\"}", noneMovable);
             Assert.EndsWith("could not be moved — see notMoved\"}", zeroOffset);
         }
+
+        [Fact]
+        public void AnOffsetThatWouldTakeAMemberOffTheCanvas_IsRefused_NamingIt()
+        {
+            var members = new[] { (Name: "NEAR", At: new PointF(0, -1e38f)), (Name: "FAR", At: new PointF(3e38f, 0)) };
+            string Refusal(double dx, double dy) => GroupMove.OffsetRefusal(members, m => m.At, m => m.Name, dx, dy);
+
+            // Every offset here is a coordinate the canvas holds; only some sums with a position are not.
+            Assert.Null(Refusal(1e37, -1e37));
+            Assert.Equal("The offset would take 'FAR' off the canvas: its 'x' is 4.3E+38, which is beyond what the canvas can hold (3.4E+38 either way). Nothing was moved.",
+                Refusal(1.3e38, 0));
+            Assert.StartsWith("The offset would take 'NEAR' off the canvas: its 'y' is -4E+38,", Refusal(0, -3e38));
+        }
     }
 }

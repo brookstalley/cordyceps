@@ -134,6 +134,24 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Why the offset cannot be applied, or null. <paramref name="dx"/> and <paramref name="dy"/>
+        /// can each be a coordinate the canvas holds while their sum with a member's position is not,
+        /// and Grasshopper would put that member at infinity; so every member is checked before the
+        /// first one moves.
+        /// </summary>
+        public static string OffsetRefusal<T>(IEnumerable<T> movable, Func<T, PointF> pivot, Func<T, string> nickname, double dx, double dy)
+        {
+            foreach (var member in movable)
+            {
+                var from = pivot(member);
+                var beyond = CanvasPosition.Refusal(("x", from.X + (double)(float)dx), ("y", from.Y + (double)(float)dy));
+                if (beyond != null)
+                    return $"The offset would take '{nickname(member)}' off the canvas: its {beyond}. Nothing was moved.";
+            }
+            return null;
+        }
+
+        /// <summary>
         /// The reply. <c>movedCount</c> counts objects; <c>nestedGroups</c> names the groups whose
         /// contents it includes, and appears only when there are any. <c>notMoved</c> appears only when a member was left behind, and
         /// <c>failedCount</c> and <c>error</c> only when one of those is on the canvas.

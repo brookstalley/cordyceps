@@ -29,7 +29,10 @@ namespace Cordyceps.Core.Batch
 
     /// <summary>
     /// Whether a batch may be applied. Every step is looked at, in order, whatever became of the ones
-    /// before it, so one reply names every step at fault; and nothing is ready to apply unless all are.
+    /// before it, so one reply can name several at fault; and nothing is ready to apply unless all are.
+    /// The reply does not promise every fault: a step that uses a refused step's object is set aside,
+    /// one fault in a step can hide another in it, and a refused wire can hide a loop that a later wire
+    /// would close.
     /// </summary>
     public static class BatchCheck
     {

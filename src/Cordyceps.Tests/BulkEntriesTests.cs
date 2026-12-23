@@ -50,6 +50,7 @@ namespace Cordyceps.Tests
         [Theory]
         [InlineData("[{\"id\": \"A\", \"y\": 2}]", "Invalid x/y: moves[0].x must be a number")]
         [InlineData("[{\"id\": \"A\", \"x\": 1, \"y\": \"up\"}]", "Invalid x/y: moves[0].y must be a number")]
+        [InlineData("[{\"id\": \"A\", \"x\": 1, \"y\": 1e39}]", "Invalid x/y: moves[0]: 'y' is 1E+39, which is beyond what the canvas can hold")]
         [InlineData("[{\"id\": \"A\", \"x\": null, \"y\": 2}]", "Invalid x/y: moves[0].x must be a number")]
         [InlineData("[\"A\"]", "Invalid entry: moves[0] must be an object")]
         public void Moves_AnUnusableEntry_IsCarriedWithItsError(string json, string error)

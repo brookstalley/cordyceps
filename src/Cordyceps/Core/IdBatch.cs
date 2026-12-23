@@ -299,6 +299,13 @@ namespace Cordyceps.Core
         public static string NoPositionError(string nickname, Guid id) =>
             $"'{nickname}' ({id}) has no canvas attributes, so it has no position to set";
 
+        /// <summary>
+        /// Why a move cannot take a group, to follow "X is a group;": Grasshopper draws a group around its
+        /// members and ignores a position set on it, so a move would answer success and do nothing.
+        /// </summary>
+        public const string GroupHasNoPosition =
+            "Grasshopper draws it around its members, so it has no position to set. Move the members with gh_canvas(action='group_move', id='...', dx=..., dy=...)";
+
         /// <summary><c>field[i]: same object as entry j</c> for every repeated entry; empty when there are none.</summary>
         public static IReadOnlyList<string> DuplicateNotes(IReadOnlyList<IdOutcome> outcomes, string field) =>
             (outcomes ?? Array.Empty<IdOutcome>()).Where(o => o.DuplicateOf.HasValue).Select(o => $"{field}[{o.Index}]: {o.Note}").ToList();

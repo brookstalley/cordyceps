@@ -96,6 +96,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Enable or disable this document's solver. Enabling solves the document and waits for it like recompute, reporting how the solve ended",
                     Required = new[] { "enabled" },
                     Optional = new[] { "timeout" },
+                    NotUsed = new[] { UnusedWhen.Is("enabled", "false", "timeout") },
                     Example = "action='solver', enabled=false OR action='solver', enabled=true, timeout=120",
                     Tips = new[] {
                         "Disable before bulk operations for performance",
@@ -203,6 +204,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "capture_canvas",
                     Description = "Capture the Grasshopper canvas to an image",
                     Optional = new[] { "path", "fit", "padding" },
+                    NotUsed = new[] { UnusedWhen.Is("fit", "false", "padding") },
                     Example = "action='capture_canvas' OR action='capture_canvas', path='/tmp/canvas.png'",
                     Tips = new[] { "fit=true (default) auto-zooms to content", "Use Read tool to view captured image", "An object that threw when asked for its position does not stop the capture: unread names it, and the picture may leave it out" }
                 },
@@ -229,6 +231,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='capture_views'"
                 }
             },
+            ArgumentHints = new Dictionary<string, string> { ["id"] = DocumentTarget.MisplacedIdHint },
             Notes = new[]
             {
                 "IMPORTANT: Disable solver before bulk operations with action='solver', enabled=false",
@@ -277,30 +280,26 @@ namespace Cordyceps.Tools.Unified
                 ("enabled", enabled),
                 ("name", name),
                 ("view", view),
-                ("fit", fit),
-                ("padding", padding != 50 ? (object)padding : null),
-                ("width", width != 0 ? (object)width : null),
-                ("height", height != 0 ? (object)height : null),
-                ("transparent", transparent),
-                ("xMin", double.IsNaN(xMin) ? null : (object)xMin),
-                ("yMin", double.IsNaN(yMin) ? null : (object)yMin),
-                ("xMax", double.IsNaN(xMax) ? null : (object)xMax),
-                ("yMax", double.IsNaN(yMax) ? null : (object)yMax),
-                ("timeout", timeout),
+                ("fit", UnifiedToolHelpers.GivenFlag(fit, true)),
+                ("padding", UnifiedToolHelpers.Given(padding, 50)),
+                ("width", UnifiedToolHelpers.Given(width, 0)),
+                ("height", UnifiedToolHelpers.Given(height, 0)),
+                ("transparent", UnifiedToolHelpers.GivenFlag(transparent, false)),
+                ("xMin", UnifiedToolHelpers.Given(xMin)),
+                ("yMin", UnifiedToolHelpers.Given(yMin)),
+                ("xMax", UnifiedToolHelpers.Given(xMax)),
+                ("yMax", UnifiedToolHelpers.Given(yMax)),
+                ("timeout", UnifiedToolHelpers.Given(timeout, "30")),
                 ("id", id),
                 ("control", control),
                 ("values", values),
                 ("read", read),
-                ("allowSideEffects", allowSideEffects)
+                ("allowSideEffects", UnifiedToolHelpers.GivenFlag(allowSideEffects, false))
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
             if (validationError != null)
                 return validationError;
-
-            var misplacedId = DocumentTarget.MisplacedId(action, id);
-            if (misplacedId != null)
-                return ToolHelpers.ErrorResponse(misplacedId);
 
             // Read before anything runs, so one that cannot be read refuses the call.
             var flags = new BoolArguments();
@@ -345,7 +344,7 @@ namespace Cordyceps.Tools.Unified
                 // Capture actions
                 "capture_canvas" => ActionCaptureCanvas(path, fitBool, padding),
                 "capture_viewport" => ActionCaptureViewport(path, view, width, height, transparentBool),
-                "capture_region" => ActionCaptureRegion(path, (float)xMin, (float)yMin, (float)xMax, (float)yMax),
+                "capture_region" => ActionCaptureRegion(path, xMin, yMin, xMax, yMax),
                 "capture_views" => ActionCaptureViews(),
                 _ => JsonConvert.SerializeObject(new { success = false, error = $"Unknown action: {action}" })
             };

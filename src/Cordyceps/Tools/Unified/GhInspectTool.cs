@@ -181,13 +181,13 @@ namespace Cordyceps.Tools.Unified
                 ("id", id),
                 ("category", category),
                 ("type", type),
-                ("direction", direction),
+                ("direction", UnifiedToolHelpers.Given(direction, "upstream")),
                 ("component", component),
-                ("limit", limit != 0 ? (object)limit : null),
-                ("clear", clear),
+                ("limit", UnifiedToolHelpers.Given(limit, 0)),
+                ("clear", UnifiedToolHelpers.GivenFlag(clear, false)),
                 ("ids", ids),
                 ("param", param),
-                ("side", side)
+                ("side", UnifiedToolHelpers.Given(side, "output"))
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);

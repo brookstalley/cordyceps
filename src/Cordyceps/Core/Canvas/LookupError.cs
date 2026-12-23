@@ -65,6 +65,19 @@ namespace Cordyceps.Core.Canvas
         public const string NoDocument = "no_document";
     }
 
+    /// <summary>
+    /// The <c>code</c> values of a call refused for what it was given, whatever it names. Under the same
+    /// rules as <see cref="LookupCode"/>, with no <c>candidates</c>.
+    /// </summary>
+    public static class ArgumentCode
+    {
+        /// <summary>
+        /// The call gave an argument it would not have used: the action does not take it, or something
+        /// else in the call, or the object, rules it out. The reply's <c>unused</c> names each.
+        /// </summary>
+        public const string UnusedArgument = "unused_argument";
+    }
+
     /// <summary>One object a refused name could have meant.</summary>
     public sealed class LookupCandidate
     {
@@ -136,7 +149,8 @@ namespace Cordyceps.Core.Canvas
     /// <summary>
     /// Why a call has no object to act on. A refused name carries a <see cref="Code"/> and the
     /// <see cref="Candidates"/> it could have meant; a call refused before any name was looked at,
-    /// because of the document, carries a <see cref="DocumentCode"/>; any other reason (a malformed
+    /// because of the document or of an argument it does not use, carries a <see cref="DocumentCode"/>
+    /// or an <see cref="ArgumentCode"/> and nothing beside it; any other reason (a malformed
     /// list) is the message alone. Every reply writes the fields through <see cref="AddTo"/>, so they mean
     /// the same wherever a name is resolved.
     /// </summary>
@@ -151,23 +165,23 @@ namespace Cordyceps.Core.Canvas
         private static readonly IReadOnlyList<LookupCandidate> NoCandidates = Array.Empty<LookupCandidate>();
 
         private readonly IReadOnlyList<UnresolvedId> _unresolved;
-        private readonly bool _isDocument;
+        private readonly bool _codeAlone;
 
         private LookupError(string message, string code, IReadOnlyList<LookupCandidate> candidates, string argument,
-            IReadOnlyList<UnresolvedId> unresolved = null, bool isDocument = false)
+            IReadOnlyList<UnresolvedId> unresolved = null, bool codeAlone = false)
         {
             Message = message ?? throw new ArgumentNullException(nameof(message));
             Code = code;
             Candidates = candidates ?? NoCandidates;
             Argument = argument;
             _unresolved = unresolved;
-            _isDocument = isDocument;
+            _codeAlone = codeAlone;
         }
 
         /// <summary>The sentence for the reply's <c>error</c>.</summary>
         public string Message { get; }
 
-        /// <summary>One of <see cref="LookupCode"/> or <see cref="DocumentCode"/>; null for any other failure.</summary>
+        /// <summary>One of <see cref="LookupCode"/>, <see cref="DocumentCode"/> or <see cref="ArgumentCode"/>; null for any other failure.</summary>
         public string Code { get; }
 
         /// <summary>
@@ -189,8 +203,12 @@ namespace Cordyceps.Core.Canvas
         public static LookupError Document(string code, string message)
         {
             if (string.IsNullOrEmpty(code)) throw new ArgumentException("a code is required", nameof(code));
-            return new LookupError(message, code, null, null, isDocument: true);
+            return new LookupError(message, code, null, null, codeAlone: true);
         }
+
+        /// <summary>A call refused because it gave an argument it would not have used.</summary>
+        public static LookupError UnusedArgument(string message) =>
+            new LookupError(message, ArgumentCode.UnusedArgument, null, null, codeAlone: true);
 
         /// <summary>A refused name.</summary>
         public static LookupError Named(string code, string message, IEnumerable<ObjectEntry> candidates = null, string argument = null)
@@ -210,10 +228,10 @@ namespace Cordyceps.Core.Canvas
         }
 
         /// <summary>The same failure in a caller's own sentence, which should contain this one.</summary>
-        public LookupError Reworded(string message) => new LookupError(message, Code, Candidates, Argument, _unresolved, _isDocument);
+        public LookupError Reworded(string message) => new LookupError(message, Code, Candidates, Argument, _unresolved, _codeAlone);
 
         /// <summary>The same failure, saying which argument held the name; the sentence starts with <paramref name="label"/>.</summary>
-        public LookupError In(string argument, string label) => new LookupError($"{label}: {Message}", Code, Candidates, argument, _unresolved, _isDocument);
+        public LookupError In(string argument, string label) => new LookupError($"{label}: {Message}", Code, Candidates, argument, _unresolved, _codeAlone);
 
         /// <summary>
         /// The same failure for an action that takes no groups, so none is offered. An unknown name
@@ -238,7 +256,7 @@ namespace Cordyceps.Core.Canvas
             if (Code == null) return reply;
 
             reply["code"] = Code;
-            if (_isDocument) return reply;
+            if (_codeAlone) return reply;
             if (Argument != null) reply["argument"] = Argument;
             if (_unresolved != null)
             {

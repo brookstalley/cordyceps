@@ -116,6 +116,45 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void AMisspelledStepsNumericNickname_IsReadAsAnAddReadsIt()
+        {
+            var run = new Run(@"[{'action':'ad','type':'Panel','x':0,'y':0,'nickname':5},{'action':'set','id':'5','value':'hi'}]",
+                step => step.Id == "5" ? "No object named '5'" : null);
+
+            Assert.Equal(new[] { 0 }, run.Failed);
+            Assert.Equal(new[] { "1<-0" }, run.NotChecked);
+        }
+
+        [Theory]
+        [InlineData("find")]
+        [InlineData("rename")]
+        [InlineData("delete")]
+        [InlineData("get")]
+        [InlineData("group_add")]
+        public void TheNicknameOfAnActionThatCreatesNothing_SetsNoStepAside(string action)
+        {
+            var run = new Run($"[{{'action':'{action}','nickname':'W'}},{{'action':'set','id':'W','value':99}}]",
+                step => step.Id == "W" ? "Value 99 out of range [0, 10]" : null);
+
+            Assert.Equal(new[] { 0, 1 }, run.Failed);
+            Assert.Empty(run.NotChecked);
+        }
+
+        [Theory]
+        [InlineData("'action':'create','type':'Panel'")]
+        [InlineData("'action':'constant','value':'1'")]
+        [InlineData("'action':'ad'")]
+        [InlineData("'type':'Panel'")]
+        public void TheNicknameOfAStepThatWasToCreateAnObject_SetsTheStepsThatUseItAside(string step)
+        {
+            var run = new Run($"[{{{step},'nickname':'K'}},{{'action':'set','id':'K','value':1}}]",
+                s => s.Id == "K" ? "no object named K" : null);
+
+            Assert.Equal(new[] { 0 }, run.Failed);
+            Assert.Equal(new[] { "1<-0" }, run.NotChecked);
+        }
+
+        [Fact]
         public void ARefusedStepThatCreatesNothing_SetsNoStepAside()
         {
             var run = new Run(@"[{'action':'set','id':'COUNT','value':1}, {'action':'move','id':'COUNT','x':1,'y':1}]", Refusing(0));
