@@ -263,7 +263,7 @@ STEPS = {
     "049": [("1", "a call answers during a solve", "solve-busy decides the same thing as 012.probe and 012.busy; read its result there"),
             ("2", "the same on Windows", "it needs a Windows machine"),
             ("3", "a call answers behind a dialog", "open a Save dialog by hand and call connection"),
-            ("4", "a file that is not a picture is refused", "image-replace decides the refusal as 007.image; the .tga half needs a real .tga file")],
+            ("4", "a file that is not a picture is refused", "image-replace decides the refusal as 007.image; the rest needs real .tga, .hdr and .exr files")],
 }
 
 

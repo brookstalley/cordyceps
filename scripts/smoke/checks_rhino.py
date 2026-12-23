@@ -127,7 +127,8 @@ def image_replace(ctx):
     home = layer(ctx, ctx.n("IMG"))
     where = {"x": 0, "y": 0, "z": 0, "width": 1, "height": 1, "layer": home, "name": ctx.n("PIC")}
     first = ctx.ok(ctx.scene("place_image", path=good, **where), "place_image")["objectId"]
-    ctx.refused(ctx.scene("place_image", path=bad, replace="true", **where), what="a corrupt replacement")
+    ctx.refused(ctx.scene("place_image", path=bad, replace="true", **where), "File is not a recognized image",
+                what="a corrupt replacement")
     ctx.expect(first in rhino_objects(ctx), "the original picture is gone")
 
 

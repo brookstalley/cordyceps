@@ -595,6 +595,36 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void Derive_Responsive_Solving_SaysABusyRefusalIsExpected_AndWhenReadsAreRefused()
+        {
+            var clock = new FakeClock();
+            // Not the default, so the hint is seen to name this state's own threshold.
+            var state = new SolverState(clock.Read, TimeSpan.FromSeconds(7));
+            state.Heartbeat();
+            state.BeginSolution(Guid.NewGuid(), "quick.gh");
+            clock.Advance(TimeSpan.FromSeconds(1));
+
+            var status = state.Derive(new StatusInputs());
+            Assert.Equal(UiLiveness.Responsive, status.Ui);
+            var hint = status.Hint;
+
+            // The window before the heartbeat goes stale: a recompute refused now must not read as a tool error.
+            Assert.Contains("'quick.gh'", hint);
+            Assert.Contains("refused as busy now is expected, not a tool error", hint);
+            Assert.Contains("Poll gh_inspect(action='connection') until solving is false", hint);
+            Assert.Contains("(outline, tree, status)", hint);
+            Assert.Contains("held for 7s", hint);
+            Assert.DoesNotContain("Healthy", hint);
+        }
+
+        [Fact]
+        public void BuildHint_Responsive_Solving_NamesTheDefaultThreshold_WhenGivenNone()
+        {
+            var hint = SolverState.BuildHint(new HostStatus { Ui = UiLiveness.Responsive, Solving = true });
+            Assert.Contains("held for 5s", hint);
+        }
+
+        [Fact]
         public void Derive_Responsive_Solving_IsBusyButNotBlocked()
         {
             var clock = new FakeClock();

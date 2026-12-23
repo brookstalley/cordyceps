@@ -22,8 +22,10 @@ native side was not read.
 
 ### Chunk 02: place_image refuses a file that is not a picture
 `Core/PlaceImageValidation.cs` checks the file's leading bytes before the layer is made, the picture added
-or the old one deleted. `.tga` and `.pcx` have no signature worth trusting and are let through by
-extension, so the action accepts what it did before for real images.
+or the old one deleted. It recognises the formats Rhino places by content (HDR and EXR among them, which
+the rendering guide names), PCX by its header, and TGA, which has no signature, by its header fields under
+the `.tga` extension. A first version let `.tga` and `.pcx` through on their extension; the boundary review
+showed that a text file so named would still replace a good picture, so they are checked like the rest.
 
 ### Chunk 03: the smoke harness expects what the product and Grasshopper do
 The checks and the fake server follow the product in each place the triage named, and the wording of the
@@ -38,5 +40,5 @@ it would have replaced stays.
 On macOS, a tool call made during a solve now answers at once where it used to wait for the solve to end, so
 a second `recompute` that used to queue and succeed is refused as busy: poll
 `gh_inspect(action='connection')` until `grasshopper.solving` is false. `place_image` refuses a file that is
-not an image, which it used to accept on macOS; real PNG, JPEG, GIF, BMP, TIFF, WebP, `.tga` and `.pcx`
-files are placed as before.
+not an image, which it used to accept on macOS; real image files are placed as before, with one caveat: a
+format the check does not recognise by its first bytes is refused, and the list is in the changelog entry.

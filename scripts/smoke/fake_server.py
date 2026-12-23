@@ -1538,7 +1538,8 @@ class Fake:
     @reads
     def rhino_scene__place_image(self, a):
         if not pathlib.Path(a["path"]).read_bytes().startswith(b"\x89PNG"):
-            raise Refusal("The file is not a readable image")
+            raise Refusal(f"File is not a recognized image: {a['path']}. Its first bytes are not those of an image format "
+                          "Cordyceps recognises (such as PNG, JPEG, TIFF, BMP, GIF, WebP, HDR, EXR, TGA or PCX). Nothing was changed")
         self.make_layer(a["layer"])
         # Rhino gives every picture frame a render material named after the file, and no reply names it.
         stem = pathlib.Path(a["path"]).stem

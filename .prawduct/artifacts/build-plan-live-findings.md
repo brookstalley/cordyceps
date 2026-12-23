@@ -47,6 +47,13 @@ the end (Chunk 04 is `cumulative-final`).
     Rhino's picture frames take both and neither has a signature worth trusting, so refusing them
     would narrow the action, which nobody asked for. Rhino's own answer is their only guard. WebP is
     recognised as well, the delegate's addition.
+  - 2026-12-23, after the boundary review (the coordinator's): the line above is reversed in part. A text
+    file named `.tga` or `.pcx` still replaced a good picture, so both are checked by header (PCX by its
+    first three bytes under any extension, TGA by its header fields under `.tga`), and HDR, EXR, PSD,
+    BigTIFF, JPEG 2000, HEIC and DDS are recognised by content, because the rendering guide says Rhino
+    takes HDR and EXR and refusing a real image is the narrowing the first decision meant to avoid.
+  - 2026-12-23 (the coordinator's): a refused sweep restore must still answer `not_restored` and leave the
+    gate; the first version of chunk 01 lost that by posting through the poster, which never throws.
 
 ## Status
 

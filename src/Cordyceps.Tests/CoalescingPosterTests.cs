@@ -179,6 +179,59 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void ARefusal_GoesToTheRequestsOwnHandler_FromTheBackgroundThread()
+        {
+            var transport = new GatedTransport { ThrowOnCall = 1 };
+            var faults = new ConcurrentQueue<Exception>();
+            var refusals = new ConcurrentQueue<Exception>();
+            var poster = new CoalescingPoster(transport.Post, faults.Enqueue);
+            var ran = 0;
+            var caller = Environment.CurrentManagedThreadId;
+            var refusedOn = 0;
+
+            poster.Request(() => Interlocked.Increment(ref ran), ex => { refusedOn = Environment.CurrentManagedThreadId; refusals.Enqueue(ex); });
+            // Still undecided while the transport is stuck: the request has long since returned.
+            var gate = transport.NextBlocked();
+            Assert.Empty(refusals);
+            gate.Set();
+            transport.RunToIdle(poster);
+
+            Assert.Single(refusals);
+            Assert.IsType<InvalidOperationException>(refusals.ToArray()[0]);
+            Assert.NotEqual(caller, refusedOn);
+            Assert.Empty(faults);
+            Assert.Equal(0, Volatile.Read(ref ran));
+        }
+
+        [Fact]
+        public void ARequestThatArrivesWhileTheRunnerRefuses_GetsARoundOfItsOwn()
+        {
+            CoalescingPoster poster = null;
+            var starts = 0;
+            var refused = new ConcurrentQueue<string>();
+            var ran = new ConcurrentQueue<string>();
+            poster = new CoalescingPoster(
+                work => work(),
+                startBackground: loop =>
+                {
+                    if (++starts == 1)
+                    {
+                        // Another request lands between the claim and the refusal.
+                        poster.Request(() => ran.Enqueue("b"), _ => refused.Enqueue("b"));
+                        throw new NotSupportedException("shutting down");
+                    }
+                    Task.Run(loop);
+                });
+
+            poster.Request(() => ran.Enqueue("a"), _ => refused.Enqueue("a"));
+            WaitIdle(poster);
+
+            Assert.Equal(new[] { "a" }, refused.ToArray());
+            Assert.Equal(new[] { "b" }, ran.ToArray());
+            Assert.Equal(2, starts);
+        }
+
+        [Fact]
         public void WorkThatThrows_IsReportedInsideTheTransportAndDoesNotStopLaterPosts()
         {
             var faults = new ConcurrentQueue<Exception>();

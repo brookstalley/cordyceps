@@ -674,7 +674,11 @@ cached state and never touches the document, so it replies even when everything 
 - ui='blocked', solving=false, no modal_inferred -> a Cordyceps call holds the UI thread; wait. Past
                                   a minute the hint says a dialog may be open: modal_inferred cannot
                                   see one while Cordyceps holds the thread, so ask a human to check.
-- ui='responsive'              -> the host is fine; treat any error as a real tool error.
+- ui='responsive' + solving=true -> a solve is running and has held the UI thread under 5 s. A busy
+                                  refusal (recompute, sweep) is expected: poll connection until
+                                  solving is false. Reads (outline, tree, status) wait for the solve
+                                  until the UI thread has been held 5 s, and are refused after that.
+- ui='responsive', solving=false -> the host is fine; treat any error as a real tool error.
 
 Key points:
 - Disable solver: gh_document(action='solver', enabled=false). recompute, solver enabled=true and revert solve and wait (timeout=1-300s, default 30), then report solve: {state, elapsedMs, solveMs, errors, warnings, remedy}; success is true only when solve.state is completed. clear only schedules its solve (solve.state='scheduled') and returns before it runs: recompute before reading results after a clear

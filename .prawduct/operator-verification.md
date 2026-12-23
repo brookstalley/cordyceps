@@ -2136,10 +2136,12 @@ guard is host-free and tested; that nothing in the model changes on a refusal ne
    answers at once and says a human is needed, and later calls keep answering.
 4. **A picture that is not one:** `rhino_scene(action='place_image', path=<a text file named x.png>,
    replace='true', …)` over an existing picture of the same name is refused with "File is not a recognized
-   image", the old picture is still there, and no layer was created. A `.tga` file is passed to Rhino.
+   image", the old picture is still there, and no layer was created. The same for a text file named
+   `x.tga`. A real `.tga`, `.hdr` or `.exr` picture is placed.
 
 **Hand run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin, by the agent through the bridge):
 - passed: 1 (the probe, sent 2.0 s into a ten-second solve, answered in 0.00 s with `solving: true`; before
   the fix it took 8.3 s and said `solving: false`; smoke check `solve-busy` passes, the busy refusal included)
-- passed: 4, the refusal and the kept picture (smoke check `image-replace` passes); the `.tga` half was not run
+- passed: 4, the refusal and the kept picture (smoke check `image-replace` passes); the `.tga`, `.hdr` and
+  `.exr` halves were not run
 - not run: 2 (no Windows machine), 3 (no dialog was opened)

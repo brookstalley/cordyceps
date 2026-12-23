@@ -312,7 +312,7 @@ namespace Cordyceps.Tools
 
             public void OnUiThread(Action work) => _tool._context.ExecuteOnUiThread(work);
 
-            public void Post(Action work) => _posts.Request(work);
+            public void Post(Action work, Action<Exception> refused) => _posts.Request(work, refused);
 
             public void After(TimeSpan delay, Action work) => Task.Delay(delay).ContinueWith(_ => work(), TaskScheduler.Default);
 

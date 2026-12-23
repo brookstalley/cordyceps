@@ -206,11 +206,13 @@ namespace Cordyceps
         /// </summary>
         private static readonly CoalescingPoster _heartbeatPoster = new CoalescingPoster(
             work => RhinoApp.InvokeOnUiThread(work),
-            ex =>
-            {
-                Interlocked.Exchange(ref _heartbeatQueuedTicks, 0);
-                DebugLog.Debug($"Heartbeat stamp could not be queued: {ex.Message}");
-            });
+            ex => DebugLog.Debug($"Heartbeat stamp failed: {ex.Message}"));
+
+        private static void StampRefused(Exception ex)
+        {
+            Interlocked.Exchange(ref _heartbeatQueuedTicks, 0);
+            DebugLog.Debug($"Heartbeat stamp could not be queued: {ex.Message}");
+        }
 
         /// <summary>
         /// Queue a heartbeat stamp onto the Rhino UI thread. The stamp <em>landing</em> is the
@@ -225,7 +227,7 @@ namespace Cordyceps
             if (queuedAt != 0 && now - queuedAt < HEARTBEAT_QUEUE_GATE.Ticks) return;
             if (Interlocked.CompareExchange(ref _heartbeatQueuedTicks, now, queuedAt) != queuedAt) return;
 
-            _heartbeatPoster.Request(StampOnUiThread);
+            _heartbeatPoster.Request(StampOnUiThread, StampRefused);
         }
 
         // UI thread.
@@ -402,7 +404,7 @@ namespace Cordyceps
         /// </summary>
         private static readonly CoalescingPoster _refreshPoster = new CoalescingPoster(
             work => RhinoApp.InvokeOnUiThread(work),
-            ex => DebugLog.Warn($"RefreshComponent failed: {ex.Message}"));
+            ex => DebugLog.Warn($"RefreshComponent failed or was refused: {ex.Message}"));
 
         /// <summary>
         /// Expire the component to refresh outputs (refreshes all active instances).

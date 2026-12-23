@@ -33,6 +33,17 @@ public class PlaceImageValidationTests
         new object[] { "bmp", Pad(0x42, 0x4D) },
         new object[] { "tiff-le", Pad(0x49, 0x49, 0x2A, 0x00) },
         new object[] { "tiff-be", Pad(0x4D, 0x4D, 0x00, 0x2A) },
+        new object[] { "bigtiff-le", Pad(0x49, 0x49, 0x2B, 0x00) },
+        new object[] { "bigtiff-be", Pad(0x4D, 0x4D, 0x00, 0x2B) },
+        new object[] { "hdr-radiance", Pad(0x23, 0x3F, 0x52, 0x41, 0x44, 0x49, 0x41, 0x4E, 0x43, 0x45) },
+        new object[] { "hdr-rgbe", Pad(0x23, 0x3F, 0x52, 0x47, 0x42, 0x45) },
+        new object[] { "exr", Pad(0x76, 0x2F, 0x31, 0x01) },
+        new object[] { "psd", Pad(0x38, 0x42, 0x50, 0x53) },
+        new object[] { "jp2", Pad(0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20) },
+        new object[] { "j2k", Pad(0xFF, 0x4F, 0xFF, 0x51) },
+        new object[] { "heif", Pad(0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70) },
+        new object[] { "dds", Pad(0x44, 0x44, 0x53, 0x20) },
+        new object[] { "pcx", Pad(0x0A, 0x05, 0x01) },
         new object[] { "webp", Pad(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50) },
     };
 
@@ -70,15 +81,54 @@ public class PlaceImageValidationTests
         finally { File.Delete(path); }
     }
 
+    // Uncompressed true-colour TGA header: no colour map, type 2, 24 bits per pixel.
+    private static byte[] TgaHeader()
+    {
+        var b = new byte[18];
+        b[2] = 2;
+        b[16] = 24;
+        return b;
+    }
+
+    [Theory]
+    [InlineData(".tga")]
+    [InlineData(".TGA")]
+    public void Accepts_TgaHeaderUnderTgaExtension(string ext)
+    {
+        var path = TempFile(TgaHeader(), ext);
+        try { Assert.Null(PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(".png")]
+    [InlineData(".dat")]
+    [InlineData("")]
+    public void Error_WhenTgaHeaderIsUnderAnotherExtension(string ext)
+    {
+        var path = TempFile(TgaHeader(), ext);
+        try { Assert.StartsWith("File is not a recognized image:", PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(".pcx")]
+    [InlineData(".png")]
+    [InlineData("")]
+    public void Accepts_PcxHeaderUnderAnyExtension(string ext)
+    {
+        var path = TempFile(Pad(0x0A, 0x05, 0x01), ext);
+        try { Assert.Null(PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(".tga")]
     [InlineData(".pcx")]
-    [InlineData(".TGA")]
-    [InlineData(".Pcx")]
-    public void Accepts_TgaAndPcxByExtension(string ext)
+    public void Error_WhenTextFileHasTgaOrPcxExtension(string ext)
     {
-        var path = TempFile(new byte[] { 1, 2, 3, 4, 5 }, ext);
-        try { Assert.Null(PlaceImageValidation.Validate(path, 200, 150)); }
+        var path = TempFile(System.Text.Encoding.UTF8.GetBytes("notes about the picture, plain text, long enough"), ext);
+        try { Assert.StartsWith("File is not a recognized image:", PlaceImageValidation.Validate(path, 200, 150)); }
         finally { File.Delete(path); }
     }
 
