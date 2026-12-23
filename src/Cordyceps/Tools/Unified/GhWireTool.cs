@@ -32,7 +32,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new string[0],
                     Optional = new[] { "sourceId", "sourceParam", "targetId", "targetParam", "connections" },
                     Example = "action='connect', sourceId='a', sourceParam='0', targetId='b', targetParam='R'",
-                    Tips = new[] { "Name a port by its exact name or nickname, or by 0-based index. Case is ignored only when that leaves one match; partial names are never matched, and the error suggests the port you probably meant and lists every port on that side", "On a component, an index that does not exist is refused with the valid range — it never falls back to a name match. A free-floating param object is its own single port: give 0 or its own name or nickname; any other spec is refused", "For bulk: connections='[{sourceId,sourceParam,targetId,targetParam},...]'", "Bulk: an entry that fails to resolve is reported in results and never wired; the wires that are made are one undo step", "A wire that already exists changes nothing and records nothing, so a call that adds no new wire returns no undo", "Refused before anything is wired: a target that takes no input (slider, toggle, value list, button; a panel does take input), a source that gives no output, and a wire that would make an object depend on itself, directly or through others. The error names the loop. In bulk, entries are judged in order and each counts the ones accepted before it, so of two entries that only loop together the first is wired and the second refused: success=false, with one result per entry in the order sent. There is no override; a person can draw a loop by hand for a feedback component that needs one" }
+                    Tips = new[] { "Name a port by its exact name or nickname, or by 0-based index. Case is ignored only when that leaves one match; partial names are never matched, and the error suggests the port you probably meant and lists every port on that side", "On a component, an index that does not exist is refused with the valid range — it never falls back to a name match. A free-floating param object is its own single port: give 0 or its own name or nickname; any other spec is refused", "For bulk: connections='[{sourceId,sourceParam,targetId,targetParam},...]'", "Bulk: an entry that fails to resolve is reported in results and never wired; the wires that are made are one undo step", "A wire that already exists changes nothing and records nothing, so a call that adds no new wire returns no undo", "Refused before anything is wired: a target that takes no input (slider, toggle, value list, button; a panel does take input), a source that gives no output, either end being the placeholder Grasshopper shows for an object whose plugin is not loaded, and a wire that would make an object depend on itself, directly or through others. The error names the loop. In bulk, entries are judged in order and each counts the ones accepted before it, so of two entries that only loop together the first is wired and the second refused: success=false, with one result per entry in the order sent. There is no override; a person can draw a loop by hand for a feedback component that needs one" }
                 },
                 ["disconnect"] = new ActionInfo
                 {
@@ -47,7 +47,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "list",
                     Description = "List all connections on canvas",
                     Optional = new[] { "componentId" },
-                    Example = "action='list' OR action='list', componentId='abc' (filter by component)"
+                    Example = "action='list' OR action='list', componentId='abc' (filter by component)",
+                    Tips = new[] { "unread appears only when some objects threw while being read, and names them: a wire to or from one may be missing or have a null name. Every other wire is listed." }
                 },
                 ["clear"] = new ActionInfo
                 {
@@ -295,16 +296,15 @@ namespace Cordyceps.Tools.Unified
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
                 var connections = new List<object>();
+                var unread = new UnreadObjects();
 
-                foreach (var obj in doc.Objects)
+                // The wires into one object, read together so that one that throws costs only its own.
+                List<object> WiresInto(IGH_DocumentObject obj)
                 {
-                    if (ToolHelpers.IsCordycepsInfrastructure(obj, infraIds)) continue;
-
+                    var wires = new List<object>();
                     IEnumerable<IGH_Param> inputs = obj is IGH_Component comp
                         ? comp.Params.Input
-                        : obj is IGH_Param param ? new[] { param } : null;
-
-                    if (inputs == null) continue;
+                        : obj is IGH_Param param ? new[] { param } : Array.Empty<IGH_Param>();
 
                     foreach (var input in inputs)
                     {
@@ -312,7 +312,9 @@ namespace Cordyceps.Tools.Unified
                         {
                             // Null-safe like ToolHelpers.GetActiveObjects: phantom params (left
                             // over from undo/teardown) can have no attributes/owner — skip them.
-                            var sourceObj = source.Attributes?.GetTopLevel?.DocObject;
+                            // One that throws here loses its own wire and is named itself: the object
+                            // it feeds is healthy, and so are that object's other wires.
+                            var sourceObj = unread.Read(source.InstanceGuid, () => source.Attributes?.GetTopLevel?.DocObject, null);
                             if (sourceObj == null) continue;
                             if (ToolHelpers.IsCordycepsInfrastructure(sourceObj, infraIds)) continue;
 
@@ -321,14 +323,30 @@ namespace Cordyceps.Tools.Unified
                                 obj.InstanceGuid != filterGuid.Value)
                                 continue;
 
-                            connections.Add(new
+                            wires.Add(new
                             {
-                                source = new { componentId = sourceObj.InstanceGuid.ToString(), name = sourceObj.Name, param = source.Name },
-                                target = new { componentId = obj.InstanceGuid.ToString(), name = obj.Name, param = input.Name }
+                                source = End(sourceObj, source),
+                                target = End(obj, input)
                             });
                         }
                     }
+                    return wires;
                 }
+
+                // A wire whose end will not give its name is still a wire, so it is listed without it.
+                object End(IGH_DocumentObject owner, IGH_Param port) => new
+                {
+                    componentId = owner.InstanceGuid.ToString(),
+                    name = unread.Read(owner.InstanceGuid, () => owner.Name, null),
+                    param = unread.Read(owner.InstanceGuid, () => port.Name, null)
+                };
+
+                foreach (var obj in doc.Objects)
+                {
+                    if (ToolHelpers.IsCordycepsInfrastructure(obj, infraIds)) continue;
+                    connections.AddRange(unread.Read(obj.InstanceGuid, () => WiresInto(obj), new List<object>()));
+                }
+                ToolHelpers.LogReadFailures(unread.Failures);
 
                 var result = new Dictionary<string, object>
                 {
@@ -337,6 +355,8 @@ namespace Cordyceps.Tools.Unified
                     ["connections"] = connections
                 };
                 if (filterGuid.HasValue) result["filteredBy"] = filterGuid.Value.ToString();
+                var unreadText = unread.Text("a wire to or from them may be missing here, or have a null name");
+                if (unreadText != null) result["unread"] = unreadText;
 
                 return JsonConvert.SerializeObject(result);
             });
@@ -401,6 +421,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, out var srcObj, out error))
                         return ToolHelpers.ErrorResponse($"Source: {error}");
+                    if (MissingPlugin.IsPlaceholder(srcObj))
+                        return ToolHelpers.ErrorResponse($"Source: {WireRefusal.IsPlaceholder(sourceId, srcObj.Name)}");
 
                     return JsonConvert.SerializeObject(new
                     {
@@ -475,8 +497,9 @@ namespace Cordyceps.Tools.Unified
         }
 
         /// <summary>
-        /// Judge one wire without making it: both objects and ports exist, the source gives output,
-        /// the target takes input, and the wire closes no loop. Returns null with
+        /// Judge one wire without making it: both objects and ports exist, neither object stands in
+        /// for a missing plugin's, the source gives output, the target takes input, and the wire
+        /// closes no loop. Returns null with
         /// <paramref name="refusal"/>, the entry's reply, when any of that fails. <c>connect</c> and
         /// <c>validate</c> both answer from here, so they cannot disagree. <c>disconnect</c> does
         /// not: a wire that should never have been made must still be removable.
@@ -494,6 +517,19 @@ namespace Cordyceps.Tools.Unified
             if (!ToolHelpers.TryGetUnprotectedComponent(lookup, tgtId, out var tgtObj, out var tgtError))
             {
                 refusal = new { success = false, error = $"Target: {tgtError}" };
+                return null;
+            }
+
+            // Judged before the grips and the ports: a placeholder has both, and none of them works.
+            // It has no port names either, so its own refusal is the only useful one.
+            if (MissingPlugin.IsPlaceholder(srcObj))
+            {
+                refusal = new { success = false, error = $"Source: {WireRefusal.IsPlaceholder(srcId, srcObj.Name)}" };
+                return null;
+            }
+            if (MissingPlugin.IsPlaceholder(tgtObj))
+            {
+                refusal = new { success = false, error = $"Target: {WireRefusal.IsPlaceholder(tgtId, tgtObj.Name)}" };
                 return null;
             }
 

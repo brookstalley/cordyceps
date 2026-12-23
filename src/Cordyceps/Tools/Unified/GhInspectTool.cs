@@ -59,7 +59,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "outputs",
                     Description = "Get output values from a component",
                     Required = new[] { "id" },
-                    Example = "action='outputs', id='abc-123'"
+                    Example = "action='outputs', id='abc-123'",
+                    Tips = new[] { "count is every item on the output, nulls included; nulls says how many of them are null (absent when none are). preview shows the first 10 items that are not null, and truncated means count is over 10." }
                 },
                 ["trace"] = new ActionInfo
                 {
@@ -70,7 +71,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='trace', id='abc', direction='upstream'",
                     Tips = new[]
                     {
-                        "direction: 'upstream' (default) or 'downstream'",
+                        "direction: 'upstream' (default) or 'downstream', case ignored; anything else is an error",
                         "Each object is listed once, for the first path that reached it: depth and via describe that path, and a shorter one may exist. The start itself is listed only when a wiring loop leads back to it.",
                         "Order: depth-first, port by port. Upstream follows each input's wires in their order on that input; downstream lists the objects on one output in document order, not the order they were wired.",
                         "unread appears only when some wires or objects on the canvas could not be read, so the list may be missing objects. An object that could not be read has an error field; what feeds it is unknown, so an upstream trace stops there and a downstream trace never reaches it.",
@@ -82,7 +83,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "disconnected",
                     Description = "Find all disconnected required inputs",
                     Optional = new[] { "type" },
-                    Example = "action='disconnected' OR action='disconnected', type='script'"
+                    Example = "action='disconnected' OR action='disconnected', type='script'",
+                    Tips = new[] { "unread appears only when some components threw while being read, and names them: their inputs are not in the list. Every other component is covered." }
                 },
                 ["geometry"] = new ActionInfo
                 {
@@ -110,17 +112,18 @@ namespace Cordyceps.Tools.Unified
                         "Give exactly one of id (one object) or ids (a JSON array of 1-50 entries, each an id string or {\"id\": \"...\", \"param\": \"...\"} with no other keys).",
                         "param (only with id): one port, by name, nickname or 0-based index. Without it every port on the side is read.",
                         "side: 'output' (default) or 'input'. side='input' shows the tree as the component receives it; with no param, a note names inputs whose branch counts or paths differ.",
-                        "A parameter object (slider, panel, free parameter) has one tree, so param and side do not apply to it; its side reads 'parameter'.",
+                        "A parameter object (slider, panel, free parameter) has one tree, so side does not apply to it and its side reads 'parameter'. Omit param, or give 0 or the object's own name or nickname; any other param is an error.",
                         "limit: path groups per tree, 1-500 (default 20 when omitted or 0). An out-of-range value is an error, never adjusted.",
                         "paths are runs: '{0;0}..{0;9}: 1 each' is ten consecutive branches of one item; '{0;3}: 4' is one branch of four. items includes nulls; invalid counts non-null items whose IsValid is false.",
-                        "A group is an error. Trees that resolve are returned alongside errors (success=false). solver appears only when the solver is off; a tree whose owner has not computed says why in note."
+                        "A group is an error. Trees that resolve are returned alongside errors (success=false), also when one of the objects threw while being read. solver appears only when the solver is off; a tree whose owner has not computed says why in note."
                     }
                 },
                 ["reports"] = new ActionInfo
                 {
                     Name = "reports",
                     Description = "Get debug reports from script components",
-                    Example = "action='reports'"
+                    Example = "action='reports'",
+                    Tips = new[] { "Reads each script component's first output whose name contains 'Report' or is 'out'. A script wired to the Cordyceps component is left out, as in every other listing.", "unread appears only when some scripts threw while being read, and names them." }
                 },
                 ["categories"] = new ActionInfo
                 {
@@ -265,6 +268,10 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionTrace(string id, string direction)
         {
+            // Asked before the canvas is read: a bad argument should not cost a full read.
+            if (!TraceView.TryParseDirection(direction, out _, out var directionError))
+                return ToolHelpers.ErrorResponse(directionError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
@@ -282,40 +289,52 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                var disconnected = new List<object>();
+                var unread = new UnreadObjects();
+                var disconnected = doc.Objects.OfType<IGH_Component>()
+                    .Where(comp => !ToolHelpers.IsCordycepsInfrastructure(comp, infraIds))
+                    .SelectMany(comp => unread.Read(comp.InstanceGuid, () => MissingInputs(comp, type), new List<object>()))
+                    .ToList();
+                ToolHelpers.LogReadFailures(unread.Failures);
 
-                foreach (var obj in doc.Objects)
-                {
-                    if (!(obj is IGH_Component comp)) continue;
-                    if (ToolHelpers.IsCordycepsInfrastructure(comp, infraIds)) continue;
-
-                    bool include = string.IsNullOrEmpty(type) || type == "all"
-                        || (type == "script" && (comp.Name.Contains("Script") || comp.GetType().Name.Contains("Script")))
-                        || comp.Name.IndexOf(type, StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (!include) continue;
-
-                    // The missing-input rule is ObjectHealth's, the one status and outline use. It is
-                    // applied per input whatever the component's message level, as this action always has.
-                    var inputs = CanvasReader.HealthInputs(comp);
-                    for (int i = 0; i < inputs.Count; i++)
-                    {
-                        if (ObjectHealth.IsMissing(inputs[i]))
-                        {
-                            var input = comp.Params.Input[i];
-                            disconnected.Add(new
-                            {
-                                componentId = comp.InstanceGuid.ToString(),
-                                componentName = comp.NickName ?? comp.Name,
-                                inputName = input.Name,
-                                inputIndex = comp.Params.Input.IndexOf(input),
-                                inputType = input.TypeName
-                            });
-                        }
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new { success = true, count = disconnected.Count, disconnected });
+                return ListingReply("disconnected", disconnected, unread.Text("their disconnected inputs, if any, are not listed"));
             });
+        }
+
+        /// <summary>A listing's reply: the entries, and <c>unread</c> only when some objects could not be read.</summary>
+        private static string ListingReply(string name, List<object> entries, string unread)
+        {
+            var reply = new Dictionary<string, object> { ["success"] = true, ["count"] = entries.Count, [name] = entries };
+            if (unread != null) reply["unread"] = unread;
+            return JsonConvert.SerializeObject(reply);
+        }
+
+        private static List<object> MissingInputs(IGH_Component comp, string type)
+        {
+            var disconnected = new List<object>();
+            bool include = string.IsNullOrEmpty(type) || type == "all"
+                || (type == "script" && (comp.Name.Contains("Script") || comp.GetType().Name.Contains("Script")))
+                || comp.Name.IndexOf(type, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!include) return disconnected;
+
+            // The missing-input rule is ObjectHealth's, the one status and outline use. It is
+            // applied per input whatever the component's message level, as this action always has.
+            var inputs = CanvasReader.HealthInputs(comp);
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                if (ObjectHealth.IsMissing(inputs[i]))
+                {
+                    var input = comp.Params.Input[i];
+                    disconnected.Add(new
+                    {
+                        componentId = comp.InstanceGuid.ToString(),
+                        componentName = comp.NickName ?? comp.Name,
+                        inputName = input.Name,
+                        inputIndex = comp.Params.Input.IndexOf(input),
+                        inputType = input.TypeName
+                    });
+                }
+            }
+            return disconnected;
         }
 
         private string ActionGeometry(string id)
@@ -375,31 +394,32 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var reports = new List<object>();
+                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
+                var unread = new UnreadObjects();
+                var reports = doc.Objects.OfType<IGH_Component>()
+                    .Where(comp => !ToolHelpers.IsCordycepsInfrastructure(comp, infraIds)
+                                   && (comp.GetType().Name.Contains("Script") || comp.GetType().Name.Contains("Python")))
+                    .Select(comp => unread.Read(comp.InstanceGuid, () => ReportOf(comp), null))
+                    .Where(report => report != null)
+                    .ToList();
+                ToolHelpers.LogReadFailures(unread.Failures);
 
-                foreach (var obj in doc.Objects)
-                {
-                    if (!(obj is IGH_Component comp)) continue;
-                    if (!comp.GetType().Name.Contains("Script") && !comp.GetType().Name.Contains("Python")) continue;
-
-                    var reportParam = comp.Params.Output.FirstOrDefault(p =>
-                        p.Name.Contains("Report") || p.Name == "out");
-
-                    var report = reportParam == null ? null : ValuePreview.ReportText(DataTreeReader.ReadValues(reportParam));
-                    if (report != null)
-                    {
-                        reports.Add(new
-                        {
-                            componentId = comp.InstanceGuid.ToString(),
-                            componentName = comp.NickName ?? comp.Name,
-                            param = reportParam.Name,
-                            report
-                        });
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new { success = true, count = reports.Count, reports });
+                return ListingReply("reports", reports, unread.Text("their reports, if any, are not listed"));
             });
+        }
+
+        /// <summary>A script component's report entry; null when it has none.</summary>
+        private static object ReportOf(IGH_Component comp)
+        {
+            var reportParam = comp.Params.Output.FirstOrDefault(p => p.Name.Contains("Report") || p.Name == "out");
+            var report = reportParam == null ? null : ValuePreview.ReportText(DataTreeReader.ReadValues(reportParam));
+            return report == null ? null : new
+            {
+                componentId = comp.InstanceGuid.ToString(),
+                componentName = comp.NickName ?? comp.Name,
+                param = reportParam.Name,
+                report
+            };
         }
 
         private string ActionCategories()

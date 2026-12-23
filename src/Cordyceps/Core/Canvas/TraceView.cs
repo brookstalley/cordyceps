@@ -11,11 +11,31 @@ namespace Cordyceps.Core.Canvas
     /// </summary>
     public static class TraceView
     {
+        private const string Upstream = "upstream";
+        private const string Downstream = "downstream";
+
         /// <summary>Objects further from the start than this are listed but not followed.</summary>
         public const int MaxDepth = 50;
 
         /// <summary>The most objects <c>depthLimit</c> names.</summary>
         public const int StoppedCap = 10;
+
+        /// <summary>
+        /// Read the <c>direction</c> argument: <c>upstream</c> (also when it is null) or
+        /// <c>downstream</c>, case and surrounding space ignored. Anything else is refused, because a
+        /// trace the wrong way round looks like a good answer.
+        /// </summary>
+        public static bool TryParseDirection(string direction, out bool downstream, out string error)
+        {
+            downstream = false;
+            error = null;
+            if (direction == null) return true;
+            var d = direction.Trim();
+            if (string.Equals(d, Upstream, StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(d, Downstream, StringComparison.OrdinalIgnoreCase)) { downstream = true; return true; }
+            error = $"direction must be '{Upstream}' or '{Downstream}' (got '{direction}')";
+            return false;
+        }
 
         /// <summary>
         /// The reply for an object named the way every action takes one (GUID, 8+ hex prefix or unique
@@ -27,7 +47,7 @@ namespace Cordyceps.Core.Canvas
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
 
             var r = ObjectResolver.Resolve(snapshot, id, ResolveScope.Objects);
-            if (!r.IsResolved) return Failure(r.Error + UnnamedText(snapshot, id));
+            if (!r.IsResolved) return Failure(r.Error);
             if (r.Entry.IsGroup)
             {
                 var who = r.Entry.NickName.Length == 0 ? $"{r.Entry.Id}" : $"'{r.Entry.NickName}' ({r.Entry.Id})";
@@ -36,24 +56,14 @@ namespace Cordyceps.Core.Canvas
             return Reply(snapshot, r.Entry.Id, direction);
         }
 
-        // An unreadable object may have no nickname here only because asking for it threw, so a name
-        // that matched nothing may still be its name.
-        private static string UnnamedText(CanvasSnapshot snapshot, string id)
-        {
-            if (string.IsNullOrWhiteSpace(id) || Guid.TryParse(id, out _)) return string.Empty;
-            var unnamed = snapshot.Nodes.Where(n => n.ReadError != null && n.NickName.Length == 0).ToList();
-            return unnamed.Count == 0 ? string.Empty
-                : $" {unnamed.Count} object(s) could not be read and may carry that name; pass the id if you mean one: {Listed(unnamed.Select(n => n.Id).ToList())}.";
-        }
-
         private static string Listed(IReadOnlyList<Guid> ids) =>
             string.Join(", ", ids.Take(StoppedCap)) + (ids.Count > StoppedCap ? $", and {ids.Count - StoppedCap} more" : "");
 
         private static JObject Failure(string error) => new JObject { ["success"] = false, ["error"] = error };
 
         /// <summary>
-        /// The whole reply. <paramref name="direction"/> <c>downstream</c> (case ignored) follows
-        /// outputs; anything else follows inputs. Rows are in depth-first order, by port and then by
+        /// The whole reply. <paramref name="direction"/> is read by <see cref="TryParseDirection"/>:
+        /// downstream follows outputs, upstream follows inputs. Rows are in depth-first order, by port and then by
         /// wire. An object several paths reach has one row, for the first path that got there, so its
         /// <c>depth</c> and <c>via</c> describe that path. The start has a row only when a wiring loop
         /// leads back to it. An object that could not be read carries <c>error</c>; the wires into it
@@ -64,12 +74,13 @@ namespace Cordyceps.Core.Canvas
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
 
+            if (!TryParseDirection(direction, out var downstream, out var directionError)) return Failure(directionError);
+
             var start = snapshot.Node(startId);
             if (start == null)
                 return Failure($"{startId} is in the document but is not a readable canvas object, so it cannot be traced.");
 
-            var effectiveDirection = direction?.ToLowerInvariant() ?? "upstream";
-            var rows = Walk(snapshot, start, effectiveDirection == "downstream", out var stopped);
+            var rows = Walk(snapshot, start, downstream, out var stopped);
 
             var startEntry = new JObject { ["id"] = start.Id.ToString(), ["name"] = start.TypeName };
             if (start.ReadError != null) startEntry["error"] = start.ReadError;
@@ -77,27 +88,16 @@ namespace Cordyceps.Core.Canvas
             {
                 ["success"] = true,
                 ["start"] = startEntry,
-                ["direction"] = effectiveDirection,
+                ["direction"] = downstream ? Downstream : Upstream,
                 ["count"] = rows.Count,
                 ["trace"] = rows
             };
             if (stopped.Count > 0)
                 reply["depthLimit"] = $"the list is not complete: a trace goes no further than {MaxDepth + 1} wires from its start, and {stopped.Count} object(s) at that limit have more beyond them; trace from there to go on: {Listed(stopped)}";
-            var unread = UnreadText(snapshot);
+            // Any of it may have been part of this path, so the list may be short.
+            var unread = NodeRead.UnreadText(snapshot);
             if (unread != null) reply["unread"] = unread;
             return reply;
-        }
-
-        /// <summary>
-        /// What the reader could not see anywhere on the canvas, or null. Any of it may have been part
-        /// of this path, so the list may be short.
-        /// </summary>
-        private static string UnreadText(CanvasSnapshot snapshot)
-        {
-            var wires = OutlineView.UnreadText(snapshot.UnreadWires);
-            var objects = NodeRead.UnreadableText(snapshot);
-            if (objects != null) objects = "wires into these objects are missing because they threw while being read: " + objects;
-            return wires != null && objects != null ? $"{wires}. Also, {objects}" : wires ?? objects;
         }
 
         /// <param name="stopped">The objects at the depth limit that lead to something the rows do not list.</param>

@@ -110,7 +110,9 @@ gh_inspect(action='tree', ids='["abc12345", {"id": "def67890", "param": "Result"
 - `param` (only with `id`; per entry with `ids`, where it may also be an integer index): a port by
   name, nickname or 0-based index. Without it, every port on the side is read.
 - `side`: `output` (default) or `input`. A parameter object (slider, panel, free parameter) has one
-  tree, so `param` and `side` do not apply; its tree reads `side: "parameter"`.
+  tree, so `side` does not apply; its tree reads `side: "parameter"`. Its `param` is `0` or its own
+  name or nickname, or left out; anything else is an error, so give `param` per entry when `ids`
+  mixes components with such objects.
 - `limit`: path groups per tree, 1-500, default 20. Out of range is an error.
 
 Each tree is `{target, object, id, port, side, type, branches, items, …}`, and a tree with at least one branch also has `depth`, `perBranch` and `paths`.
@@ -119,7 +121,8 @@ full GUID to pass to a follow-up call. Optional fields appear only when they app
 `invalid` (non-null items whose `IsValid` is false), `emptyBranches`, `morePathGroups`, `notes`,
 `solved: false` with a `note` saying why (locked, failed, still computing, not computed, or not
 reached because the last solution was aborted),
-and `message` (the owner's first warning or error, clipped at 160 characters, with `(+K more)`).
+and `message` (the owner's first warning or error, clipped at 160 characters, with `(+K more)`,
+or that its messages could not be read).
 `depth` and `perBranch` are a number, or `{min, max}` when they vary. A `solver` field at the top
 appears only when the solver is off.
 

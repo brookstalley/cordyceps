@@ -1,5 +1,6 @@
 // Adapted from Hyperceps (https://github.com/yang-yibinn/hyperceps) by Yibin Yang, MIT License.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
@@ -56,7 +57,7 @@ namespace Cordyceps.Tools.Unified
                         errors.Add($"{target.Label}: {error}");
                         continue;
                     }
-                    var read = Resolve(target, obj, request.InputSide, errors);
+                    var read = Guarded(target, obj, errors, () => Resolve(target, obj, request.InputSide, errors));
                     if (read != null) reads.Add(read);
                 }
 
@@ -67,7 +68,8 @@ namespace Cordyceps.Tools.Unified
 
                 var trees = new JArray();
                 foreach (var read in reads)
-                    foreach (var tree in DescribeTrees(read, request, solverOff?.Reason, lastAborted))
+                    foreach (var tree in Guarded(read.Target, read.Object, errors,
+                                 () => DescribeTrees(read, request, solverOff?.Reason, lastAborted)) ?? new List<JObject>())
                         trees.Add(tree);
 
                 var result = new JObject { ["success"] = errors.Count == 0 };
@@ -78,50 +80,64 @@ namespace Cordyceps.Tools.Unified
             });
         }
 
+        /// <summary>
+        /// What <paramref name="read"/> returns. When the object throws, null, and the error is that
+        /// target's alone: the caller asked for the others too.
+        /// </summary>
+        private static T Guarded<T>(TreeTarget target, IGH_DocumentObject obj, List<string> errors, Func<T> read) where T : class =>
+            NodeRead.Try(read, ex =>
+            {
+                DebugLog.Error($"tree: object {obj.InstanceGuid} ({obj.GetType().FullName}) could not be read: {ex}");
+                errors.Add($"{target.Label}: the object threw while being read: {NodeRead.MessageOf(ex)}");
+                return null;
+            });
+
         private static TreeRead Resolve(TreeTarget target, IGH_DocumentObject obj, bool inputSide, List<string> errors)
         {
             // A group never gets here: the lookup refuses it in tree's own words.
 
-            // A parameter object has one tree, so side and param do not apply to it.
-            if (obj is IGH_Param standalone && !(obj is IGH_Component))
-                return new TreeRead
-                {
-                    Target = target, Object = obj, Owner = standalone,
-                    IsParameterObject = true, Ports = new List<IGH_Param> { standalone }
-                };
-
-            if (obj is IGH_Component comp)
+            // A parameter object has one tree, whichever side is asked for.
+            var floating = obj as IGH_Param;
+            var comp = obj as IGH_Component;
+            if (floating == null && comp == null)
             {
-                var sideName = inputSide ? "input" : "output";
-                var all = (inputSide ? comp.Params.Input : comp.Params.Output).ToList();
-                if (all.Count == 0)
-                {
-                    errors.Add($"{target.Label}: {comp.NickName} has no {sideName} parameters");
-                    return null;
-                }
-
-                var ports = all;
-                if (target.Param != null)
-                {
-                    var identities = all.Select(p => new ParamIdentity(p.Name, p.NickName)).ToList();
-                    var found = ParamSpecLookup.Resolve(target.Param, identities, inputSide, comp.NickName);
-                    if (!found.IsResolved)
-                    {
-                        errors.Add($"{target.Label}: {found.Error}");
-                        return null;
-                    }
-                    ports = new List<IGH_Param> { all[found.Index] };
-                }
-                return new TreeRead { Target = target, Object = obj, Owner = comp, Ports = ports };
+                errors.Add($"{target.Label}: {obj.NickName} is neither a component nor a parameter");
+                return null;
             }
 
-            errors.Add($"{target.Label}: {obj.NickName} is neither a component nor a parameter");
-            return null;
+            var ports = floating != null
+                ? new List<IGH_Param> { floating }
+                : (inputSide ? comp.Params.Input : comp.Params.Output).ToList();
+            if (ports.Count == 0)
+            {
+                errors.Add($"{target.Label}: {comp.NickName} has no {(inputSide ? "input" : "output")} parameters");
+                return null;
+            }
+
+            if (target.Param != null)
+            {
+                // The rule every tool reads a port spec by, so a spec gh_wire refuses is refused here.
+                var port = ToolHelpers.ResolveParamOnObject(obj, target.Param, inputSide, "read", "param", out var error);
+                if (port == null)
+                {
+                    errors.Add($"{target.Label}: {error}");
+                    return null;
+                }
+                ports = new List<IGH_Param> { port };
+            }
+
+            return new TreeRead
+            {
+                Target = target, Object = obj, Owner = (IGH_ActiveObject)obj,
+                IsParameterObject = floating != null, Ports = ports
+            };
         }
 
-        private static IEnumerable<JObject> DescribeTrees(TreeRead read, TreeRequest request, string solverOffReason, bool lastSolutionAborted)
+        private static List<JObject> DescribeTrees(TreeRead read, TreeRequest request, string solverOffReason, bool lastSolutionAborted)
         {
             var described = new List<(JObject Tree, LabeledTree Labeled)>();
+            // The owner's, so it is the same for every port.
+            var message = DataTreeReader.MessageOf(read.Owner);
             foreach (var port in read.Ports)
             {
                 var branches = DataTreeReader.ReadBranches(port.VolatileData);
@@ -145,7 +161,6 @@ namespace Cordyceps.Tools.Unified
                     tree[kv.Key] = kv.Value;
 
                 // A warning or error on the owner usually explains an empty or odd tree.
-                var message = DataTreeReader.MessageOf(read.Owner);
                 if (message != null) tree["message"] = message;
 
                 var note = TreeStatusText.OwnerNote(state, solverOffReason, lastSolutionAborted);
@@ -165,7 +180,7 @@ namespace Cordyceps.Tools.Unified
                 }
             }
 
-            return described.Select(d => d.Tree);
+            return described.Select(d => d.Tree).ToList();
         }
 
         private static string PortLabel(IGH_Param port)

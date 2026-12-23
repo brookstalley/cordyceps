@@ -60,13 +60,20 @@ namespace Cordyceps.Core.DataTrees
 
         /// <summary>
         /// The errors or warnings on <paramref name="owner"/> as one line, or null. The level and its
-        /// messages come from the shared health rule, as status and outline read them.
+        /// messages come from the shared health rule, as status and outline read them. Messages that
+        /// could not be read are said to be, or the owner would look healthy.
         /// </summary>
         public static string MessageOf(IGH_ActiveObject owner)
         {
             var health = CanvasReader.Health(owner);
-            if (health.Status != HealthStatus.Error && health.Status != HealthStatus.Warning) return null;
-            return TreeStatusText.FormatMessage(health.Status == HealthStatus.Error ? "Error" : "Warning", health.Messages.ToList());
+            var levelName = health.Status switch
+            {
+                HealthStatus.Error => "Error",
+                HealthStatus.Warning => "Warning",
+                HealthStatus.Unreadable => "Messages could not be read",
+                _ => null
+            };
+            return levelName == null ? null : TreeStatusText.FormatMessage(levelName, health.Messages.ToList());
         }
     }
 }

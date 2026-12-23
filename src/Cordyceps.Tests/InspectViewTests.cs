@@ -160,13 +160,33 @@ namespace Cordyceps.Tests
         [InlineData(null, "upstream", "A")]
         [InlineData("upstream", "upstream", "A")]
         [InlineData("DownStream", "downstream", "C")]
-        [InlineData("sideways", "sideways", "A")] // anything but downstream reads upstream, and is echoed
+        [InlineData(" downstream ", "downstream", "C")]
         public void Direction_IsCaseInsensitive_AndEchoedLowerCase(string direction, string echoed, string neighbour)
         {
             var snap = TestCanvas.Snap(new[] { Node(A, "A"), Node(B, "B", In("X", A)), Node(C, "C", In("X", B)) });
             var reply = TraceView.Reply(snap, B, direction);
             Assert.Equal(echoed, (string)reply["direction"]);
             Assert.Equal(neighbour, (string)Assert.Single(reply["trace"])["name"]);
+        }
+
+        [Theory]
+        [InlineData("sideways")]
+        [InlineData("down")]
+        [InlineData("")]
+        [InlineData(" ")]
+        public void AnUnknownDirection_IsRefused_NotReadAsUpstream(string direction)
+        {
+            var expected = $"direction must be 'upstream' or 'downstream' (got '{direction}')";
+            foreach (var reply in new[]
+            {
+                TraceView.Reply(Diamond(), D, direction),
+                TraceView.Reply(Diamond(), D.ToString(), direction, "not groups")
+            })
+            {
+                Assert.False((bool)reply["success"]);
+                Assert.Equal(expected, (string)reply["error"]);
+                Assert.Null(reply["trace"]);
+            }
         }
 
         [Fact]

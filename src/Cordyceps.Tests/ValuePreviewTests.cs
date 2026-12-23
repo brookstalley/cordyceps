@@ -28,8 +28,25 @@ namespace Cordyceps.Tests
             var values = new PortValues(3, 2, new object[] { "a", null, 7 });
 
             Assert.Equal(
-                "{\"name\":\"Result\",\"type\":\"Number\",\"count\":3,\"branches\":2,\"preview\":[\"a\",\"7\"],\"truncated\":false}",
+                "{\"name\":\"Result\",\"type\":\"Number\",\"count\":3,\"nulls\":1,\"branches\":2,\"preview\":[\"a\",\"7\"],\"truncated\":false}",
                 JsonConvert.SerializeObject(ValuePreview.OutputEntry("Result", "Number", values)));
+        }
+
+        [Fact]
+        public void OutputEntry_LeavesNullsOut_WhenThereAreNone()
+        {
+            Assert.Equal(
+                "{\"name\":\"Result\",\"type\":\"Number\",\"count\":2,\"branches\":1,\"preview\":[\"a\",\"b\"],\"truncated\":false}",
+                JsonConvert.SerializeObject(ValuePreview.OutputEntry("Result", "Number", Values("a", "b"))));
+        }
+
+        [Fact]
+        public void NullCount_CoversItemsBeyondThePreview()
+        {
+            // 12 numbers, then 5 nulls: the preview stops long before the nulls.
+            Assert.Equal(5, Values(Numbers(12).Concat(new object[5]).ToArray()).NullCount);
+            Assert.Equal(3, Values(null, null, null).NullCount);
+            Assert.Equal(0, Values().NullCount);
         }
 
         [Fact]

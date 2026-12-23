@@ -37,6 +37,9 @@ namespace Cordyceps.Core.Canvas
     /// <item>A handle printed in place of an object's or group's own nickname is mapped back to it in
     /// <c>labels</c>; the lines themselves never change for it.</item>
     /// <item>Wires the reader could not place are counted in <c>unread</c>, never left silent.</item>
+    /// <item>An object that threw while being read is a problem, <c>unreadable</c>, and is named in
+    /// <c>unread</c>. What was not read prints as <c>?</c>: its type, an output, a count. It is never
+    /// called unconnected or not solved, because neither is known.</item>
     /// <item>Absent things print nothing.</item>
     /// </list>
     /// </summary>
@@ -468,8 +471,13 @@ namespace Cordyceps.Core.Canvas
             {
                 var name = Name(id);
                 var n = _s.Node(id);
-                return n != null && name == _names.DisplayId(id) ? $"{name} {n.TypeName}" : name;
+                return n != null && name == _names.DisplayId(id) ? $"{name} {TypeOf(n)}" : name;
             }
+
+            /// <summary>The type name; <c>?</c> when it could not be read, so that no field is empty.</summary>
+            private static string TypeOf(CanvasNode n) => n.TypeName.Length == 0 ? Unknown : n.TypeName;
+
+            private const string Unknown = "?";
 
             /// <summary><c> [A, B]</c>: every group the object sits in directly, in document order, except <paramref name="except"/>.</summary>
             public string GroupTag(Guid nodeId, Guid except)
@@ -510,22 +518,23 @@ namespace Cordyceps.Core.Canvas
             public string Summary()
             {
                 var nodes = _s.Nodes;
-                var subjects = nodes.Where(ObjectHealth.IsSubject).ToList();
-                int errors = subjects.Count(n => Health(n).Status == HealthStatus.Error);
-                int warnings = subjects.Count(n => Health(n).Status == HealthStatus.Warning);
-                int disconnected = subjects.Count(n => Health(n).Status == HealthStatus.Disconnected);
+                var health = HealthCounts.Of(nodes.Where(ObjectHealth.IsSubject).Select(Health));
                 int disabled = nodes.Count(n => n.Locked);
-                int notSolved = nodes.Count(n => IsSolvable(n) && !n.Locked && n.Phase != NodePhase.Computed);
+                int notSolved = nodes.Count(n => IsSolvable(n) && n.ReadError == null && !n.Locked && n.Phase != NodePhase.Computed);
                 int previewOff = nodes.Count(n => n.PreviewHidden == true);
-                return string.Join(OutlineGrammar.Field,
+                var counts = new List<string>
+                {
                     Count(nodes.Count, "object"),
                     Count(_s.Groups.Count, "group"),
-                    Count(errors, "error"),
-                    Count(warnings, "warning"),
-                    $"{I(disconnected)} disconnected",
+                    Count(health.Errors, "error"),
+                    Count(health.Warnings, "warning"),
+                    $"{I(health.Disconnected)} disconnected",
                     $"{I(disabled)} disabled",
                     $"{I(notSolved)} not solved",
-                    $"{I(previewOff)} preview off");
+                    $"{I(previewOff)} preview off"
+                };
+                if (health.Unreadable > 0) counts.Add($"{I(health.Unreadable)} unreadable");
+                return string.Join(OutlineGrammar.Field, counts);
             }
 
             /// <summary>Scribbles and sketches never compute, so they are never "not solved".</summary>
@@ -546,12 +555,12 @@ namespace Cordyceps.Core.Canvas
             }
 
             /// <summary>
-            /// <c>unread</c>, only when the reader could not place some wires: those inputs would
-            /// otherwise read as unfed under a plain success.
+            /// <c>unread</c>, only when the reader could not place some wires or an object threw: those
+            /// inputs would otherwise read as unfed under a plain success.
             /// </summary>
             public void AddUnread(JObject o)
             {
-                var text = UnreadText(_s.UnreadWires);
+                var text = NodeRead.UnreadText(_s);
                 if (text != null) o["unread"] = text;
             }
 
@@ -583,7 +592,7 @@ namespace Cordyceps.Core.Canvas
             /// <summary><c>NAME · Type[ = VALUE][ [GROUPS]]</c>: the name is the first field.</summary>
             public string Head(CanvasNode n, Guid exceptGroup)
             {
-                var head = Name(n.Id) + OutlineGrammar.Field + n.TypeName;
+                var head = Name(n.Id) + OutlineGrammar.Field + TypeOf(n);
                 var value = Value(n);
                 if (value != null) head += OutlineGrammar.Value + value;
                 return head + GroupTag(n.Id, exceptGroup);
@@ -649,13 +658,18 @@ namespace Cordyceps.Core.Canvas
                 var text = Ref(n.Id);
                 if (n.Outputs.Count > 1 && src.OutputIndex >= 0 && src.OutputIndex < n.Outputs.Count)
                     text += $" ({PortToken(n.Outputs, src.OutputIndex, false)})";
+                // A component's outputs are unknown when it could not be read; one may not be all.
+                else if (n.ReadError != null && n.Kind == NodeKind.Component)
+                    text += $" ({Unknown})";
                 if (shown == null || !shown.Contains(n.Id)) text += GroupTag(n.Id, Guid.Empty);
                 return text;
             }
 
-            /// <summary><c>error: MSG[ (+K more)]</c>, <c>warning: …</c>, <c>disconnected: missing PORT, …</c>; null when OK.</summary>
+            /// <summary><c>error: MSG[ (+K more)]</c>, <c>warning: …</c>, <c>disconnected: missing PORT, …</c>, <c>unreadable: MSG</c>; null when OK.</summary>
             public string HealthText(CanvasNode n)
             {
+                // Asked first: a scribble has no health to report, but it can still fail to be read.
+                if (n.ReadError != null) return Messages("unreadable", new[] { n.ReadError });
                 var h = Health(n);
                 switch (h.Status)
                 {
@@ -689,7 +703,7 @@ namespace Cordyceps.Core.Canvas
 
             /// <summary>
             /// <c>NAME · Type[ [GROUPS]] · HEALTH</c> for every object with a problem, errors then
-            /// warnings then disconnected, each left to right.
+            /// warnings then disconnected then unreadable, each left to right.
             /// </summary>
             public List<string> Problems()
             {
@@ -699,12 +713,12 @@ namespace Cordyceps.Core.Canvas
                     .Where(x => x.Health.Status != HealthStatus.Ok)
                     .OrderBy(x => Rank(x.Health.Status))
                     .ThenBy(x => x.Node.X).ThenBy(x => x.Node.Y).ThenBy(x => DocIndex(x.Node.Id))
-                    .Select(x => Name(x.Node.Id) + OutlineGrammar.Field + x.Node.TypeName + GroupTag(x.Node.Id, Guid.Empty)
+                    .Select(x => Name(x.Node.Id) + OutlineGrammar.Field + TypeOf(x.Node) + GroupTag(x.Node.Id, Guid.Empty)
                                  + OutlineGrammar.Field + HealthText(x.Node))
                     .ToList();
             }
 
-            private static int Rank(HealthStatus s) => s == HealthStatus.Error ? 0 : s == HealthStatus.Warning ? 1 : 2;
+            private static int Rank(HealthStatus s) => s == HealthStatus.Error ? 0 : s == HealthStatus.Warning ? 1 : s == HealthStatus.Disconnected ? 2 : 3;
 
             // ---- groups ----
 
@@ -726,12 +740,11 @@ namespace Cordyceps.Core.Canvas
             private void AddProblemCounts(IEnumerable<Guid> members, List<string> parts, bool withState)
             {
                 var nodes = members.Select(_s.Node).Where(n => n != null).ToList();
-                int errors = nodes.Count(n => Health(n).Status == HealthStatus.Error);
-                int warnings = nodes.Count(n => Health(n).Status == HealthStatus.Warning);
-                int disconnected = nodes.Count(n => Health(n).Status == HealthStatus.Disconnected);
-                if (errors > 0) parts.Add(Count(errors, "error"));
-                if (warnings > 0) parts.Add(Count(warnings, "warning"));
-                if (disconnected > 0) parts.Add($"{I(disconnected)} disconnected");
+                var health = HealthCounts.Of(nodes.Select(Health));
+                if (health.Errors > 0) parts.Add(Count(health.Errors, "error"));
+                if (health.Warnings > 0) parts.Add(Count(health.Warnings, "warning"));
+                if (health.Disconnected > 0) parts.Add($"{I(health.Disconnected)} disconnected");
+                if (health.Unreadable > 0) parts.Add($"{I(health.Unreadable)} unreadable");
                 if (!withState) return;
                 int disabled = nodes.Count(n => n.Locked);
                 if (disabled > 0) parts.Add($"{I(disabled)} disabled");
@@ -803,11 +816,16 @@ namespace Cordyceps.Core.Canvas
                 return value == null ? Ref(n.Id) : $"{Ref(n.Id)} = {value}";
             }
 
-            /// <summary>Weakly connected sets of wired objects, largest first, and the objects with no wire at all.</summary>
+            /// <summary>
+            /// Weakly connected sets of wired objects, largest first, and the objects with no wire at
+            /// all. An unreadable object that nothing reads from is in neither: what feeds it is
+            /// unknown. <c>problems</c> and <c>unread</c> name it.
+            /// </summary>
             public void AddNetworks(JObject o, JObject more)
             {
                 var wired = _s.Nodes.Where(n => _s.Upstream(n.Id).Count > 0 || _s.Downstream(n.Id).Count > 0).Select(n => n.Id).ToList();
-                var alone = _s.Nodes.Where(n => _s.Upstream(n.Id).Count == 0 && _s.Downstream(n.Id).Count == 0).ToList();
+                var alone = _s.Nodes.Where(n => _s.Upstream(n.Id).Count == 0 && _s.Downstream(n.Id).Count == 0
+                                                && Health(n).Status != HealthStatus.Unreadable).ToList();
 
                 var networks = Components(wired).OrderByDescending(c => c.Count).ToList();
                 if (networks.Count > 0)
@@ -828,13 +846,16 @@ namespace Cordyceps.Core.Canvas
                 var shown = new HashSet<Guid>(inputs.Concat(ends).Select(n => n.Id));
                 var named = nodes.Where(n => !shown.Contains(n.Id) && IsNamed(n)).ToList();
                 if (inputs.Count > 0) parts.Add("inputs: " + Join(inputs.Select(InputRef), MaxNames));
-                if (named.Count > 0) parts.Add("named: " + Join(named.Select(n => Name(n.Id)), MaxNames));
+                if (named.Count > 0) parts.Add("named: " + Join(named.Select(n => Ref(n.Id)), MaxNames));
                 if (ends.Count > 0) parts.Add("ends: " + Join(ends.Select(EndRef), MaxNames));
                 return string.Join(OutlineGrammar.Field, parts);
             }
 
-            /// <summary>The user gave it a nickname, and that nickname is what prints.</summary>
-            private bool IsNamed(CanvasNode n) => !n.IsDefaultNickName && Name(n.Id) == n.NickName;
+            /// <summary>
+            /// The user gave it a nickname. One that cannot print still counts: the object is listed
+            /// by its handle, which is the only place <c>labels</c> can take the nickname from.
+            /// </summary>
+            private static bool IsNamed(CanvasNode n) => !n.IsDefaultNickName && !string.IsNullOrWhiteSpace(n.NickName);
 
             private List<List<Guid>> Components(List<Guid> ids)
             {
@@ -881,29 +902,33 @@ namespace Cordyceps.Core.Canvas
             /// <summary>
             /// <c>NAME (PORT: COUNT) → DEST, …</c> for each output of a member that feeds something
             /// outside. Each destination is every top-level group of a recipient, or the recipient's
-            /// name when it sits in no group.
+            /// name when it sits in no group. An unreadable member has one entry, <c>NAME (?) → DEST</c>:
+            /// its outputs are known only from the wires that leave them.
             /// </summary>
             private List<string> Outbound(IReadOnlyCollection<Guid> members)
             {
                 var result = new List<string>();
                 foreach (var n in ByPosition(members.Select(_s.Node).Where(x => x != null)))
                 {
+                    if (n.ReadError != null)
+                        Add($"{Ref(n.Id)} ({Unknown})", _s.Downstream(n.Id));
                     for (int i = 0; i < n.Outputs.Count; i++)
-                    {
-                        if (!_recipients.TryGetValue((n.Id, i), out var recipients)) continue;
-                        var outside = recipients.Where(r => !members.Contains(r)).ToList();
-                        if (outside.Count == 0) continue;
-                        var dests = new List<string>();
-                        foreach (var r in outside)
-                        {
-                            var tops = _s.TopLevelGroupsOf(r);
-                            foreach (var d in tops.Count > 0 ? tops.Select(Name) : new[] { Ref(r) })
-                                if (!dests.Contains(d)) dests.Add(d);
-                        }
-                        result.Add($"{OutputRef(n, i)} → {Join(dests, MaxDestinations)}");
-                    }
+                        if (_recipients.TryGetValue((n.Id, i), out var recipients))
+                            Add(OutputRef(n, i), recipients);
                 }
                 return result;
+
+                void Add(string output, IReadOnlyList<Guid> recipients)
+                {
+                    var dests = new List<string>();
+                    foreach (var r in recipients.Where(r => !members.Contains(r)))
+                    {
+                        var tops = _s.TopLevelGroupsOf(r);
+                        foreach (var d in tops.Count > 0 ? tops.Select(Name) : new[] { Ref(r) })
+                            if (!dests.Contains(d)) dests.Add(d);
+                    }
+                    if (dests.Count > 0) result.Add($"{output} → {Join(dests, MaxDestinations)}");
+                }
             }
 
             /// <summary>

@@ -66,11 +66,11 @@ type, and runs `search`.
 it reads the document once into a `CanvasSnapshot` that outline, `gh_inspect` `status` and `trace`,
 and the id lookups read. Those replies are host-free projections of it (`OutlineView.cs`,
 `StatusView.cs`, `TraceView.cs`), so they cannot describe one object differently. An object that
-throws while being read (`NodeRead.cs`) is reported on its own by `status` and `trace`, which ask the
-reader to keep it, and its exception goes to the log; `outline` fails, naming it.
+throws while being read (`NodeRead.cs`) is reported on its own by the views that ask the
+reader to keep it (`keepUnreadable`), and its exception goes to the log.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
 case-sensitive nickname; group names in the Groups scope). `WireRules.cs` decides whether a wire
-would close a loop, for `gh_wire` `connect` and `validate`. `Core/DataTrees/` holds the
+would close a loop or end at a missing plugin's placeholder, for `gh_wire` `connect` and `validate`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and
 `reports` show of a port's values; `DataTreeReader.cs` is the Grasshopper side of both.
 
