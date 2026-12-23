@@ -133,9 +133,9 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Whether applying <paramref name="plan"/> would leave the slider holding anything different.
-        /// False when every setting asked for is the one it has, and when the slider would round what
-        /// was asked for to what it has: such a call must record nothing.
+        /// Whether applying <paramref name="plan"/> would change any setting it asks for. False when
+        /// every one is the one the slider has, or would be rounded to it: such a call must record
+        /// nothing and leave the slider alone.
         /// </summary>
         /// <param name="plan">The accepted plan.</param>
         /// <param name="held">What the slider holds now.</param>
@@ -146,13 +146,13 @@ namespace Cordyceps.Core
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (round == null) throw new ArgumentNullException(nameof(round));
 
-            // Asked first: a slider can hold bounds its precision does not fit until it next solves,
-            // and a call that asks for nothing new is not the one to change them.
-            bool asks = (plan.SetMinimum && plan.Minimum != held.Minimum)
-                || (plan.SetMaximum && plan.Maximum != held.Maximum)
+            // Only what the call asks for counts. A slider can hold bounds its precision does not fit
+            // until it next solves, and a call that asks for nothing new is not the one to change them.
+            var settled = Settled(plan, held, numbers, round);
+            return (plan.SetMinimum && plan.Minimum != held.Minimum && settled.Minimum != held.Minimum)
+                || (plan.SetMaximum && plan.Maximum != held.Maximum && settled.Maximum != held.Maximum)
                 || (plan.SetDecimals && plan.Decimals != held.Decimals)
-                || (plan.SetValue && plan.Value != held.Value);
-            return asks && Settled(plan, held, numbers, round) != held;
+                || (plan.SetValue && plan.Value != held.Value && settled.Value != held.Value);
         }
 
         /// <summary>

@@ -41,7 +41,7 @@ person's own and stays visible.
 gives sliders the property outside its expression-parameter interface; `Core/ParamExpression.cs` is now
 the one place that knows both. `get` and `config` add `expression` and `sliderValue`.
 **Breaking.** `expression=''` on a slider did nothing; it now clears the slider's expression, as on any
-other param that has one.
+other param that has one. The refusal on other types names the slider among those that take a formula.
 
 ### Chunk 07: a bound that rounds to the one held changes nothing
 `config` compared a bound as asked with the bound held, so `max=10.04` on a slider with one decimal

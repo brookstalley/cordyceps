@@ -141,7 +141,7 @@ namespace Cordyceps.Core.Canvas
             if (obj == null) throw new ArgumentNullException(nameof(obj));
             return NodeRead.Try(() => ReadHealth(obj), ex =>
             {
-                DebugLog.Error($"CanvasReader: the health of object {obj.InstanceGuid} ({obj.GetType().FullName}) could not be read: {ex}");
+                ToolHelpers.LogReadFailure($"the health of object {obj.InstanceGuid} ({obj.GetType().FullName})", ex, obj.InstanceGuid);
                 return new HealthResult(HealthStatus.Unreadable, new[] { NodeRead.MessageOf(ex) }, null);
             });
         }

@@ -121,7 +121,7 @@ omit stays as it is, and passing none of them reads instead of writing. `param` 
 or nickname, or a 0-based index, and is unnecessary for a free-floating param. `gh_canvas(action='info')` reports
 `modifiers` for every param, so state round-trips.
 
-`expression` works on a Number Slider and on Number, Integer, Point, Vector and Complex params, where `x` is the value. Their
+`expression` works on Number Slider, Number, Integer, Point, Vector and Complex params, where `x` is the value. Their
 `modifiers` always have an `expression` field (`''` when there is none); other params have no such field, and
 a formula on one is refused (`''` does nothing there). A formula is parsed when the param is next solved, so check `gh_inspect(action='status')`
 after writing one.

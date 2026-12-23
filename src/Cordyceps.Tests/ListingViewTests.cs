@@ -457,23 +457,6 @@ namespace Cordyceps.Tests
             Assert.Null(ListView.Reply(snap, members: new HashSet<Guid> { A })["unread"]);
         }
 
-        [Fact]
-        public void List_ComparesTheTabItPrints_ForATypeThatIsNotInstalled()
-        {
-            // Its own type is gone; one of the same name is installed under another tab.
-            var orphan = new CanvasNode
-            {
-                Id = A, Kind = NodeKind.Component, TypeName = "Gadget", NickName = "g",
-                Listed = ListedType.Of(false, null, () => ("Curve", "Primitive"), () => ("Gone", "Panel"))
-            };
-
-            var printed = (string)ListView.Reply(Listing(new[] { orphan }))["components"][0]["category"];
-
-            Assert.Equal("Curve", printed);
-            Assert.Equal(1, (int)ListView.Reply(Listing(new[] { orphan }), category: printed)["count"]);
-            Assert.Equal(0, (int)ListView.Reply(Listing(new[] { orphan }), category: "Gone")["count"]);
-        }
-
         [Theory]
         // Whichever source the printed tab comes from, asking for it finds the object, and asking for a
         // tab that lost to it does not.

@@ -527,6 +527,17 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void Changes_IgnoresABoundTheCallDoesNotName_EvenOneItsPrecisionDoesNotFit()
+        {
+            var unfit = new SliderState(0.123m, 9.87m, 1, 5m);
+
+            Assert.False(Changes(unfit, value: "5.04"));
+            Assert.False(Changes(new SliderState(0m, 9.87m, 1, 5m), min: 0.01));
+            Assert.True(Changes(unfit, value: "5.1"));
+            Assert.True(Changes(unfit, max: 9.9));
+        }
+
+        [Fact]
         public void Changes_IsTrue_ForEachSettingThatMoves()
         {
             Assert.True(Changes(ZeroToTen, max: 10.06));

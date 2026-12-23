@@ -353,7 +353,7 @@ namespace Cordyceps.Tools.Unified
                         "Omit mapping/simplify/reverse/expression to READ the current state; each one you pass is applied, the rest are left unchanged",
                         "mapping: 'none', 'flatten', or 'graft' (Grasshopper's DataMapping)",
                         "simplify/reverse: true or false",
-                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only a Number Slider and Number, Integer, Point, Vector and Complex params have one; on any other type a formula is refused and '' does nothing, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
+                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only " + DataModifiers.ExpressionTypes + " params have one; on any other type a formula is refused and '' does nothing, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
                         "An Expression component's own formula is not a modifier: read and set it with action='get' and action='set'",
                         "param: the port's exact name or nickname (case ignored only when that leaves one match), or its 0-based index; not needed for a free-floating parameter. Partial names are refused with suggestions.",
                         "side: 'input' or 'output' (default: 'input')",
@@ -426,7 +426,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Data mapping for 'modifier': 'none', 'flatten', or 'graft'")] string mapping = null,
             [Description("Simplify state for 'modifier': true or false")] string simplify = null,
             [Description("Reverse state for 'modifier': true or false")] string reverse = null,
-            [Description("Expression for 'modifier', a formula of x such as 'x*2'; '' clears it (Number, Integer, Point, Vector and Complex ports)")] string expression = null,
+            [Description("Expression for 'modifier', a formula of x such as 'x*2'; '' clears it (" + DataModifiers.ExpressionTypes + " params)")] string expression = null,
             // Outline params
             [Description("Wires each way for outline id= (1-10, default 2)")] int depth = 0)
         {
@@ -989,7 +989,7 @@ namespace Cordyceps.Tools.Unified
                     {
                         layerIndex = rhinoDoc.Layers.Add(layer, System.Drawing.Color.Black);
                         if (layerIndex < 0)
-                            return ToolHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create'), then bake again.");
+                            return ToolHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create', name='...'), one level at a time with parent='...' when it is nested, then bake again.");
                     }
                 }
 

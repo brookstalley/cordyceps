@@ -60,8 +60,8 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Whether applying <paramref name="plan"/> and <see cref="Settle"/> would leave
-        /// <paramref name="slider"/> holding anything different.
+        /// Whether applying <paramref name="plan"/> and <see cref="Settle"/> would change any setting of
+        /// <paramref name="slider"/> that the plan asks for.
         /// </summary>
         public static bool WouldChange(GH_NumberSlider slider, SliderConfigPlan plan)
         {

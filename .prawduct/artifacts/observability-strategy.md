@@ -71,6 +71,7 @@ server is logged at ERROR, its stack at level 1, and answered with HTTP 500. A J
 A canvas object that throws while it is read costs the reply only its own part, and its exception and
 stack are logged at ERROR. It is met again by every later read, so each failure is written once for as
 long as its entry is in the buffer, and again after that (`LoggedFailures` in `Core/Canvas/NodeRead.cs`).
+The exception is `sweep`, which logs each step's failed read of an object it was asked to read.
 
 Every WARN and ERROR written while a request is accepted or handled in `McpServer.cs` names the
 server's port, because the log is shared by all bridges in the process.

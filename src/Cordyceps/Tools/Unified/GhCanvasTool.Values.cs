@@ -65,7 +65,7 @@ namespace Cordyceps.Tools.Unified
                     ["value"] = currentValue
                 };
                 if (component is GH_NumberSlider withExpression)
-                    SliderConfig.AddExpression(reply, withExpression.Expression, withExpression.Slider.Value);
+                    SliderConfig.AddExpression(reply, ParamExpression.Of(withExpression).Text, withExpression.Slider.Value);
                 return JsonConvert.SerializeObject(reply);
             });
         }
@@ -112,7 +112,7 @@ namespace Cordyceps.Tools.Unified
                     if (plan.Error != null)
                         return ToolHelpers.ErrorResponse(plan.Error);
 
-                    // When the slider would end as it is, the call records nothing and pushes no undo step.
+                    // When nothing asked for would change, the call records nothing and pushes no undo step.
                     bool changes = GhControl.WouldChange(slider, plan);
 
                     return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "config"), tx =>
@@ -133,9 +133,9 @@ namespace Cordyceps.Tools.Unified
                             ["value"] = (double)slider.CurrentValue,
                             ["decimals"] = slider.Slider.DecimalPlaces
                         };
+                        SliderConfig.AddExpression(reply, ParamExpression.Of(slider).Text, slider.Slider.Value);
                         // Compared with the slider's own value: CurrentValue is the result of the
                         // slider's expression when it has one, which is not an adjusted request.
-                        SliderConfig.AddExpression(reply, slider.Expression, slider.Slider.Value);
                         if (plan.SetValue)
                             SliderConfig.AddAdjustment(reply, value, slider.Slider.Value, GhControl.PrecisionOf(slider));
                         return JsonConvert.SerializeObject(reply);

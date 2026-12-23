@@ -244,6 +244,17 @@ namespace Cordyceps.Core
             if (text != null) DebugLog.Error(text);
         }
 
+        /// <summary>The same for a reader that asks one object and answers its throw at once.</summary>
+        /// <param name="what">What was being read, for the log line.</param>
+        /// <param name="error">The exception, whole.</param>
+        /// <param name="about">The object that threw.</param>
+        internal static void LogReadFailure(string what, Exception error, Guid about)
+        {
+            var failures = new ReadFailures();
+            failures.Add(what, error, about);
+            LogReadFailures(failures);
+        }
+
         /// <summary>
         /// Check if a component is part of the Cordyceps infrastructure (the component itself or connected to it)
         /// </summary>

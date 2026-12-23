@@ -221,13 +221,19 @@ namespace Cordyceps.Core
             return true;
         }
 
+        /// <summary>
+        /// The parameter types that can have an expression, as every text a client reads names them. The
+        /// two guides hold the same words, and a test compares them.
+        /// </summary>
+        public const string ExpressionTypes = "Number Slider, Number, Integer, Point, Vector and Complex";
+
         /// <summary>The refusal for an <c>expression</c> on a parameter whose type cannot have one.</summary>
         /// <param name="name">The parameter's name.</param>
         /// <param name="typeName">Its class name, because types that cannot have one can share a type name with those that can.</param>
         /// <param name="onExpressionComponent">True for a port of an Expression component, where the formula is probably what was meant.</param>
         public static string NoExpressionError(string name, string typeName, bool onExpressionComponent) =>
             $"'{name}' ({typeName}) does not support an expression, so nothing was changed. " +
-            "Supported parameter types: Number, Integer, Point, Vector and Complex." +
+            $"Supported parameter types: {ExpressionTypes}." +
             (onExpressionComponent
                 ? " To set the Expression component's own formula, use action='set' with value."
                 : "");
