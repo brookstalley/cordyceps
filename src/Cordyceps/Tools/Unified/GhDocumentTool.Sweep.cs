@@ -1,0 +1,289 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
+using Cordyceps.Core.DataTrees;
+using Grasshopper;
+using Grasshopper.Kernel;
+using Grasshopper.Kernel.Special;
+using Newtonsoft.Json.Linq;
+using Rhino;
+
+namespace Cordyceps.Tools.Unified
+{
+    /// <summary>
+    /// gh_document(action='sweep'): try several values of one control and read the results of each.
+    /// Glue only: the arguments, the side-effect rule, the order of a step, the budget, the restore
+    /// and the reply are in <c>Core/SweepPlan.cs</c>, where they are unit-tested.
+    ///
+    /// <para>The control is set outside <c>_context.Edit</c>, as the solver switch and <c>revert</c>
+    /// are. An edit runs inside one UI call, and one UI call for a whole sweep would hold Rhino and
+    /// the document lock through every solve. An edit per value would leave up to 51 undo steps that
+    /// together change nothing, and each would clear the human's redo list. What an edit gives is
+    /// supplied here instead: the run puts the control back after a throw as after anything else.
+    /// What is lost: a control that could not be put back has no undo step (the reply has the value),
+    /// and the sweep does not mark the document modified, so closing Rhino during one leaves the
+    /// saved file as it was, while saving during one stores the value being tried.</para>
+    /// </summary>
+    public partial class GhDocumentTool
+    {
+        private string ActionSweep(string control, string values, string read, string allowSideEffects, int timeoutSeconds)
+        {
+            if (!SweepPlan.TryParseValues(values, out var texts, out var error) || !SweepPlan.TryParseReads(read, out var targets, out error))
+                return ToolHelpers.ErrorResponse(error);
+            bool allowed = false;
+            if (allowSideEffects != null && !ToolHelpers.TryParseBool(allowSideEffects, out allowed))
+                return ToolHelpers.ErrorResponse($"Invalid 'allowSideEffects' value: '{allowSideEffects}'. Use true/false, 1/0, or yes/no.");
+
+            // As recompute: behind a running solve or a dialog, no step could say what it measured.
+            var liveness = SolverState.Shared.Derive();
+            if (liveness.Solving || liveness.ModalInferred)
+                return StatusEnvelope.BusyResult(liveness);
+
+            SweepHost host = null;
+            ControlChange original = null;
+            IReadOnlyList<SweepStep> steps = null;
+            JArray sideEffects = null;
+            string note = null;
+            Guid lastEdit = Guid.Empty;
+
+            var refused = _context.ExecuteOnUiThread(() =>
+            {
+                if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var problem))
+                    return ToolHelpers.ErrorResponse(problem);
+
+                var lookup = new ObjectLookup(doc);
+                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, control, out var obj, out problem, worksOn: "sweep sets a control"))
+                    return ToolHelpers.ErrorResponse($"control: {problem}");
+                if (!GhControl.TryFor(obj, out var swept, out problem))
+                    return ToolHelpers.ErrorResponse($"control: {problem}");
+
+                // Every control is an active object: a parameter, or the Expression component.
+                var active = (IGH_ActiveObject)obj;
+                problem = SweepPlan.ControlRefusal(obj.NickName, doc.Owner != null, active.Locked, obj is IGH_Param param && param.SourceCount > 0);
+                if (problem != null)
+                    return ToolHelpers.ErrorResponse(problem);
+
+                if (!TryResolveReads(lookup, targets, out var reads, out problem))
+                    return ToolHelpers.ErrorResponse(problem);
+                if (!SweepPlan.TryPlan(swept, texts, out steps, out problem))
+                    return ToolHelpers.ErrorResponse(problem);
+
+                // Grasshopper's own walk, not the one behind trace: that one stops at a depth limit and
+                // leaves out the Cordyceps component, and here either would be a silent miss.
+                var solved = doc.FindAllDownstreamObjects(active).Prepend(active).Distinct().ToList();
+                var facts = solved.Select(Facts).ToList();
+                var refusal = SweepEffects.Refusal(facts, allowed, steps.Count);
+                if (refusal != null)
+                    return refusal;
+                sideEffects = SweepEffects.Find(facts);
+                note = SweepPlan.UnfedNote(reads.Where(r => !solved.Contains(r.Object)).Select(r => r.Object.NickName).Distinct().ToList());
+
+                // The switches alone: the watcher is asked when the first solve is scheduled.
+                refusal = SweepPlan.SolverRefusal(SolvePolicy.Refusal(doc.Enabled, GH_Document.EnableSolutions), doc.Enabled);
+                if (refusal != null)
+                    return refusal;
+
+                // Last, so that a refusal above never has to give it back; and before the original is
+                // read, because an earlier sweep may still be about to put its own back.
+                if (!SweepGate.Shared.TryEnter(obj.NickName, out problem))
+                    return ToolHelpers.ErrorResponse(problem);
+                try
+                {
+                    original = ControlChange.ToCurrent(swept);
+                    lastEdit = LastEdit(doc).Id;
+                    host = new SweepHost(this, doc, active, swept, reads);
+                }
+                finally
+                {
+                    if (host == null) SweepGate.Shared.Leave();
+                }
+                return null;
+            });
+            if (refused != null)
+                return refused;
+
+            return new SweepRun(host, original, lastEdit, steps, TimeSpan.FromSeconds(timeoutSeconds), SweepGate.Shared.Leave)
+                .Run()
+                .Reply(host.ControlId.ToString(), host.ControlType, sideEffects, note);
+        }
+
+        /// <summary>One object to read after each solve.</summary>
+        private sealed class SweepRead
+        {
+            public Guid Id;
+            public IGH_ActiveObject Object;
+            public string Param;
+        }
+
+        private static bool TryResolveReads(ObjectLookup lookup, IReadOnlyList<TreeTarget> targets, out List<SweepRead> reads, out string error)
+        {
+            reads = new List<SweepRead>();
+            var errors = new List<string>();
+            foreach (var target in targets)
+            {
+                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, target.Id, out var obj, out var problem, worksOn: "sweep reads components and parameters"))
+                    errors.Add($"{target.Label}: {problem}");
+                else if (!TryPorts(obj, target.Param, out _, out problem))
+                    errors.Add($"{target.Label}: {problem}");
+                else
+                    reads.Add(new SweepRead { Id = obj.InstanceGuid, Object = (IGH_ActiveObject)obj, Param = target.Param });
+            }
+            error = errors.Count == 0 ? null : $"Nothing was changed. {string.Join("; ", errors)}";
+            return errors.Count == 0;
+        }
+
+        // The ports are looked up again at every read, because a component can change its own outputs
+        // when it solves.
+        private static bool TryPorts(IGH_DocumentObject obj, string param, out IReadOnlyList<IGH_Param> ports, out string error)
+        {
+            ports = null;
+            error = null;
+            if (param != null)
+            {
+                var port = ToolHelpers.ResolveParamOnObject(obj, param, isInput: false, "read", "param", out error);
+                if (port == null) return false;
+                ports = new[] { port };
+                return true;
+            }
+            if (obj is IGH_Param standalone)
+                ports = new[] { standalone };
+            else if (obj is IGH_Component component && component.Params.Output.Count > 0)
+                ports = component.Params.Output.ToList();
+            else
+                error = $"{obj.NickName} has no outputs to read";
+            return error == null;
+        }
+
+        private static (Guid Id, string Name) LastEdit(GH_Document doc) =>
+            doc.UndoServer.UndoCount == 0 ? (Guid.Empty, null) : (doc.UndoServer.UndoGuids[0], doc.UndoServer.FirstUndoName);
+
+        private static SweepObject Facts(IGH_ActiveObject obj) => new SweepObject
+        {
+            Id = obj.InstanceGuid,
+            Name = obj.NickName,
+            TypeId = obj.ComponentGuid,
+            Disabled = obj.Locked,
+            IsBridge = ToolHelpers.IsCordycepsComponent(obj),
+            IsScript = ScriptComponents.IsScriptComponent(obj),
+            IsCluster = obj is IGH_DocumentOwner,
+            IsOwnLibrary = Instances.ComponentServer.FindAssemblyByObject(obj)?.IsCoreLibrary == true,
+            StreamsToFile = obj is GH_Panel panel && panel.Properties.StreamContents,
+            Records = obj is GH_DataRecorder recorder && recorder.RecordData
+        };
+
+        /// <summary>The live document and control for <see cref="SweepRun"/>. Decides nothing.</summary>
+        private sealed class SweepHost : ISweepHost
+        {
+            private readonly GhDocumentTool _tool;
+            private readonly GH_Document _doc;
+            private readonly IGH_ActiveObject _object;
+            private readonly IReadOnlyList<SweepRead> _reads;
+
+            public SweepHost(GhDocumentTool tool, GH_Document doc, IGH_ActiveObject obj, IControl control, IReadOnlyList<SweepRead> reads)
+            {
+                _tool = tool;
+                _doc = doc;
+                _object = obj;
+                _reads = reads;
+                Control = control;
+                ControlId = obj.InstanceGuid;
+                ControlType = obj.GetType().Name;
+            }
+
+            public IControl Control { get; private set; }
+            public Guid ControlId { get; }
+            public string ControlType { get; }
+
+            public void OnUiThread(Action work) => _tool._context.ExecuteOnUiThread(work);
+
+            public void Post(Action work) => RhinoApp.InvokeOnUiThread(work);
+
+            // Not Post: on the UI thread InvokeOnUiThread runs the work at once.
+            public void WhenIdle(Action work)
+            {
+                void Idle(object sender, EventArgs e)
+                {
+                    RhinoApp.Idle -= Idle;
+                    work();
+                }
+                RhinoApp.Idle += Idle;
+            }
+
+            public SweepView Look()
+            {
+                var open = _tool._context.IsOpen(_doc);
+                string focusError = null;
+                if (open && ToolHelpers.TryGetActiveDocument(_tool._context, out var focused, out focusError) && !ReferenceEquals(focused, _doc))
+                    focusError = $"'{focused.DisplayName}' is focused now; the sweep was working on '{_doc.DisplayName}'.";
+                var edit = open ? LastEdit(_doc) : default;
+                var hasControl = open && Holds(_object);
+                if (hasControl && GhControl.TryFor(_object, out var control, out _))
+                    Control = control;
+                return new SweepView
+                {
+                    Open = open,
+                    FocusError = focusError,
+                    HasControl = hasControl,
+                    SolverOn = open && _doc.Enabled,
+                    SolutionsOn = GH_Document.EnableSolutions,
+                    // Both: after a solve nested in another ends, the document's own state no longer
+                    // says that the outer one is running, and the record is lost if the watcher stops.
+                    Solving = open && (_doc.SolutionState == GH_ProcessStep.Process || SolverState.Shared.IsSolving(_doc.DocumentID)),
+                    LastEdit = edit.Id,
+                    LastEditName = edit.Name
+                };
+            }
+
+            public void Expire() => _object.ExpireSolution(false);
+
+            public SweepSolve Solve()
+            {
+                var scheduling = SolveCoordinator.Schedule(_doc, expireAll: false);
+                return scheduling.Refusal != null
+                    ? SweepSolve.RefusedWith(new SolveOutcome(scheduling.Refusal.Value, elapsedMs: 0, documentEnabled: scheduling.DocumentEnabled))
+                    : SweepSolve.Scheduled(budget => _tool.AwaitSolve(scheduling, budget));
+            }
+
+            // An object that throws is that entry's error: the caller asked for the others too.
+            public JArray Read() => new JArray(_reads.Select(read => NodeRead.Try(() => ReadOne(read), ex =>
+            {
+                DebugLog.Error($"sweep: object {read.Id} could not be read: {ex}");
+                return new JObject { ["id"] = read.Id.ToString(), ["error"] = $"the object threw while being read: {NodeRead.MessageOf(ex)}" };
+            })));
+
+            public void Log(string message) => DebugLog.WriteLine(message);
+
+            public void LogError(string message) => DebugLog.Error(message);
+
+            private JObject ReadOne(SweepRead read)
+            {
+                var entry = new JObject { ["id"] = read.Id.ToString(), ["name"] = read.Object.NickName };
+                IReadOnlyList<IGH_Param> ports = null;
+                var error = Holds(read.Object) ? null : "it was removed from the canvas during the sweep";
+                if (error == null) TryPorts(read.Object, read.Param, out ports, out error);
+                if (error != null)
+                {
+                    entry["error"] = error;
+                    return entry;
+                }
+
+                entry["outputs"] = new JArray(ports.Select(p => JObject.FromObject(ValuePreview.OutputEntry(p.Name, p.TypeName, DataTreeReader.ReadValues(p)))));
+
+                var message = DataTreeReader.MessageOf(read.Object);
+                if (message != null) entry["message"] = message;
+                var state = DataTreeReader.StateOf(read.Object);
+                if (state != OwnerState.Computed)
+                {
+                    entry["solved"] = false;
+                    var note = TreeStatusText.OwnerNote(state, null, false);
+                    if (note != null) entry["note"] = note;
+                }
+                return entry;
+            }
+
+            private bool Holds(IGH_DocumentObject obj) => ReferenceEquals(_doc.FindObject(obj.InstanceGuid, true), obj);
+        }
+    }
+}

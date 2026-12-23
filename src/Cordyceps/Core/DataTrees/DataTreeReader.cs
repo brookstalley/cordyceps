@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Cordyceps.Core.Canvas;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Data;
 using Grasshopper.Kernel.Types;
@@ -41,6 +43,37 @@ namespace Cordyceps.Core.DataTrees
             if (port == null) throw new ArgumentNullException(nameof(port));
             var data = port.VolatileData;
             return new PortValues(port.VolatileDataCount, data.PathCount, data.AllData(true));
+        }
+
+        /// <summary>Whether <paramref name="owner"/> computed its data in the last solution, and if not, why.</summary>
+        public static OwnerState StateOf(IGH_ActiveObject owner)
+        {
+            if (owner.Locked) return OwnerState.Locked;
+            switch (owner.Phase)
+            {
+                case GH_SolutionPhase.Computed: return OwnerState.Computed;
+                case GH_SolutionPhase.Failed: return OwnerState.Failed;
+                case GH_SolutionPhase.Computing: return OwnerState.Computing;
+                default: return OwnerState.NotComputed;
+            }
+        }
+
+        /// <summary>
+        /// The errors or warnings on <paramref name="owner"/> as one line, or null. The level and its
+        /// messages come from the shared health rule, as status and outline read them. Messages that
+        /// could not be read are said to be, or the owner would look healthy.
+        /// </summary>
+        public static string MessageOf(IGH_ActiveObject owner)
+        {
+            var health = CanvasReader.Health(owner);
+            var levelName = health.Status switch
+            {
+                HealthStatus.Error => "Error",
+                HealthStatus.Warning => "Warning",
+                HealthStatus.Unreadable => "Messages could not be read",
+                _ => null
+            };
+            return levelName == null ? null : TreeStatusText.FormatMessage(levelName, health.Messages.ToList());
         }
     }
 }

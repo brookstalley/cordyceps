@@ -54,7 +54,7 @@ release.
 | State | Lifetime | Loss on Rhino restart |
 |---|---|---|
 | The user's Grasshopper definitions | The user's files, saved by the user | None. Cordyceps never writes them to disk unless a tool is asked to save |
-| Edit history | Grasshopper's undo stack; each Cordyceps edit is one undo step, and a failed call rolls back | Same as Grasshopper's own undo |
+| Edit history | Grasshopper's undo stack; each Cordyceps edit is one undo step (a `sweep` puts its control back instead), and a failed call rolls back | Same as Grasshopper's own undo |
 | Snapshots (`gh_document` snapshot/revert) | In memory, ≤ 20 per Rhino process | All lost. Accepted (`nonfunctional-requirements.md` § Availability) |
 | Debug log | In-memory ring buffer, 500 entries | All lost |
 | Port and debug level | Inputs on the `Cordyceps` component, saved inside the user's `.gh` file | None |
