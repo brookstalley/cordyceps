@@ -165,8 +165,10 @@ wave merges.
 
 **Status:** pending
 **Added:** 2026-12-22 (inspect-readers)
-**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. To compare replies, keep the
-previous release's `.gha` at hand and run steps 1 to 4 on the same saved definition with each build.
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. To compare replies, have
+two builds and run steps 1 to 4 on the same saved definition with each: "old" is a Release build of
+`develop` at 50c13e9, the commit before this work, and "new" is the build under test. Do not use
+v1.5.0 as "old": its `status` lists components only, so correct replies would look wrong.
 
 **Why this needs a human:** what each reply says is unit-tested host-free (`ValuePreview`,
 `StatusView`, `TraceView`), but the Grasshopper side that feeds them (`DataTreeReader.ReadValues`,
