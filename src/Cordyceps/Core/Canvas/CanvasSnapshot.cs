@@ -14,8 +14,34 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         Names,
 
+        /// <summary>
+        /// What the listing actions print: names, types, positions, message level, ports and wires;
+        /// no values, messages, data counts or solver state. Each part of an object is read on its
+        /// own, so one that throws costs that part only (<see cref="CanvasNode.Unread"/>).
+        /// </summary>
+        Listing,
+
         /// <summary>Everything, including ports, wires, messages, values and solver state.</summary>
         Full
+    }
+
+    /// <summary>A part of an object that <see cref="CanvasDetail.Listing"/> reads on its own.</summary>
+    public enum NodePart
+    {
+        Name,
+        NickName,
+        Position,
+
+        /// <summary>The ribbon tab and panel.</summary>
+        Category,
+        MessageLevel,
+
+        /// <summary>Which ports the object has, and their counts.</summary>
+        Ports,
+        PortNames,
+
+        /// <summary>What is wired into a port.</summary>
+        Wires
     }
 
     /// <summary>What kind of object a node is; decides how its value is shown.</summary>
@@ -91,9 +117,26 @@ namespace Cordyceps.Core.Canvas
         public int OutputIndex { get; }
     }
 
+    /// <summary>A wire the reader found on a port but could not place on the canvas.</summary>
+    public sealed class UnplacedWire
+    {
+        public UnplacedWire(Guid targetId, string reason)
+        {
+            TargetId = targetId;
+            Reason = reason ?? string.Empty;
+        }
+
+        /// <summary>The object whose port the wire arrives at.</summary>
+        public Guid TargetId { get; }
+
+        /// <summary>The port, the source's id and why it could not be placed.</summary>
+        public string Reason { get; }
+    }
+
     /// <summary>One input or output port. On a parameter object, the parameter is its own port.</summary>
     public sealed class CanvasPort
     {
+        /// <summary>The port's name; null at Listing detail when it could not be read.</summary>
         public string Name { get; init; } = string.Empty;
         public string NickName { get; init; } = string.Empty;
         public bool Optional { get; init; }
@@ -181,6 +224,14 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>True when the nickname is empty because asking for it threw.</summary>
         public bool NickNameUnread { get; init; }
+
+        /// <summary>
+        /// Listing detail: the parts that could not be read, each with its error. What they fill is
+        /// left at its default, and the rest of the object is as read.
+        /// </summary>
+        public IReadOnlyDictionary<NodePart, string> Unread { get; init; } = NothingUnread;
+
+        internal static readonly IReadOnlyDictionary<NodePart, string> NothingUnread = new Dictionary<NodePart, string>();
 
         public NodePhase Phase { get; init; } = NodePhase.NotComputed;
         public MessageLevel MessageLevel { get; init; }
@@ -322,11 +373,13 @@ namespace Cordyceps.Core.Canvas
             IEnumerable<CanvasNode> nodes,
             IEnumerable<CanvasGroup> groups,
             IEnumerable<Guid> infrastructure,
-            int unreadWires = 0)
+            int unreadWires = 0,
+            IReadOnlyList<UnplacedWire> unplacedWires = null)
         {
             if (unreadWires < 0) throw new ArgumentOutOfRangeException(nameof(unreadWires), "cannot be negative");
             DocumentName = documentName ?? string.Empty;
-            UnreadWires = unreadWires;
+            UnplacedWires = unplacedWires ?? Array.Empty<UnplacedWire>();
+            UnreadWires = unplacedWires?.Count ?? unreadWires;
             _solver = solver ?? new SolverFlags();
             Detail = detail;
             _infrastructure = new HashSet<Guid>(infrastructure ?? Enumerable.Empty<Guid>());
@@ -383,6 +436,9 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public int UnreadWires { get; }
 
+        /// <summary>The wires <see cref="UnreadWires"/> counts, one by one, when the reader gave them.</summary>
+        public IReadOnlyList<UnplacedWire> UnplacedWires { get; }
+
         /// <summary>The solver switches. Full detail only: a Names snapshot never read them.</summary>
         public SolverFlags Solver
         {
@@ -398,10 +454,14 @@ namespace Cordyceps.Core.Canvas
         public IReadOnlyList<CanvasGroup> Groups { get; }
 
         /// <summary>Every wire between two nodes, in node order then input order.</summary>
-        /// <remarks>Full detail only: a Names snapshot never read ports.</remarks>
+        /// <remarks>Not at Names detail, which never read ports.</remarks>
         public IReadOnlyList<CanvasWire> Wires
         {
-            get { RequireFull(nameof(Wires)); return _wires; }
+            get
+            {
+                if (Detail == CanvasDetail.Names) RequireFull(nameof(Wires));
+                return _wires;
+            }
         }
 
         /// <summary>
@@ -497,7 +557,7 @@ namespace Cordyceps.Core.Canvas
         {
             if (Detail != CanvasDetail.Full)
                 throw new InvalidOperationException(
-                    $"CanvasSnapshot.{member} needs Full detail, but this snapshot was read at Names detail.");
+                    $"CanvasSnapshot.{member} needs Full detail, but this snapshot was read at {Detail} detail.");
         }
 
         private void AddEntry(ObjectEntry e)

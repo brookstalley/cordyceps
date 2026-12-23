@@ -14,7 +14,7 @@ partition: serial, delegated — one Opus delegate in an isolated worktree build
 # Build Plan — a refused name says what it could have meant, as data
 
 Branch: `feature/structured-name-errors` (off `develop` at 2e72501). Two parts, in order: #101
-(Chunks 01-03), then the second half of #99 (Chunks 04-09).
+(Chunks 01-03), then the second half of #99 (Chunks 04-08).
 Critic mode: one `cumulative` review at the end; the last chunk built is `cumulative-final`.
 
 ## Goals
@@ -88,8 +88,7 @@ Critic mode: one `cumulative` review at the end; the last chunk built is `cumula
 - [ ] Chunk 05: gh_wire list says when it left out a wire
 - [ ] Chunk 06: group_list reads the snapshot
 - [ ] Chunk 07: group_list names stale members
-- [ ] Chunk 08: list reads the snapshot
-- [ ] Chunk 09: list and group_list survive an object that throws
+- [ ] Chunk 08: list and find read the snapshot
 
 ### Chunk 01: a refused name carries a code and candidates
 
@@ -140,23 +139,34 @@ Done when: a test fails if a code any reply can emit is missing from the contrac
 
 Part of #99.
 
-- `gh_wire(action='list')` becomes a host-free projection. The reply does not change.
+- `src/Cordyceps/Core/Canvas/CanvasSnapshot.cs` gains a third detail, `Listing`, between `Names` and
+  `Full`, and `src/Cordyceps/Core/Canvas/CanvasReader.cs` reads it. It guards each part of an object
+  separately. Why not `Full`: there, one member that throws costs an object everything, wires
+  included, and `gh_wire list` today loses only the wire or the name that threw. `Full` also reads
+  values, messages and data counts that no listing prints.
+- new `src/Cordyceps/Core/Canvas/WireListView.cs` is the reply, host-free. It changes in one case: a
+  wire into an object the document holds but does not show (no attributes) is not listed, as `list`
+  does not list that object.
 
-Done when: the reply for a canvas with components, parameter objects, a filter and an unreadable
-object is pinned as exact JSON, matching what the code it replaces wrote.
+Done when: the reply for components, parameter objects, a filter and an unreadable object is pinned as
+exact JSON, matching what the code it replaces wrote.
 
 ### Chunk 05: gh_wire list says when it left out a wire
 
 - Today: a wire whose source has no owner is skipped without a word.
-- Should: `unread` says how many wires could not be placed, as `outline` and `trace` do.
+- Should: `unread` says how many wires were left out, into which object, and why. That includes a wire
+  whose source is not an output of its owner, which was listed as if it were sound.
 
-Done when: tested with and without such a wire.
+Done when: tested with and without such a wire, and beside an object that threw.
 
 ### Chunk 06: group_list reads the snapshot
 
-- The snapshot gains a group's colour, bounds and listed ids. The reply does not change.
+- new `src/Cordyceps/Core/Canvas/GroupListView.cs`. The snapshot gains a group's colour, bounds and
+  listed ids. The reply does not change.
+- Today a member that throws when its bounds are asked for fails the whole call. The group is now
+  listed with `bounds` null and named in `unread`.
 
-Done when: the reply is pinned as exact JSON.
+Done when: the reply is pinned as exact JSON, and tested for a group whose bounds threw.
 
 ### Chunk 07: group_list names stale members
 
@@ -166,15 +176,24 @@ Done when: the reply is pinned as exact JSON.
 
 Done when: tested with and without a stale id.
 
-### Chunk 08: list reads the snapshot
+### Chunk 08: list and find read the snapshot
 
-- The snapshot gains the .NET type name, subcategory and port counts. The reply does not change.
+- new `src/Cordyceps/Core/Canvas/ListView.cs`. The snapshot gains the .NET type name, the tab and panel
+  as `list` prints them, port and recipient counts, and document order across objects and groups. The
+  reply does not change.
+- Today an object that throws fails the whole call. It is now listed with null for what it did not
+  give, and named in `unread`. Under a filter it is kept when what the filter compares is unknown, as
+  `status` does.
+- `find` prints the same entries, so it moves with it. An object whose nickname threw is named in
+  `unread`, not among the matches. `validate` compares positions and sizes, shares nothing here, and
+  still fails whole.
 
-Done when: the reply for each kind of object, and each filter, is pinned as exact JSON.
+Done when: the reply for each kind of object, and each filter, is pinned as exact JSON, and tested for an
+object that threw.
 
-### Chunk 09: list and group_list survive an object that throws
+## Decided while building
 
-- Today: both fail whole.
-- Should: both answer for everything else and name it in `unread`.
-
-Done when: tested for each.
+- The plan had a ninth chunk for the object that throws. The guard is in the read, so neither move could
+  land without it; it is part of Chunks 06 and 08, each with its own tests.
+- `list` compared its `category` filter with a different category than it prints, when an object's type
+  is not installed. That is kept as it was (`ListedType.FilterCategory`) because #99 says the replies do not change.

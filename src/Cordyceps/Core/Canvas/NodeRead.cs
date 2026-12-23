@@ -103,6 +103,33 @@ namespace Cordyceps.Core.Canvas
     }
 
     /// <summary>
+    /// The parts of one object, each read on its own: a part that throws is noted with its error and
+    /// the rest are still read.
+    /// </summary>
+    public sealed class PartReads
+    {
+        private readonly Dictionary<NodePart, string> _unread = new Dictionary<NodePart, string>();
+        private readonly Action<Exception> _onFailure;
+
+        /// <param name="onFailure">Given each exception whole, for the log.</param>
+        public PartReads(Action<Exception> onFailure = null)
+        {
+            _onFailure = onFailure;
+        }
+
+        /// <summary>The parts that threw, each with its first error.</summary>
+        public IReadOnlyDictionary<NodePart, string> Unread => _unread;
+
+        /// <summary>What <paramref name="read"/> returns, or <paramref name="fallback"/> when it throws.</summary>
+        public T Read<T>(NodePart part, Func<T> read, T fallback) => NodeRead.Try(read, ex =>
+        {
+            _onFailure?.Invoke(ex);
+            if (!_unread.ContainsKey(part)) _unread[part] = NodeRead.MessageOf(ex);
+            return fallback;
+        });
+    }
+
+    /// <summary>
     /// The exceptions one canvas read survived, for the log. The reply carries only messages, so
     /// this is where the type and stack of a failing component are kept.
     /// </summary>
@@ -126,8 +153,8 @@ namespace Cordyceps.Core.Canvas
     }
 
     /// <summary>
-    /// The objects a listing that walks the live canvas could not describe, for its <c>unread</c>
-    /// field: such a listing answers for every other object and names these.
+    /// The objects a listing could not describe in full, for its <c>unread</c> field: the listing
+    /// answers for every other object and names these.
     /// </summary>
     public sealed class UnreadObjects
     {
@@ -143,9 +170,24 @@ namespace Cordyceps.Core.Canvas
         public T Read<T>(Guid id, Func<T> read, T fallback) => NodeRead.Try(read, ex =>
         {
             Failures.Add($"object {id}", ex);
-            if (_objects.All(o => o.Id != id)) _objects.Add((id, NodeRead.MessageOf(ex)));
+            Add(id, NodeRead.MessageOf(ex));
             return fallback;
         });
+
+        /// <summary>
+        /// Name an object when one of <paramref name="parts"/> is among those it did not give; with no
+        /// parts, when any is.
+        /// </summary>
+        public void AddParts(Guid id, IReadOnlyDictionary<NodePart, string> unread, params NodePart[] parts)
+        {
+            foreach (var part in unread.Where(u => parts.Length == 0 || parts.Contains(u.Key)))
+                Add(id, part.Value);
+        }
+
+        private void Add(Guid id, string error)
+        {
+            if (_objects.All(o => o.Id != id)) _objects.Add((id, error));
+        }
 
         /// <summary>
         /// The <c>unread</c> field: <paramref name="consequence"/> and the objects with their errors,
