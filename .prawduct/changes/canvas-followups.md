@@ -59,8 +59,7 @@ from the snapshot `status` reads.
 The rules and the host-free reply shapes are unit-tested. The Grasshopper side, with the replies built
 in the tool classes (`disconnected`, `reports`, `gh_wire list`, `tree`'s per-target error), was checked by reading and
 against the decompiled package only; the live check is in the build plan's "Held for the wave records
-commit". The help for `group_remove` and `group_move` is in a file another branch owns; its new text is
-in the plan's "Held for integration".
+commit".
 
 ## Consumer note
 Breaking (the number is the Inference in the build plan that decided it):

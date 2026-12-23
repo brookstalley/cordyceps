@@ -30,7 +30,7 @@ Critic mode: one `cumulative` review at the end; Chunk 13 is `cumulative-final`.
   `src/Cordyceps/Core/Canvas/NodeRead.cs`, infrastructure in `ToolHelpers.GetCordycepsInfrastructureIds`.
 - **Constraint:** two tracks are in flight beside this one. The expressions track owns
   `src/Cordyceps/Tools/Unified/GhCanvasTool.cs`, where the help for `group_remove` and `group_move`
-  lives, so that help text is held under "Held for integration". The document-pin track changes how
+  lives, so that help text was applied after that track merged. The document-pin track changes how
   the focused document is reached; nothing here reads it directly.
 - **Already done, not rebuilt:** #137. `trace` replies with `depthLimit` when its limit kept
   something out (`src/Cordyceps/Core/Canvas/TraceView.cs`, tests `DepthLimit_IsSaidOnlyWhenItKeptSomethingOut`
@@ -84,7 +84,7 @@ Critic mode: one `cumulative` review at the end; Chunk 13 is `cumulative-final`.
   their own reads stay unguarded. The second half of #99.
 - **Norm dispositions:** few tools, many actions: conforms (no new action). UI-thread access:
   conforms (no new entry point). `success` JSON, nothing thrown across the boundary: conforms.
-  Documentation audit: conforms, with the held help text as the recorded exception.
+  Documentation audit: conforms.
 - **Level:** High for the rules. The Grasshopper side is verified by reading only until the live
   check runs.
 
@@ -272,15 +272,9 @@ under "Held for the wave records commit".
 
 ## Held for integration
 
-`src/Cordyceps/Tools/Unified/GhCanvasTool.cs` belongs to the expressions track, so these lines of help
-are for the coordinator to apply there at the merge. Until then the help for `group_remove` and
-`group_move` describes the old behaviour.
-
-- `group_move`, Description: `Move every object in a group by an offset, those in nested groups included`.
-- `group_move`, second tip: replace its first two sentences ("movedCount counts the members with a
-  position on the canvas. Any other id the group lists is named in notMoved [{id, error}].") with:
-  `movedCount counts the objects moved, each once, those inside nested groups included; nestedGroups lists the ids of those groups (absent when there are none). Any id left behind is named in notMoved [{id, error}], which says when a nested group is the one listing it.`
-- `group_remove`, one more tip: `A member whose object is no longer on the canvas (group_move names it in notMoved) is removed by its full GUID, not by a prefix or a name. The reply lists it in notOnCanvas as well as removedIds; undoing the delete then no longer puts the object back in the group.`
+Applied. The help for `group_move` and `group_remove` is in `src/Cordyceps/Tools/Unified/GhCanvasTool.cs`,
+which the expressions track owned while this branch was built. It was corrected here after that track
+merged.
 
 ## Held for the wave records commit
 
