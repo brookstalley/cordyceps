@@ -98,6 +98,26 @@ namespace Cordyceps.Core.Canvas
             return wires != null && objects != null ? $"{wires}. Also, {objects}" : wires ?? objects;
         }
 
+        /// <summary>
+        /// The <c>unread</c> statement about what the document holds but does not show, so that a reply
+        /// which leaves it out says so; null when there is none. Its id is all that is given: an object
+        /// in this state is left behind by an undo or a script, and is not one to ask.
+        /// </summary>
+        /// <param name="ids">The objects left out.</param>
+        /// <param name="kind">What they are: <c>group(s)</c>, <c>object(s)</c>.</param>
+        /// <param name="consequence">What the reply therefore does not do with them.</param>
+        public static string NotShownText(IReadOnlyList<Guid> ids, string kind, string consequence)
+        {
+            if (ids.Count == 0) return null;
+            var named = ids.Take(NamedCap).Select(id => id.ToString()).ToList();
+            if (ids.Count > NamedCap) named.Add($"+{ids.Count - NamedCap} more");
+            return $"{ids.Count} {kind} are held by the document but not shown on the canvas, so they are not {consequence}: {string.Join("; ", named)}";
+        }
+
+        /// <summary>What was left out, then what threw, as one <c>unread</c> text; null when there is neither.</summary>
+        public static string Both(string notShown, string threw) =>
+            notShown != null && threw != null ? $"{notShown}. Also, {threw}" : notShown ?? threw;
+
         // The object is already being reported as unreadable, and its id still names it.
         private static string OrEmpty(Func<string> read) => Try(read, _ => string.Empty) ?? string.Empty;
     }

@@ -107,7 +107,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "nickname" },
                     Optional = new[] { "exact" },
                     Example = "action='find', nickname='Circle'",
-                    Tips = new[] { "Matches default nicknames too (e.g. 'Circle', 'Slider') — no need to rename components to make them findable; prefer tracking the id returned from add", "unread appears only when some objects threw while being read, and names them: one whose nickname threw is not among the matches but may carry it, and a match has null for what it did not give" }
+                    Tips = new[] { "Matches default nicknames too (e.g. 'Circle', 'Slider') — no need to rename components to make them findable; prefer tracking the id returned from add", "unread appears only when some objects threw while being read, and names them: one whose nickname threw is not among the matches but may carry it, and a match has null for what it did not give. It also names objects that were not searched because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never searched, and the reply does not mention them" }
                 },
                 ["search"] = new ActionInfo
                 {
@@ -124,7 +124,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "List components currently on the canvas",
                     Optional = new[] { "category", "typeFilter", "group" },
                     Example = "action='list' OR action='list', category='Curve' OR action='list', typeFilter='Number Slider'",
-                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter" }
+                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter. unread also names objects that are not listed because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never listed, and the reply does not mention them", "category= compares the category the reply prints, ignoring case" }
                 },
                 // A method call, not a static field: static initialisers in different partial
                 // files have no defined order, so a field there could still be null here.

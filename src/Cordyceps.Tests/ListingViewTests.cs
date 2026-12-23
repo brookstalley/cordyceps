@@ -423,28 +423,79 @@ namespace Cordyceps.Tests
             Assert.Equal((string)ListView.FindReply(snap, "nope", false)["unread"], (string)ListView.FindReply(snap, "Circle", true)["unread"]);
         }
 
+        // ---- what list and find leave out ----------------------------------------------------------
+
+        [Fact]
+        public void ListAndFind_NameWhatTheDocumentHoldsButDoesNotShow_BesideWhatThrew()
+        {
+            Guid ghost = TestCanvas.Id(0x101), ghostGroup = TestCanvas.Id(0x102);
+            var snap = new CanvasSnapshot("t.gh", null, CanvasDetail.Listing,
+                new[] { new CanvasNode { Id = A, NickName = "a", Unread = Threw(NodePart.Name) } }, null, new[] { Bridge },
+                hiddenGroupIds: new[] { ghostGroup }, hiddenObjectIds: new[] { ghost });
+            string left = "2 object(s) are held by the document but not shown on the canvas, so they are not {0}: " + $"{ghost}; {ghostGroup}";
+
+            Assert.Equal(string.Format(left, "listed") + $". Also, 1 object(s) threw while being read, so what they did not give is null here: {A}: Name boom",
+                (string)ListView.Reply(snap)["unread"]);
+            Assert.Equal(1, (int)ListView.Reply(snap)["count"]);
+
+            var none = ListView.FindReply(snap, "nope", exact: false);
+            Assert.False((bool)none["found"]);
+            Assert.Equal(string.Format(left, "searched"), (string)none["unread"]);
+        }
+
+        [Fact]
+        public void List_OfAGroup_NamesOnlyTheHiddenObjectsInIt()
+        {
+            Guid inside = TestCanvas.Id(0x101), outside = TestCanvas.Id(0x102);
+            var snap = new CanvasSnapshot("t.gh", null, CanvasDetail.Listing,
+                new[] { TestCanvas.Node(A, "a") }, null, new[] { Bridge }, hiddenObjectIds: new[] { inside, outside });
+
+            var unread = (string)ListView.Reply(snap, members: new HashSet<Guid> { A, inside })["unread"];
+
+            Assert.StartsWith("1 object(s) are held", unread);
+            Assert.EndsWith($": {inside}", unread);
+            Assert.Null(ListView.Reply(snap, members: new HashSet<Guid> { A })["unread"]);
+        }
+
+        [Fact]
+        public void List_ComparesTheTabItPrints_ForATypeThatIsNotInstalled()
+        {
+            // Its own type is gone; one of the same name is installed under another tab.
+            var orphan = new CanvasNode
+            {
+                Id = A, Kind = NodeKind.Component, TypeName = "Gadget", NickName = "g",
+                Listed = ListedType.Of(false, null, () => ("Curve", "Primitive"), () => ("Gone", "Panel"))
+            };
+
+            var printed = (string)ListView.Reply(Listing(new[] { orphan }))["components"][0]["category"];
+
+            Assert.Equal("Curve", printed);
+            Assert.Equal(1, (int)ListView.Reply(Listing(new[] { orphan }), category: printed)["count"]);
+            Assert.Equal(0, (int)ListView.Reply(Listing(new[] { orphan }), category: "Gone")["count"]);
+        }
+
         // ---- the tab a type is listed under --------------------------------------------------------
 
         private static string TypeText(bool isParameter, (string, string)? byId, (string, string)? byName, (string, string) own)
         {
             var t = ListedType.Of(isParameter, byId, () => byName, () => own);
-            return $"{t.Category}/{t.SubCategory}, filter {t.FilterCategory}";
+            return $"{t.Category}/{t.SubCategory}";
         }
 
         [Fact]
         public void ListedType_TakesTheInstalledType_ThenOneOfTheSameName_ThenTheObjectsOwnWord()
         {
-            Assert.Equal("Curve/Primitive, filter Curve", TypeText(false, ("Curve", "Primitive"), ("Old", "Old"), ("Own", "Own")));
-            Assert.Equal("Old/Panel, filter Own", TypeText(false, null, ("Old", "Panel"), ("Own", "Own")));
-            Assert.Equal("Own/Sub, filter Own", TypeText(false, null, null, ("Own", "Sub")));
-            Assert.Equal("Own/Primitive, filter Own", TypeText(false, (null, "Primitive"), ("Old", "Old"), ("Own", "Sub")));
+            Assert.Equal("Curve/Primitive", TypeText(false, ("Curve", "Primitive"), ("Old", "Old"), ("Own", "Own")));
+            Assert.Equal("Old/Panel", TypeText(false, null, ("Old", "Panel"), ("Own", "Own")));
+            Assert.Equal("Own/Sub", TypeText(false, null, null, ("Own", "Sub")));
+            Assert.Equal("Own/Primitive", TypeText(false, (null, "Primitive"), ("Old", "Old"), ("Own", "Sub")));
         }
 
         [Fact]
         public void ListedType_OfAParameterObject_FallsBackToParams_WhateverItSaysOfItself()
         {
-            Assert.Equal("Params/Unknown, filter Params", TypeText(true, null, null, ("Own", "Sub")));
-            Assert.Equal("Tab/Panel, filter Params", TypeText(true, null, ("Tab", "Panel"), ("Own", "Sub")));
+            Assert.Equal("Params/Unknown", TypeText(true, null, null, ("Own", "Sub")));
+            Assert.Equal("Tab/Panel", TypeText(true, null, ("Tab", "Panel"), ("Own", "Sub")));
         }
 
         [Fact]
