@@ -152,7 +152,7 @@ The script reports its own success. These three check the systems it wrote to.
     (`git checkout develop && git pull && git checkout -b chore/records-vX.Y.Z`). The fragments
     that shipped are the ones in the tagged tree:
     `git ls-tree --name-only vX.Y.Z .prawduct/changes/`
-    Pass each filename, without `.md`, as a `--scope`:
+    Pass the name of each `.md` file it lists, without `.md`, as a `--scope`:
     `prawduct-hook cut-change-log --release vX.Y.Z --scope <scope>...`
     **Expected:** a dry run naming those scopes as shipping. Then run the same command with
     `--apply`, run `prawduct-hook plan-backfill --apply`, commit, and merge the branch by PR.
@@ -216,7 +216,7 @@ delete a pushed tag. Run `git checkout main && git pull`, then
 
 - **It shows a later version** (another release PR merged): publish that version, from step 10. It
   contains everything in `X.Y.Z`, so `X.Y.Z` never reaching Yak costs users nothing.
-- **It still shows `X.Y.Z` and the tag is on origin** (`git ls-remote --tags origin 'vX.Y.Z*'`
+- **It still shows `X.Y.Z` and the tag is on origin** (`git ls-remote --tags origin vX.Y.Z`
   prints it): the number is taken. Release what is on `main` as a new version, from step 1.
 - **It still shows `X.Y.Z` and that prints nothing:** nothing was published. Continue from step 10;
   the release now includes the commits `main` gained.

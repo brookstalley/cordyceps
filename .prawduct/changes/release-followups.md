@@ -96,7 +96,7 @@ CI runs the tests on Linux.
 2. `prep X.Y.Z` opens the `develop` → `main` PR with the CHANGELOG notes, `build-test` runs on it,
    and it merges only after that passes.
 3. On `main` after the pull, `publish X.Y.Z` pushes the `vX.Y.Z` tag on that commit
-   (`git ls-remote --tags origin vX.Y.Z*`), creates the GitHub Release with `Cordyceps.gha`, and
+   (`git ls-remote --tags origin vX.Y.Z 'vX.Y.Z^{}'`; the `^{}` line names the commit), creates the GitHub Release with `Cordyceps.gha`, and
    pushes to Yak.
 4. `/releases/latest/download/Cordyceps.gha` serves the new asset, and `yak search cordyceps`
    reports `X.Y.Z`.
