@@ -17,6 +17,9 @@ that consumers depend on, so they get the most care below.
 ## Direction
 
 The norm below binds this model; the owner ratified it on 2026-12-23 (`.prawduct/owner-rulings.md`).
+Its case clause and its split status are the agent's wording, written after the boundary review
+held the first wording against the code; the rule the owner ratified, exact or refused and never a
+guess, extended to Rhino layer and material names, is unchanged.
 The rest of this file describes the model as it is.
 
 - **A name given for an object, group, port, component type, Rhino layer or Rhino material resolves to exactly one thing or the call refuses it, listing what it could have meant; it never resolves by a partial or fuzzy match, and it never picks one of several. Whether case counts is fixed per kind of name: an object or group nickname matches exactly, case included; a component-type name matches with case ignored; a port name matches exactly, and with case ignored only when that leaves one port; a Rhino layer or material name matches with case ignored. Grasshopper object, group and component-type names resolve only in `src/Cordyceps/Core/Canvas/ObjectResolver.cs` and `src/Cordyceps/Core/Naming/TypeNameRule.cs`.**
