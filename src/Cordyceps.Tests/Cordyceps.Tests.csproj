@@ -47,6 +47,9 @@
     <Compile Include="..\Cordyceps\Core\Canvas\GuidPrefixIndex.cs" Link="Canvas\GuidPrefixIndex.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\ObjectResolver.cs" Link="Canvas\ObjectResolver.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\ObjectHealth.cs" Link="Canvas\ObjectHealth.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\NodeRead.cs" Link="Canvas\NodeRead.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\StatusView.cs" Link="Canvas\StatusView.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\TraceView.cs" Link="Canvas\TraceView.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\WireRules.cs" Link="Canvas\WireRules.cs" />
     <Compile Include="..\Cordyceps\Core\ParamSpecLookup.cs" Link="ParamSpecLookup.cs" />
     <Compile Include="..\Cordyceps\Core\Naming\NameSuggestions.cs" Link="Naming\NameSuggestions.cs" />
@@ -72,6 +75,7 @@
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeAlignment.cs" Link="DataTrees\TreeAlignment.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeStatusText.cs" Link="DataTrees\TreeStatusText.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeRequest.cs" Link="DataTrees\TreeRequest.cs" />
+    <Compile Include="..\Cordyceps\Core\DataTrees\ValuePreview.cs" Link="DataTrees\ValuePreview.cs" />
     <Compile Include="..\Cordyceps\Core\SolverState.cs" Link="SolverState.cs" />
     <Compile Include="..\Cordyceps\Core\SolveWait.cs" Link="SolveWait.cs" />
     <Compile Include="..\Cordyceps\Core\SolvePolicy.cs" Link="SolvePolicy.cs" />
