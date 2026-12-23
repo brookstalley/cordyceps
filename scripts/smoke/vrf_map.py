@@ -1,9 +1,9 @@
 """Every pending entry of .prawduct/operator-verification.md, broken into steps.
 
 A step is (key, what it proves, what is left for a person). Checks name the steps they cover as
-"<entry>.<key>". A step with nothing left is settled when all its checks pass; a step no check
-covers must say why. The self-test holds this map to the queue: an entry added there and not here
-fails it.
+"<entry>.<key>". A step with nothing left is settled when all its checks pass, so what the
+checks do not do must be named here; a step no check covers must say why. The self-test holds this
+map to the queue: an entry added there and not here fails it.
 """
 
 import pathlib
@@ -18,11 +18,11 @@ TWO_DOCS = "it needs two definitions and a tab switch, which stops this bridge"
 REAL_FILES = "it needs real definitions and a reader's judgment"
 
 STEPS = {
-    "001": [("normal", "ordinary calls work and are quick", None),
+    "001": [("normal", "ordinary calls work, and how long they take", "judge the noted times: a script has no earlier build to compare with"),
             ("wedge", "a wedged document answers busy, not a hang", WEDGE)],
     "002": [("bind", "a port in use shows a reason on the component", BRIDGE),
             ("teardown", "removing the bridge under load drains cleanly, and leaks no port", BRIDGE)],
-    "003": [("counter", "the command count is exact under load", None),
+    "003": [("counter", "the command count is exact under load", "read the component's Status line and Last command"),
             ("snapshots", "listing snapshots during a write is whole", None)],
     "004": [("all", "add applies range, value and decimals, in that order", None),
             ("look", "the slider reads so on the canvas", None)],
@@ -45,9 +45,9 @@ STEPS = {
             ("light", "light validation", None), ("notfound", "stale ids are listed in notFound", None),
             ("jsonrpc", "string and large ids, and Accept */*", None)],
     "009": [("teardown", "teardown under load does not freeze Rhino; restart while draining", BRIDGE)],
-    "010": [("set_layer", "one undo takes back a bulk set_layer", "the Undo menu's wording"),
-            ("layer_delete", "one undo restores a layer and its objects", None),
-            ("bake", "one undo removes a whole bake", None),
+    "010": [("set_layer", "one Undo command takes back a bulk set_layer", "the same with the undo key, and the Undo menu's wording"),
+            ("layer_delete", "one Undo command restores a layer and its objects", "the same with the undo key"),
+            ("bake", "one Undo command removes a whole bake", "the same with the undo key"),
             ("error", "a failed action leaves no open undo record", "it is seen in how later edits by hand undo"),
             ("script", "a scripted command keeps its own undo record", "compare by hand"),
             ("settings", "whether render settings take part in undo", "the harness does not change render settings")],
@@ -80,7 +80,8 @@ STEPS = {
             ("9", "the guides' names resolve", None), ("10", "a deprecated-only type warns", None),
             ("11", "every alias creates its type", None), ("12", "the grid guide's ports connect", None),
             ("13", "search and add agree on deprecation", None)],
-    "019": [*[(str(i), f"step {i}", None) for i in range(1, 33)],
+    "019": [*[(str(i), f"step {i}", {
+                6: "move the bridge by its own GUID, which no tool reveals"}.get(i)) for i in range(1, 33)],
             ("reader", "the reader facts", "several need a comma-decimal locale, an unpainted canvas or a debugger")],
     "020": [("1", "graft, flatten and partition shapes", None), ("2", "an input's tree is after its modifier", None),
             ("3", "solver off, document route", None), ("3-lock", "solver off, Lock Solver route", "both routes at once"),
@@ -91,7 +92,7 @@ STEPS = {
             ("9", "a group is refused; a slider is a parameter", None), ("10", "inputs that do not line up", None),
             ("11", "two trees by nickname", None)],
     "021": [("1", "real definitions read well", REAL_FILES), ("2", "outline's size against list", REAL_FILES),
-            ("3", "every printed name resolves", "repeat on a real definition"),
+            ("3", "every printed name resolves", "repeat on a real definition, with the tags and port names on each line"),
             ("4", "solver off, document route", None), ("4-lock", "solver off, Lock Solver route", None),
             ("5", "a disabled component", None), ("6", "an expired object's phase", "it needs a solve caught in the middle"),
             ("7", "preview off", None), ("8", "nested groups", None), ("9", "overlapping groups", None),
@@ -106,12 +107,13 @@ STEPS = {
             ("10", "Python in the unified Script keeps its ports", None)],
     "023": [("1", "recompute reports completed", None), ("2", "Escape reports aborted", None), ("3", "over budget, probe live", None),
             ("4", "no lock is held while waiting", None), ("5", "Lock Solver reports locked", None),
-            ("5a", "over_budget only while solving", None), ("6", "the document's solver switch", None),
+            ("5a", "over_budget only while solving", "not_started: a script cannot make a scheduled solve that never runs"), ("6", "the document's solver switch", None),
             ("7", "clear schedules, revert waits", "read the revert probe; the rest is by hand"),
             ("8", "inside a cluster", CLUSTER), ("9", "an exception dialog", "it opens a modal dialog that only a person can close")],
     "024": [("replies", "replies name the undo step", None), ("1", "wires", None), ("2", "objects", None), ("2-clear", "clear", None),
-            ("3", "values and state", None), ("4", "groups", None), ("5", "ports and scripts", None),
-            ("6", "a forced rollback", "the Edit menu's Redo list"), ("7", "redo", None),
+            ("3", "values and state", "get on a value list with nothing selected: no tool can clear the selection"),
+            ("4", "groups", None), ("5", "ports and scripts", "whether the script runs the restored source right after an undo"),
+            ("6", "a forced rollback", "the Edit menu's Redo list"), ("7", "redo", "an agent call after an undo clears the Edit menu's Redo list"),
             ("8-off", "edits with the solver off", None), ("8", "the preview does not flicker", "watch the viewport during ten sets"),
             ("9", "inside a cluster", CLUSTER), ("10", "after an edit by hand", "move an object by hand between two agent edits"),
             ("11", "a third-party object", "it needs an installed plugin"), ("12", "what is not recorded", "read the Edit menu"),

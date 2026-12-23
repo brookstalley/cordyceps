@@ -70,6 +70,7 @@ def diagnostics(ctx):
 
 @check("probe-revert", "does revert's own reply arrive?", ["023.7", "025.3"], kind="probe", needs=["fresh"], issues=["#121"])
 def revert(ctx):
+    ctx.at("023.7", "025.3")
     listing = ctx.ok(ctx.doc("snapshots"), "snapshots")
     if listing["count"] >= listing["maxSnapshots"]:
         raise Unclear("the snapshot store is full, and a new snapshot would evict the operator's oldest")

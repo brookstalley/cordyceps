@@ -102,6 +102,11 @@ should catch it. It landed in the same commit as Chunk 01; see there.
 Done when: both probes report an observation on a fake that answers and one that loses the reply, and
 the first live run is written under "Held for the wave records commit".
 
+After the review, by the coordinator's direction: each step is judged by the expectations about it, a
+lost bridge stops the run, hidden and locked objects count as objects, every step the map called
+covered was audited against the queue's text, and `.github/workflows/dotnet-ci.yml` runs the self-test.
+That file is outside this plan's first list.
+
 ## Held for the wave records commit
 
 Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
@@ -140,13 +145,14 @@ cleanup leaves the canvas and model as they were, and what the two probes see ne
    harness or the product is wrong before filing anything: this is the first time the assumed reply
    shapes meet a real host.
 2. Afterwards the canvas holds only the Cordyceps component, the model has no objects, layers,
-   lights or materials named `SMK_…`, the current layer is what it was, and the solver is on.
+   lights or materials named `SMK_…` (show hidden objects first), the current layer is what it was, and the solver is on.
 3. Put a slider on the canvas and run it again: it exits 2, says the canvas is not empty, and changes
    nothing.
 4. `python3 scripts/smoke/run.py` with a person: the questions make sense, each key press is
    noticed within a second or two, and the paste text fits the queue.
 5. During a run, switch to another definition: the run stops and that definition is unchanged. (A tab
-   switch also stops the bridge, so a lost connection is an acceptable way to stop.)
+   switch also stops the bridge, so a lost connection is an acceptable way to stop.) The result says
+   where it stopped, and later checks read `not run`, not failed.
 6. In a new, unsaved definition run `--only undo-clear` with a person, and as soon as its objects appear add a
    slider by hand: either the check ends `inconclusive` naming your slider and `clear` is not sent, or
    (if the slider came too late) one undo brings everything back.

@@ -1,7 +1,8 @@
-"""Checks of the Rhino document tools. Run only when the Rhino document has no objects of its own."""
+"""Checks of the Rhino document tools."""
 
 import base64
 import os
+import time
 import uuid
 
 from runner import Unclear, check
@@ -10,7 +11,10 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 
 
 def rhino_objects(ctx):
-    return {o["id"]: o for o in ctx.ok(ctx.scene("objects", limit=1000, includeHidden="true"), "objects")["objects"]}
+    reply = ctx.ok(ctx.scene("objects", limit=100000, includeHidden="true"), "objects")
+    if reply["truncated"]:
+        raise Unclear("the model has too many objects to list, so what the check makes could not be told from them")
+    return {o["id"]: o for o in reply["objects"]}
 
 
 def layer(ctx, name, parent=None):
@@ -53,13 +57,14 @@ def nested_layers(ctx):
     ctx.run.layers += [a, f"{a}::{b}", deep]
     ctx.expect(ctx.ok(ctx.scene("set_layer", ids=ids, layer=deep), "set_layer")["layer"] == deep, "set_layer's path")
     ctx.expect({a, f"{a}::{b}", deep} <= set(layers(ctx)), "the hierarchy is not in the layer table")
-    other = f"{b}::{leaf}"
-    ctx.run.layers += [b, other]
+    middle = f"{b}::{ctx.n('LC')}"
+    other = f"{middle}::{leaf}"
+    ctx.run.layers += [b, middle, other]
     picture = os.path.join(ctx.run.workdir, "one.png")
     with open(picture, "wb") as file:
         file.write(PNG)
     placed = ctx.ok(ctx.scene("place_image", path=picture, x=0, y=0, z=0, width=1, height=1, layer=other), "place_image")
-    ctx.expect(placed["layer"] == leaf, f"place_image used {placed['layer']!r}")
+    ctx.expect(placed["layer"] == leaf and {b, middle, other} <= set(layers(ctx)), f"place_image used {placed['layer']!r}")
     # The leaf now has two parents. A name that is itself a top-level layer would not be ambiguous:
     # it is an exact full path.
     ctx.refused(ctx.scene("set_layer", ids=ids, layer=leaf), "ambiguous", deep, other)
@@ -80,9 +85,15 @@ def stale_ids(ctx):
 def lights(ctx):
     ctx.refused(ctx.render("light_add", type="spot", location="0,0,10", target="0,0,0", spotAngle=120), "Invalid spotAngle: 120")
     made = ctx.ok(ctx.render("light_add", type="point", location="0,0,10", name=ctx.n("LT")), "light_add")["id"]
-    ctx.refused(ctx.render("light_set", ids=[made], color="not-a-color"), "Invalid color")
+
+    def intensity():
+        return {i["id"]: i["intensity"] for i in ctx.ok(ctx.render("light_list"), "light_list")["lights"]}[made]
+    before = intensity()
+    ctx.refused(ctx.render("light_set", ids=[made], color="not-a-color", intensity=before / 2), "Invalid color")
+    ctx.expect(intensity() == before, "a refused light_set changed the intensity")
     stale = str(uuid.uuid4())
-    reply = ctx.render("light_set", ids=[made, stale], intensity=0.5)
+    reply = ctx.render("light_set", ids=[made, stale], intensity=before / 2)
+    ctx.expect(intensity() == before / 2, "the light that exists was not changed")
     ctx.expect(stale in (reply.get("notFound") or []), f"a stale light: {reply.raw[:200]}")
 
 
@@ -90,7 +101,9 @@ def lights(ctx):
 def render_wait(ctx):
     if ctx.ok(ctx.render("render"), "render status").get("isRaytraced"):
         raise Unclear("the active view is Raytraced; switch it to Shaded and run again")
+    start = time.monotonic()
     ctx.refused(ctx.render("render", wait=30), "is not in Raytraced display mode")
+    ctx.expect(time.monotonic() - start < 10, "the refusal waited for passes first")
 
 
 @check("material", "material_create keeps metallic and roughness", ["007.material"], needs=["rhino"])
@@ -105,6 +118,7 @@ def material(ctx):
 
 @check("image-replace", "a failed place_image replace keeps the old picture", ["007.image"], needs=["rhino"])
 def image_replace(ctx):
+    rhino_objects(ctx)  # before anything is made: a model too large to list ends the check here
     good, bad = (os.path.join(ctx.run.workdir, n) for n in ("good.png", "bad.png"))
     for path, data in ((good, PNG), (bad, b"this is not a picture")):
         with open(path, "wb") as file:
@@ -158,17 +172,23 @@ def rhino_undo(ctx):
         return {have[i]["layer"] if i in have else None for i in ids}
 
     def undone(what, reached):
+        ctx.run.need_sole_model_owner("Undo")
         run_command(ctx, "_Undo")
         if not reached():
             raise Unclear(f"_Undo sent through RunScript did not take back {what}; press Cmd+Z by hand to tell whether "
                           "the undo record or the scripted command is at fault")
     # Each step undoes only what the step before it did, so a missing record can reach back no
     # further than objects this check made.
+    ctx.at("010.set_layer")
     ctx.ok(ctx.scene("set_layer", ids=ids, layer=away), "set_layer")
     ctx.expect(on() == {away}, f"after set_layer the points are on {on()}")
     undone("set_layer", lambda: on() == {home})
+    ctx.expect(on() == {home}, "the undo was partial")
+    ctx.at("010.layer_delete")
     ctx.ok(ctx.scene("layer_delete", name=home, deleteObjects="false"), "layer_delete")
     undone("layer_delete", lambda: home in layers(ctx) and on() == {home})
+    ctx.expect(home in layers(ctx), "the layer is gone again")
+    ctx.at("010.bake")
     more = bake_points(ctx, home)
     undone("bake", lambda: not set(more) & set(rhino_objects(ctx)))
     ctx.expect(on() == {home}, "undoing the second bake touched the first")

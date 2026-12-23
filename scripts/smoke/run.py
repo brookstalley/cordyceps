@@ -25,8 +25,8 @@ import checks_rhino  # noqa: E402,F401
 import checks_guided  # noqa: E402,F401
 import probes  # noqa: E402,F401  (last: the revert probe may take the server down)
 import report  # noqa: E402
-from client import Client, ProtocolError, TransportError  # noqa: E402
-from runner import CHECKS, NoOperator, Operator, Refused, Run, preflight  # noqa: E402
+from client import Client  # noqa: E402
+from runner import CALL_FAILED, CHECKS, NoOperator, Operator, Refused, Run, preflight  # noqa: E402
 
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 
@@ -79,9 +79,15 @@ def main(argv=None, operator=None, pace=1.0, log=None):
         run = Run(Client(options.port), operator, uuid.uuid4().hex[:6], workdir, log=log, poll=0.4 * pace, pace=pace)
         try:
             granted = preflight(run, options.allow_nonempty, options.allow_rhino_objects)
-        except (Refused, TransportError, ProtocolError) as ex:
+        except (Refused, *CALL_FAILED) as ex:
             print(f"Not run: {ex}", file=sys.stderr)
             return EXIT_REFUSED
+        if options.json:
+            try:
+                open(options.json, "w", encoding="utf-8").close()
+            except OSError as ex:  # better now than after the operator has sat through the run
+                print(f"Not run: cannot write --json {options.json}: {ex}", file=sys.stderr)
+                return EXIT_REFUSED
         results = run.run_all(checks, granted)
         leftovers = run.leftovers + run.strays()
     result = report.build(run.facts, results, leftovers, started)
@@ -91,18 +97,18 @@ def main(argv=None, operator=None, pace=1.0, log=None):
 
 def emit(result, path):
     """JSON to stdout for a program; for a person the paste text, with the JSON kept in a file."""
-    text = json.dumps(result, indent=2, ensure_ascii=False)
-    if sys.stdout.isatty():
-        if not path:
-            handle, path = tempfile.mkstemp(prefix="cordyceps-smoke-", suffix=".json")
-            os.close(handle)
+    terminal = sys.stdout.isatty()
+    if terminal and not path:
+        handle, path = tempfile.mkstemp(prefix="cordyceps-smoke-", suffix=".json")
+        os.close(handle)
+    if path:  # first: a stream that cannot encode a character must not cost the run its result
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    if terminal:
         print(report.paste(result))
         print(f"\nJSON result: {path}")
     else:
-        print(text)
-    if path:
-        with open(path, "w", encoding="utf-8") as file:
-            file.write(text + "\n")
+        print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

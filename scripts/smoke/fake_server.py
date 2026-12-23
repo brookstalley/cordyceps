@@ -143,7 +143,7 @@ class Obj:
         self.outputs = [new_port(*p) for p in kind.outputs]
         self.value = {"Number Slider": 0.5, "Boolean Toggle": False, "Panel": ""}.get(kind.name)
         self.low, self.high, self.decimals = 0.0, 1.0, 3
-        self.items = [{"name": n, "value": v} for n, v in (("One", "1"), ("Two", "2"), ("Three", "3"))]
+        self.items, self.selected = [{"name": n, "value": v} for n, v in (("One", "1"), ("Two", "2"), ("Three", "3"))], 0
         self.source = ""
         self.level, self.message, self.trees = "Blank", None, []
 
@@ -190,6 +190,16 @@ def number(item):
         return float(item)
     except (TypeError, ValueError):
         return None
+
+
+def distance(a, b):
+    """Edits between two names, as NameSuggestions counts them."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
 
 
 def path_text(path):
@@ -244,6 +254,7 @@ class Fake:
         self.solving_since, self.escape = None, threading.Event()
         self.commands, self.log, self.calls = 0, [], []
         self.rhino, self.rhino_undo = {"objects": {}, "layers": ["Default"], "current": "Default"}, []
+        self.hidden_layers, self.modal, self.keep_locked = set(), False, False
         self.locked_layers, self.lights, self.materials = set(), {}, {}
         self.drop_next_reply = False
 
@@ -256,7 +267,7 @@ class Fake:
     @staticmethod
     def state(pair):
         objects, groups = pair
-        keep = ("nick", "x", "y", "enabled", "hidden", "inputs", "outputs", "value", "low", "high", "decimals", "items", "source")
+        keep = ("nick", "x", "y", "enabled", "hidden", "inputs", "outputs", "value", "low", "high", "decimals", "items", "selected", "source")
         return {i: {k: getattr(o, k) for k in keep} for i, o in objects.items()}, groups
 
     def refusal_state(self):
@@ -331,7 +342,7 @@ class Fake:
             if name in ("Number Slider", "Boolean Toggle"):
                 return [one(obj.value)]
             if name == "Value List":
-                return [one(obj.items[0]["value"])]
+                return [one(obj.items[obj.selected]["value"])]
             return [one(obj.value)] if name == "Panel" and obj.value else [{}]
         if name == "Series":
             got = [next(iter(t.values()))[0] if t else d for t, d in zip(trees, (0.0, 1.0, 10.0))]
@@ -384,6 +395,9 @@ class Fake:
         if "DOES_NOT_COMPILE" in obj.source:
             obj.level, obj.message = "Error", "CS0103 The name 'DOES_NOT_COMPILE' does not exist in the current context"
             value = None
+        if obj.kind.name == "Script" and obj.source and not obj.source.startswith("#!"):
+            obj.level, obj.message = "Error", "Can not determine input code language"
+            value = None
         obj.delay = float(first.get("x") or 0) if "Sleep" in obj.source else 0
         return [{(0,): [value]} if p["name"] == "a" and value is not None else {} for p in obj.outputs]
 
@@ -411,6 +425,9 @@ class Fake:
                 delay = self.evaluate()
                 result["aborted"] = self.escape.wait(delay * self.pace) if delay else False
                 self.aborted = result["aborted"]
+                if self.aborted:
+                    for obj in self.objects.values():
+                        obj.trees = [] if "Sleep" in obj.source else obj.trees
                 result["ms"] = int(delay * 1000) + 5
                 self.solving_since = None
                 finished.set()
@@ -452,19 +469,26 @@ class Fake:
                 return self.find(hits[0]["id"] if isinstance(hits[0], dict) else hits[0].id, removing, groups)
         hits = [o for o in self.objects.values() if o.nick == spec]
         defaults = [o for o in hits if self.is_default(o)]
+        if len(hits) > 1 and removing and len(defaults) == len(hits):
+            raise Refusal(f"'{spec}' is the default nickname of {len(hits)} objects: "
+                          + ", ".join(f"{o.id[:8]} {o.kind.name}" for o in hits)
+                          + ". A default nickname never selects what this action removes; pass one of these ids")
         if len(hits) > 1:
             raise Refusal(f"'{spec}' is the nickname of {len(hits)} objects: "
                           + ", ".join(f"{o.id[:8]} {o.kind.name}" for o in hits) + "; name one by its id")
         if hits and removing and defaults and "default-removes" not in self.faults:
             short = hits[0].id[:8]
             raise Refusal(f"'{spec}' is the default nickname of {short} {hits[0].kind.name}, which every new {hits[0].kind.name} "
-                          f"gets, so it never selects what this action removes. Pass id '{short}', or name it first")
+                          f"gets, so it never selects what this action removes. Pass id '{short}', or name it first with "
+                          f"gh_canvas(action='rename', id='{short}', nickname='NEW') and pass that name")
         if hits:
             return hits[0]
-        if any(g["name"] == spec for g in self.groups.values()):
-            raise Refusal(f"'{spec}' is a group; group actions take its name, and delete, move, rename take its id")
-        near = [o.nick for o in self.objects.values() if spec and (o.nick.startswith(spec) or spec.startswith(o.nick))
-                and not (removing and self.is_default(o))]
+        for g in self.groups.values():
+            if g["name"] == spec:
+                raise Refusal(f"No object named '{spec}'. '{spec}' is a group; group actions take its name, and delete, move, "
+                              f"rename, info, bounds and zoom take its id ({g['id'][:8]}).")
+        near = sorted((o.nick for o in self.objects.values() if o.nick and distance(spec, o.nick) <= 2
+                       and not (removing and self.is_default(o))), key=lambda nick: distance(spec, nick))
         raise Refusal(f"No object named '{spec}'." + (f" Did you mean '{near[0]}'?" if near else ""))
 
     def group(self, spec):
@@ -651,7 +675,9 @@ class Fake:
 
     @reads
     def gh_canvas__info(self, a):
-        o = self.find(a["id"])
+        o = self.find(a["id"], groups=True)
+        if isinstance(o, dict):
+            return {"success": True, "id": o["id"], "name": "Group", "nickname": o["name"]}
         card = {"success": True, **self.card(o)}
         if o.kind.is_param:
             return {**card, "dataCount": 0, "modifiers": self.mods(o.inputs[0])}
@@ -664,7 +690,7 @@ class Fake:
     @reads
     def gh_canvas__get(self, a):
         o = self.find(a["id"])
-        value = o.items[0]["value"] if o.kind.name == "Value List" else o.value
+        value = o.items[o.selected]["name"] if o.kind.name == "Value List" else o.value
         return {"success": True, "id": o.id, "name": o.kind.name, "nickname": o.nick, "valueType": "slider", "value": value}
 
     @edits
@@ -675,8 +701,10 @@ class Fake:
             if not o.low <= value <= o.high:
                 raise Refusal(f"Value {value:g} out of range [{o.low:g}, {o.high:g}]")
             o.value = value
+        elif o.kind.name == "Value List":
+            o.selected = [i["name"] for i in o.items].index(a["value"])
         else:
-            o.value = a["value"] == "true" if o.kind.name == "Boolean Toggle" else a["value"]
+            o.value = a["value"] in ("true", "1", "yes") if o.kind.name == "Boolean Toggle" else a["value"]
         return {"success": True, "id": o.id, "type": "slider", "value": o.value}
 
     @edits
@@ -687,7 +715,9 @@ class Fake:
         items = json.loads(a["items"])
         if not items:
             raise Refusal("Invalid items JSON: expected an array")
+        kept = o.items[o.selected]["name"]
         o.items = items
+        o.selected = next((i for i, item in enumerate(items) if item["name"] == kept), 0)
         return {"success": True, "id": o.id, "type": "value_list", "itemCount": len(items), "items": items}
 
     @edits
@@ -847,7 +877,7 @@ class Fake:
     def label(self, o):
         """The nickname when it can be printed and is one object's alone, else the short id."""
         if isinstance(o, dict):
-            return o["name"] if " · " not in o["name"] else o["id"][:8]
+            return o["name"] if " · " not in o["name"] and o["name"] != "Group" else o["id"][:8]
         shared = sum(other.nick == o.nick for other in self.objects.values()) > 1
         clean = o.nick and not self.is_default(o) and "(" not in o.nick and " · " not in o.nick
         return o.nick if clean and not shared else o.id[:8]
@@ -858,7 +888,7 @@ class Fake:
         labels = {o.id[:8]: o.nick for o in self.objects.values()
                   if o.nick and not self.is_default(o) and self.label(o) != o.nick and o.id[:8] in printed}
         labels.update({g["id"][:8]: g["name"] for g in self.groups.values()
-                       if self.label(g) != g["name"] and g["id"][:8] in printed})
+                       if g["name"] != "Group" and self.label(g) != g["name"] and g["id"][:8] in printed})
         return {**reply, "labels": labels} if labels else reply
 
     def line(self, o):
@@ -867,7 +897,8 @@ class Fake:
             text += f" = {show(float(o.value))} ({show(o.low)}..{show(o.high)})"
         if o.kind.name == "Panel" and o.value and not o.inputs[0]["sources"]:
             text += f' = "{o.value}"'
-        return text + (" · [disabled]" if not o.enabled else "") + (" · [preview off]" if o.hidden else "")
+        return text + (" · disabled" if not o.enabled else "") + (" · preview off" if o.hidden else "") \
+            + (f" · {o.level.lower()}: {o.message}" if o.message else "")
 
     def health(self, o):
         if o.level == "Error":
@@ -920,16 +951,33 @@ class Fake:
             parts = [(len(things), "object"), (len(self.groups), "group"), (c["error"], "error"), (c["warning"], "warning")]
             summary = " · ".join([f"{n} {w}{'' if n == 1 else 's'}" for n, w in parts] + [
                 f"{c['disconnected']} disconnected", f"{sum(not o.enabled for o in things)} disabled",
-                f"{len(things)} stale" if stale else "0 not solved", f"{sum(o.hidden for o in things)} preview off"])
+                "0 not solved", f"{sum(o.hidden for o in things)} preview off"])
             return {"success": True, "document": self.document["name"], "summary": summary, "solver": off or "on",
                     **({"note": "counts are from the last solution and may be out of date"} if stale else {}),
                     "controls": [self.line(o) for o in things if o.kind.name == "Number Slider"],
+                    "networks": self.networks(),
                     "groups": [self.group_line(g) for g in self.groups.values()],
                     "disabled": [self.line(o) for o in things if not o.enabled],
+                    "problems": [self.line(o) for o in things if o.message],
                     "ungrouped": [self.line(o) for o in things if o.enabled and o.kind.name != "Number Slider"], "next": "…"}
+
+    def ref(self, o):
+        count = sum(len(v) for v in o.trees[0].values()) if o.trees else 0
+        stale = " stale" if not self.solver_on or self.locked else ""
+        return f"{self.label(o)} ({f'{count}{stale}' if o.enabled else 'disabled'})"
+
+    def fed_by(self, o):
+        return [t for t in self.objects.values() if any(s == o.id for p in t.inputs for s, _ in p["sources"])]
+
+    def networks(self):
+        ends = [self.ref(o) for o in self.objects.values() if any(p["sources"] for p in o.inputs) and not self.fed_by(o)]
+        return [f"{len(self.objects)} objects · ends: {', '.join(ends)}"] if ends and not self.groups else []
 
     def group_line(self, g):
         text = f"{self.label(g)} · group"
+        for o in (self.objects[m] for m in g["members"] if m in self.objects):
+            outside = [self.label(t) for t in self.fed_by(o) if t.id not in g["members"]]
+            text += f" · out: {self.ref(o)} → {', '.join(outside)}" if outside else ""
         for m in g["members"]:
             if m in self.groups:
                 text += f" · contains: {self.groups[m]['name']} ({len(self.groups[m]['members'])} objects)"
@@ -1069,7 +1117,7 @@ class Fake:
         document = {**self.document, "name": self.shown()}
         return {"success": True, "healthy": not solving, "hint": "solving" if solving else "ok",
                 "rhino": {"alive": True, "ui": "blocked" if solving else "responsive", "ui_responsive": not solving,
-                          "modal_inferred": False, "last_heartbeat": "", "heartbeat_age_ms": 10},
+                          "modal_inferred": self.modal, "last_heartbeat": "", "heartbeat_age_ms": 10},
                 "grasshopper": {"solving": solving, "solving_since": self.solving_since, "document": document,
                                 "solving_document": document if solving else {"name": None, "id": None}},
                 "cordyceps": {"listening": True, "port": 0, "in_flight_requests": 1, "uptime_seconds": 1, "command_count": self.commands}}
@@ -1156,6 +1204,8 @@ class Fake:
                 entry["morePathGroups"] = len(paths) - limit
             if not o.enabled:
                 entry.update(solved=False, note="the owner is locked (disabled) and the solver skips it, so this tree is not being updated")
+            elif self.aborted and not tree:
+                entry.update(solved=False, note="not computed: the last solution was aborted before it reached this object")
             if o.message:
                 entry["message"] = f"{o.level}: {o.message}"
             out.append(entry)
@@ -1196,7 +1246,8 @@ class Fake:
         return {"lostConnections": lost, "reconnectHint": "These connections were lost due to parameter changes."} if lost else {}
 
     def write(self, o, code):
-        o.source = code
+        first = o.source.split("\n")[0]
+        o.source = f"{first}\n{code}" if first.startswith("#!") and not code.startswith("#!") else code
         self.log.append({"time": "", "level": "INFO", "message": f"WriteScriptSource: source set on {o.kind.name} via SetSourceMethod"})
         declared = re.search(r"void RunScript\((.*?)\)", code)
         if not declared:
@@ -1230,7 +1281,11 @@ class Fake:
     @reads
     def gh_script__get(self, a):
         o = self.script(a["id"])
-        return {"success": True, "id": o.id, "name": o.nick, "source": o.source, "sourceLength": len(o.source), "sourceDiverged": False}
+        reply = {"success": True, "id": o.id, "name": o.nick, "source": o.source, "sourceLength": len(o.source), "sourceDiverged": False}
+        if o.kind.name == "C# Script" and "RunScript" not in o.source:
+            takes = ", ".join(f"{p['type']} {p['nick']}" for p in o.inputs)
+            reply.update(sourceDiverged=True, runningSource=f"private void RunScript({takes}, ref object a)\n{{\n{o.source}\n}}")
+        return reply
 
     # ---- rhino ----
 
@@ -1244,9 +1299,9 @@ class Fake:
             if full not in self.rhino["layers"]:
                 self.rhino["layers"].append(full)
 
-    def draw(self, layer):
+    def draw(self, layer, visible=True):
         id_ = str(uuid.uuid4())
-        self.rhino["objects"][id_] = {"id": id_, "type": "Point", "layer": layer, "name": None, "visible": True, "selected": False}
+        self.rhino["objects"][id_] = {"id": id_, "type": "Point", "layer": layer, "name": None, "visible": visible, "selected": False}
         return id_
 
     def layer(self, spec):
@@ -1259,7 +1314,8 @@ class Fake:
 
     @reads
     def rhino_scene__objects(self, a):
-        found = [{**o, "layer": o["layer"].split("::")[-1]} for o in self.rhino["objects"].values()][:a.get("limit", 100)]
+        found = [{**o, "layer": o["layer"].split("::")[-1]} for o in self.rhino["objects"].values()
+                 if (o["visible"] or a.get("includeHidden") == "true") and o["layer"] not in self.hidden_layers][:a.get("limit", 100)]
         return {"success": True, "count": len(found), "truncated": False, "objects": found}
 
     @reads
@@ -1278,12 +1334,13 @@ class Fake:
         ids = json.loads(a["ids"])
         missing = [i for i in ids if i not in self.rhino["objects"]]
         if len(missing) == len(ids):
-            raise Refusal("No objects were changed: none of the given ids exist in the document", notFound=missing)
+            raise Refusal("No objects were changed: none of the given ids exist in the document", deletedCount=0, notFound=missing)
         self.save_rhino()
         for i in ids:
             if i not in missing:
                 act(i)
-        return {"success": True, "notFound": missing}
+        return {"success": not missing, "deletedCount": len(ids) - len(missing), "notFound": missing,
+                **({"error": "Not every object was changed"} if missing else {})}
 
     @reads
     def rhino_scene__delete(self, a):
@@ -1310,7 +1367,8 @@ class Fake:
     @reads
     def rhino_scene__layers(self, a):
         return {"success": True, "count": len(self.rhino["layers"]), "layers": [
-            {"name": p.split("::")[-1], "fullPath": p, "index": i, "visible": True} for i, p in enumerate(self.rhino["layers"])]}
+            {"name": p.split("::")[-1], "fullPath": p, "index": i, "visible": p not in self.hidden_layers,
+             "locked": p in self.locked_layers, "objectCount": sum(o["layer"] == p for o in self.rhino["objects"].values())} for i, p in enumerate(self.rhino["layers"])]}
 
     @reads
     def rhino_scene__layer_create(self, a):
@@ -1374,7 +1432,7 @@ class Fake:
         if not 0 < angle <= 90:
             raise Refusal(f"Invalid spotAngle: {angle} (must be > 0 and <= 90 degrees)")
         id_ = str(uuid.uuid4())
-        self.lights[id_] = a.get("name")
+        self.lights[id_] = {"id": id_, "name": a.get("name"), "lightType": a["type"], "intensity": 1.0}
         return {"success": True, "id": id_, "name": a.get("name"), "lightType": a["type"]}
 
     @reads
@@ -1382,13 +1440,21 @@ class Fake:
         if a.get("color", "#").find("#") != 0:
             raise Refusal(f"Invalid color: {a['color']}")
         ids = json.loads(a["ids"])
-        return {"success": True, "modifiedCount": 1, "notFound": [i for i in ids if i not in self.lights], "failed": []}
+        missing = [i for i in ids if i not in self.lights]
+        for i in set(ids) - set(missing):
+            self.lights[i]["intensity"] = a["intensity"]
+        return {"success": not missing, "modifiedCount": len(ids) - len(missing), "notFound": missing, "failed": None,
+                **({"error": "Not every light was modified"} if missing else {})}
+
+    @reads
+    def rhino_render__light_list(self, a):
+        return {"success": True, "count": len(self.lights), "lights": list(self.lights.values())}
 
     @reads
     def rhino_render__light_delete(self, a):
-        for i in json.loads(a["ids"]):
-            self.lights.pop(i, None)
-        return {"success": True, "deletedCount": 1, "notFound": []}
+        ids = json.loads(a["ids"])
+        gone = [i for i in ids if self.lights.pop(i, None)]
+        return {"success": gone == ids, "deletedCount": len(gone), "notFound": [i for i in ids if i not in gone]}
 
     @reads
     def rhino_render__material_create(self, a):
@@ -1418,6 +1484,12 @@ class Fake:
             self.undo_stack.append(copy.deepcopy((self.objects, self.groups)))
             self.objects, self.groups = self.redo_stack.pop()
             self.solve_now()
+
+    def close(self):
+        """What closing the definition does: the call in progress gets no reply, and later ones are refused."""
+        self.drop_next_reply = True
+        self.server.shutdown()
+        self.server.server_close()
 
     def group_by_hand(self):
         with self.ui:
@@ -1481,6 +1553,6 @@ class Server(http.server.ThreadingHTTPServer):
 def start(fake):
     """Serve `fake` on a port the system picks, never the bridge's own; returns the server."""
     server = Server(("127.0.0.1", 0), Handler)
-    server.fake = fake
+    server.fake, fake.server = fake, server
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

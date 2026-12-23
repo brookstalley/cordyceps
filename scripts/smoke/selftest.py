@@ -5,6 +5,7 @@ import io
 import json
 import sys
 import time
+import types
 import unittest
 
 sys.dont_write_bytecode = True
@@ -14,7 +15,8 @@ import report
 import run
 import vrf_map
 from client import Client, ProtocolError, TransportError, parse_tool_result
-from runner import CHECKS, FAIL, OBSERVED, PASS, SKIP, UNCLEAR, Operator
+from runner import (CHECKS, FAIL, LOOK, NOT_RUN, OBSERVED, PASS, SKIP, STEP_FAILED, STEP_LOOK, STEP_NOT_RUN, STEP_OBSERVED,
+                    STEP_OPEN, STEP_PASSED, UNCLEAR, Context, Operator)
 
 PACE = 0.05
 
@@ -45,7 +47,7 @@ class Hands:
                 time.sleep(0.001)
             self.fake.escape.set()
         elif "Lock Solver" in text:
-            self.fake.locked = "ON" in text
+            self.fake.locked = "ON" in text or self.fake.keep_locked
         elif "Ctrl+G" in text:
             self.fake.group_by_hand()
 
@@ -68,12 +70,28 @@ class Harness(unittest.TestCase):
     def status(self, result, name):
         return next(c for c in result["checks"] if c["check"] == name)["status"]
 
+    def steps(self, result, name):
+        """{step: state} of one check."""
+        return {k: v["state"] for k, v in next(c for c in result["checks"] if c["check"] == name)["steps"].items()}
+
+    def after(self, fake, matches, change):
+        """Hand each reply `matches` picks out to `change`, which returns the one to send instead."""
+        real = fake.handle
+
+        def handle(tool, a):
+            reply = real(tool, a)
+            return change(reply) if matches(tool, a) else reply
+        fake.handle = handle
+
 
 class WholeRun(Harness):
     def test_every_check_passes_and_nothing_is_left(self):
         code, result, _, fake = self.go()
         self.assertEqual([], [(c["check"], c["detail"]) for c in result["checks"] if c["status"] not in (PASS, OBSERVED)])
         self.assertEqual((0, True, []), (code, result["ok"], result["leftovers"]))
+        # A step a check claims and never makes an expectation about would read "not run" here.
+        self.assertEqual({}, {k: v for c in result["checks"] for k, v in c["steps"].items()
+                              if v["state"] not in (STEP_PASSED, STEP_OBSERVED)})
         self.assertEqual(({}, {}, {}), (fake.objects, fake.groups, fake.snapshots))
         self.assertEqual(({}, {}, {}), (fake.rhino["objects"], fake.lights, fake.materials))
         self.assertEqual((["Default"], "Default"), (fake.rhino["layers"], fake.rhino["current"]))
@@ -133,12 +151,39 @@ class Refusals(Harness):
             self.assertEqual(2, run.main(["--port", str(port), "--auto-only"]))
         self.assertIn("refused", err.getvalue())
 
-    def test_a_model_with_objects_skips_the_rhino_checks(self):
-        fake = new_fake()
-        fake.draw("Default")
-        _, result, _, fake = self.go("--only", "stale-ids", fake=fake)
-        self.assertEqual(SKIP, self.status(result, "stale-ids"))
-        self.assertEqual(1, len(fake.rhino["objects"]))
+    def test_a_model_that_holds_anything_skips_the_rhino_checks(self):
+        def on_a_hidden_layer(fake):
+            fake.rhino["layers"].append("Away")
+            fake.hidden_layers.add("Away")
+            fake.draw("Away")
+        for what, put in (("shown", lambda f: f.draw("Default")), ("hidden", lambda f: f.draw("Default", visible=False)),
+                          ("locked", lambda f: (f.draw("Default"), f.locked_layers.add("Default"))),
+                          ("on a hidden layer", on_a_hidden_layer),
+                          ("light", lambda f: f.lights.update(L={"id": "L", "name": None, "intensity": 1.0}))):
+            with self.subTest(what):
+                fake = new_fake()
+                put(fake)
+                before = json.dumps([fake.rhino, fake.lights])
+                _, result, _, fake = self.go("--only", "stale-ids", "--only", "rhino-undo", fake=fake)
+                self.assertEqual((SKIP, SKIP), (self.status(result, "stale-ids"), self.status(result, "rhino-undo")))
+                self.assertEqual(before, json.dumps([fake.rhino, fake.lights]))
+
+    def test_a_reply_preflight_cannot_read_is_a_refusal_not_a_traceback(self):
+        for tool, action in (("gh_inspect", "connection"), ("gh_document", "info"), ("gh_canvas", "list"),
+                             ("gh_canvas", "group_list"), ("rhino_scene", "objects"), ("rhino_scene", "layers"),
+                             ("rhino_render", "light_list")):
+            with self.subTest(action):
+                fake = new_fake()
+                self.after(fake, lambda t, a: (t, a.get("action")) == (tool, action), lambda reply: {"success": True, "odd": 1})
+                code, result, err, fake = self.go(fake=fake)
+                self.assertEqual((2, None), (code, result))
+                self.assertIn("Not run: cannot tell what is open", err)
+                self.assertFalse(fake.modified)
+
+    def test_a_json_file_that_cannot_be_written_is_refused_before_the_run(self):
+        code, result, err, fake = self.go("--json", "/no/such/folder/out.json", "--only", "slider-add")
+        self.assertEqual((2, None, False), (code, result, fake.modified))
+        self.assertIn("cannot write --json", err)
 
 
 class Faults(Harness):
@@ -177,7 +222,102 @@ class Faults(Harness):
         self.assertIn("Someone's work", result["stopped"])
         self.assertEqual({("gh_inspect", "connection")}, {(t, a.get("action")) for t, a in fake.calls[switched[0]:]})
         self.assertTrue(any("not removed" in text for text in result["leftovers"]))
-        self.assertEqual(SKIP, self.status(result, "rollback"))
+        self.assertEqual(NOT_RUN, self.status(result, "rollback"))
+
+    def test_a_lost_bridge_stops_the_run_and_nothing_untried_reads_as_a_result(self):
+        fake, seen = new_fake(), []
+        real = fake.handle
+
+        def handle(tool, a):
+            if (tool, a.get("action")) == ("gh_canvas", "enable"):
+                seen.append(a)
+                fake.close()
+            return real(tool, a)
+        fake.handle = handle
+        code, result, err, fake = self.go("--only", "slider-add", "--only", "resolve", "--only", "rollback", fake=fake)
+        self.assertEqual((1, 1), (code, len(seen)))
+        self.assertIn("connection to the bridge was lost", result["stopped"])
+        self.assertIn("during the check resolve", result["stopped"])
+        self.assertEqual((PASS, UNCLEAR, NOT_RUN), tuple(self.status(result, n) for n in ("slider-add", "resolve", "rollback")))
+        steps = self.steps(result, "resolve")
+        self.assertEqual({"019.1": STEP_PASSED, "019.23": STEP_PASSED, "019.7": STEP_OPEN, "019.8": STEP_NOT_RUN, "019.24": STEP_NOT_RUN},
+                         {k: steps[k] for k in ("019.1", "019.23", "019.7", "019.8", "019.24")})
+        self.assertEqual({"024.6": STEP_NOT_RUN}, self.steps(result, "rollback"))
+        self.assertTrue(result["leftovers"], "what the run made is still there")
+        self.assertIn("connection to the bridge was lost", err)
+        text = report.paste(result)
+        self.assertNotIn("FAILED ", text.replace(report.MEANING, ""))
+        for part in ("STOPPED EARLY: the connection to the bridge was lost", '"not run" means it was never tried',
+                     '"undetermined" means', "not run 8,", "undetermined 7 "):
+            self.assertIn(part, text)
+
+    def test_a_connection_that_breaks_and_comes_back_decides_nothing_and_the_run_goes_on(self):
+        fake, broken = new_fake(), []
+        real = fake.handle
+
+        def handle(tool, a):
+            if a.get("action") == "enable" and not broken:
+                broken.append(a)
+                fake.drop_next_reply = True
+            return real(tool, a)
+        fake.handle = handle
+        code, result, _, fake = self.go("--only", "resolve", "--only", "version", fake=fake)
+        self.assertEqual((0, UNCLEAR, PASS), (code, self.status(result, "resolve"), self.status(result, "version")))
+        self.assertEqual((STEP_OPEN, STEP_NOT_RUN), tuple(self.steps(result, "resolve")[k] for k in ("019.7", "019.8")))
+        self.assertEqual({}, fake.objects)
+
+    def test_a_rhino_that_stays_blocked_stops_the_run(self):
+        def dialog(fake):
+            fake.modal = True
+        for words, reply, change in (("dialog open", None, dialog),
+                                     ("did not let go", {"success": False, "error": "Document is busy: another operation held it"}, lambda f: None)):
+            with self.subTest(words):
+                fake = new_fake()
+                self.after(fake, lambda t, a: a.get("action") == "config", lambda r: change(fake) or reply or r)
+                code, result, _, _ = self.go("--only", "slider-add", "--only", "rollback", fake=fake)
+                self.assertEqual((1, UNCLEAR, NOT_RUN), (code, self.status(result, "slider-add"), self.status(result, "rollback")))
+                self.assertIn(words, result["stopped"])
+
+    def test_a_solver_the_operator_leaves_locked_stops_the_run(self):
+        fake = new_fake()
+        fake.keep_locked = True
+        code, result, _, _ = self.go("--only", "lock-solver", "--only", "probe-diagnostics", fake=fake)
+        self.assertEqual((1, NOT_RUN), (code, self.status(result, "probe-diagnostics")))
+        self.assertIn("Lock Solver was left on", result["stopped"])
+
+    def test_one_failed_expectation_fails_its_own_step_and_no_other(self):
+        fake = new_fake()
+        self.after(fake, lambda t, a: a.get("action") == "disconnect", lambda reply: {**reply, "success": False, "error": "no"})
+        _, result, _, _ = self.go("--only", "resolve", fake=fake)
+        steps = self.steps(result, "resolve")
+        self.assertEqual(FAIL, self.status(result, "resolve"))
+        self.assertEqual((["019.10"], ["019.18", "019.20", "019.21", "019.24"]),
+                         tuple(sorted(k for k, v in steps.items() if v == s) for s in (STEP_FAILED, STEP_NOT_RUN)))
+        self.assertEqual({STEP_PASSED}, {steps[k] for k in ("019.1", "019.3", "019.4", "019.5", "019.7", "019.8", "019.9", "019.23")})
+        block = report.paste(result).split("### VRF-019")[1].split("###")[0]
+        self.assertIn("FAILED 10 (", block)
+        self.assertIn("not run 18, 20, 21, 24: resolve: the check did not reach it", block)
+
+    def test_a_failure_two_steps_share_leaves_both_undetermined(self):
+        fake = new_fake()
+        self.after(fake, lambda t, a: a.get("action") == "snapshots", lambda reply: {**reply, "success": False, "error": "no"})
+        _, result, _, _ = self.go("--only", "snapshot-listing", "--only", "probe-revert", fake=fake)
+        self.assertEqual({"003.snapshots": STEP_FAILED}, self.steps(result, "snapshot-listing"))
+        self.assertEqual({"023.7": STEP_OPEN, "025.3": STEP_OPEN}, self.steps(result, "probe-revert"))
+
+    def test_a_pass_that_a_person_must_still_judge_is_not_called_passed(self):
+        fake = new_fake()
+        self.after(fake, lambda t, a: (t, a.get("action")) == ("gh_script", "set"),
+                   lambda reply: {**reply, "verified": False, "runningSource": "void RunScript(object q)"})
+        code, result, _, _ = self.go("--only", "script-set", fake=fake)
+        self.assertEqual((0, LOOK), (code, self.status(result, "script-set")))
+        steps = self.steps(result, "script-set")
+        self.assertEqual((STEP_LOOK, STEP_PASSED), (steps["014.truth"], steps["014.csharp"]))
+        block = report.paste(result).split("### VRF-014")[1].split("###")[0]
+        self.assertIn("needs a look truth", block)
+        self.assertIn("void RunScript(object q)", block)
+        self.assertIn("noted by script-set: first writes took", block)
+        self.assertNotIn("truth", block.split("passed: ")[1].splitlines()[0])
 
 
 class Safety(Harness):
@@ -275,6 +415,69 @@ class Safety(Harness):
                 self.assertEqual(1, len(lost))
                 self.assertEqual((True, {}, {}, []), (fake.solver_on, fake.snapshots, fake.objects, result["leftovers"]))
 
+    def test_a_hidden_object_drawn_during_the_run_is_reported_and_left(self):
+        fake = new_fake()
+        self.before(fake, "layer_create", lambda: fake.draw("Default", visible=False))
+        code, result, _, fake = self.go("--only", "stale-ids", fake=fake)
+        self.assertEqual((1, 1), (code, len(fake.rhino["objects"])))
+        self.assertIn(next(iter(fake.rhino["objects"])), " ".join(result["leftovers"]))
+
+    def test_an_object_rhino_refused_to_delete_is_reported(self):
+        fake, kept = new_fake(), {}
+        fake.draw("Default")  # the model is not the run's alone, so nothing else would report it
+        real = fake.handle
+
+        def handle(tool, a):
+            if (tool, a.get("action")) == ("rhino_scene", "delete") and "ids" in a:
+                ids = [i for i in json.loads(a["ids"]) if i in fake.rhino["objects"]]
+                if len(ids) > 1:
+                    kept.setdefault(ids[0], fake.rhino["objects"][ids[0]])
+            reply = real(tool, a)
+            back = {i: o for i, o in kept.items() if i not in fake.rhino["objects"]}
+            fake.rhino["objects"].update(back)
+            if back:
+                reply["deletedCount"] -= len(back)
+                reply.update(success=False, error="Not every object was deleted", failed=list(back))
+            return reply
+        fake.handle = handle
+        code, result, _, fake = self.go("--only", "select", "--allow-rhino-objects", fake=fake)
+        self.assertEqual((1, PASS, 1), (code, self.status(result, "select"), len(kept)))
+        self.assertIn(next(iter(kept)), " ".join(result["leftovers"]))
+
+    def test_another_rhino_model_is_never_touched(self):
+        fake, other = new_fake(), {"objects": {}, "layers": ["Default"], "current": "Default"}
+
+        def switch(reply):
+            fake.first, fake.rhino = fake.rhino, other
+            fake.theirs = fake.draw("Default")
+            return reply
+        self.after(fake, lambda t, a: a.get("action") == "bake" and fake.rhino is not other, switch)
+        code, result, _, fake = self.go("--only", "nested-layers", "--only", "rhino-undo", fake=fake)
+        self.assertEqual((1, NOT_RUN), (code, self.status(result, "rhino-undo")))
+        self.assertIn("another model", result["stopped"])
+        self.assertEqual(([fake.theirs], ["Default"]), (list(other["objects"]), other["layers"]))
+        left = " ".join(result["leftovers"])
+        for id_ in fake.first["objects"]:
+            self.assertIn(id_, left)
+        self.assertIn("SMK_model_", left)
+
+    def test_undo_is_not_sent_once_someone_else_has_drawn(self):
+        fake = new_fake()
+        self.before(fake, "set_layer", lambda: fake.draw("Default"))
+        _, result, _, fake = self.go("--only", "rhino-undo", fake=fake)
+        self.assertEqual(UNCLEAR, self.status(result, "rhino-undo"))
+        self.assertIn("Undo was not sent", " ".join(result["checks"][0]["detail"]))
+        self.assertNotIn("_Undo", [a.get("cmd") for _, a in fake.calls])
+        self.assertEqual(1, len(fake.rhino["objects"]))
+
+    def test_a_solver_left_locked_is_reported(self):
+        fake = new_fake()
+        self.after(fake, lambda t, a: a.get("action") == "health" or (t, a.get("action")) == ("gh_canvas", "delete"),
+                   lambda reply: setattr(fake, "locked", True) or reply)
+        code, result, _, _ = self.go("--only", "slider-add", fake=fake)
+        self.assertEqual(1, code)
+        self.assertIn("Lock Solver is on", " ".join(result["leftovers"]))
+
     def test_a_model_with_objects_never_gets_a_scripted_undo(self):
         fake = new_fake()
         fake.draw("Default")
@@ -367,16 +570,33 @@ class Pieces(unittest.TestCase):
         finally:
             sys.stdin = real
 
+    def test_a_failure_is_charged_to_the_step_it_decides_and_a_shared_one_to_neither(self):
+        ctx = Context(types.SimpleNamespace(client=None), ("1", "2", "3", "4"))
+        ctx.at("1", more=True)
+        ctx.expect(True, "")
+        ctx.at("2", "3")
+        ctx.expect(False, "shared")
+        ctx.at("1")
+        ctx.expect(False, "alone")
+        with self.assertRaises(ValueError):
+            ctx.at("2")
+        self.assertEqual([STEP_FAILED, STEP_OPEN, STEP_OPEN, STEP_NOT_RUN], [s["state"] for s in ctx.outcomes(True).values()])
+
     def test_a_step_is_settled_only_by_passes_with_nothing_left(self):
-        passed, failed, skipped, observed = ({"status": s} for s in (PASS, FAIL, SKIP, OBSERVED))
-        for checks, rest, state in (([], "why", "by hand"), ([passed], None, "passed"), ([passed], "more", "passed, part by hand"),
-                                    ([passed, failed], None, "failed"), ([passed, skipped], None, "open"),
-                                    ([observed], "more", "observed")):
-            self.assertEqual(state, report.step_state(checks, rest))
+        for states, rest, state in (([], "why", "by hand"), ([STEP_PASSED], None, "passed"), ([STEP_PASSED], "more", "passed, part by hand"),
+                                    ([STEP_PASSED, STEP_FAILED], None, "failed"), ([STEP_PASSED, STEP_NOT_RUN], None, "undetermined"),
+                                    ([STEP_NOT_RUN], None, "not run"), ([STEP_PASSED, STEP_LOOK], None, "needs a look"),
+                                    ([STEP_OBSERVED], "more", "observed")):
+            self.assertEqual(state, report.step_state(states, rest))
+
+    def test_a_step_whose_check_was_not_chosen_is_not_run_rather_than_by_hand(self):
+        steps = {s["step"]: s["state"] for s in report.build({}, [], [], "2026-01-02", {"014": "T"})["vrf"][0]["steps"]}
+        self.assertEqual((STEP_NOT_RUN, "by hand"), (steps["csharp"], steps["cluster"]))
 
     def test_the_report_names_failures_leftovers_and_unknown_entries(self):
         results = [{"check": "slider-add", "title": "t", "kind": "auto", "covers": ["004.all"], "issues": [], "status": FAIL,
-                    "detail": ["value 15 was clamped"], "seconds": 1}]
+                    "detail": ["value 15 was clamped"], "seconds": 1,
+                    "steps": {"004.all": {"state": STEP_FAILED, "why": ["value 15 was clamped"]}}}]
         built = report.build({"server": "Cordyceps 1", "platform": "darwin"}, results, ["a slider"], "2026-01-02T00:00:00",
                              {"004": "Sliders", "999": "New"})
         self.assertEqual((False, ["VRF-999"]), (built["ok"], built["unknownEntries"]))

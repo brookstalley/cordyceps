@@ -16,9 +16,10 @@ the suite with `prawduct-hook test-evidence record`, which runs the local `test_
 What only a running Rhino can confirm is queued in `.prawduct/operator-verification.md`. To work
 through that queue, open an empty Grasshopper definition with the Cordyceps component and run
 `python3 scripts/smoke/run.py`: see [`scripts/smoke/README.md`](../scripts/smoke/README.md). It is
-not part of the xUnit suite. After changing it, or adding a queue entry, run
-`python3 scripts/smoke/run.py --self-test`, which needs no Rhino. A new queue entry must also be added
-to `STEPS` in `scripts/smoke/vrf_map.py`, or the self-test fails and prints the line to add.
+not part of the xUnit suite. After changing it, a tool's arguments or actions, or the queue, run
+`python3 scripts/smoke/run.py --self-test`, which needs no Rhino; CI runs it too. A new queue entry
+must also be added to `STEPS` in `scripts/smoke/vrf_map.py`, or the self-test fails and prints the
+line to add.
 
 ## testament's agent block
 

@@ -16,6 +16,11 @@ jobs:
       - name: Test the release script
         run: bash -n scripts/release.sh && bash scripts/test-release.sh
 
+      # Python standard library only, against an in-process fake on loopback: no Rhino, no network. It
+      # fails when a tool's arguments or actions, or the verification queue, move away from the checks.
+      - name: Test the live-check harness
+        run: python3 scripts/smoke/run.py --self-test
+
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
