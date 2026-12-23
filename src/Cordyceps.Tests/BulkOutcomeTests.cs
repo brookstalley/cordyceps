@@ -443,4 +443,26 @@ public class BulkOutcomeTests
             "\"error\":\"No objects were measured: the matching objects have no valid bounding box\"",
             Outcome(BulkAction.Bbox, Missing(A), Refused(B)).Reply(result: new { min = 1 }));
     }
+
+    // ---- the parts a composed reply reads ----
+
+    [Fact]
+    public void ReplacePictures_CountsAndListsWhatIsStillThere()
+    {
+        var outcome = Outcome(BulkAction.ReplacePictures, Done(A), Refused(B));
+        Assert.Equal(1, outcome.DoneCount);
+        Assert.Equal(new[] { B.ToString() }, outcome.Skipped);
+        Assert.Equal(
+            "1 of 2 earlier objects with this name were not replaced and are still there: Rhino refused, "
+                + "as it does for objects that are locked, hidden, or on a locked or hidden layer",
+            outcome.Note);
+    }
+
+    [Fact]
+    public void SkippedAndNote_AreNull_WhenNothingWasSkipped()
+    {
+        Assert.Null(Outcome(BulkAction.ReplacePictures, Done(A)).Skipped);
+        Assert.Null(Outcome(BulkAction.ReplacePictures, Done(A)).Note);
+        Assert.Null(Outcome(BulkAction.Delete, Refused(A)).Note);
+    }
 }

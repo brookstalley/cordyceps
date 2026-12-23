@@ -66,7 +66,9 @@ Guid Rhino.DocObjects.Tables.ObjectTable.AddPictureFrame(
 **Plane (v1, flat):** `Plane.WorldXY` translated to `(x,y,z)`, then rotated `rotation` degrees about
 its Z axis. Arbitrary normal/orientation is a later extension.
 
-**Returns:** `{ success: true, objectId, layer, replaced: <int count deleted> }`.
+**Returns:** `{ success: true, objectId, layer, replaced: <int count deleted>, notReplaced, note, warning }`.
+`notReplaced` lists up to 50 ids of same-named objects Rhino would not delete (locked, hidden, or on such
+a layer), with the full count in `note`; null when there are none.
 
 **Errors (tool-boundary `{success:false,error}`):** missing/invalid file path; non-positive
 width/height; layer create failure; `AddPictureFrame` returns `Guid.Empty` (add failed). `replace`

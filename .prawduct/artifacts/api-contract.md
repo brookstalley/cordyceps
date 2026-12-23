@@ -112,7 +112,9 @@ trace goes to the debug log, never the reply.
 Structured failure fields that clients can rely on: `rolledBack` (boolean) and `rollbackFailures`
 (`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for
 `select`) arrays on bulk Rhino actions given ids, `bbox` and `material_apply` included; `notSelectable` or `skipped`, with a `note` and
-`success: true`, on those given a filter or a class (at most 50 ids listed);
+`success: true`, on those given a filter or a class (at most 50 ids listed); `notReplaced`, with a
+`note` and `success: true`, on `place_image replace=true`; `failed` (at most 50 ids) with
+`success: false` on a `layer_delete` that left objects behind;
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
 that id is no longer on the canvas; `notOnCanvas` (array of ids) on a `group_remove` that dropped a

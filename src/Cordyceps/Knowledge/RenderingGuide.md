@@ -150,6 +150,11 @@ stay changed: read the counts and the list before retrying. A repeated id is act
 When you name no ids (`select` by `type` or `layer`, `hide selected=true`, `show all=true`), objects
 Rhino refuses are skipped, not failed: `success` is true, `note` says how many were skipped and why,
 and up to 50 of their ids are in `notSelectable` (`select`) or `skipped` (`hide`, `show`).
+`place_image replace=true` does the same with old pictures it could not delete: they are in
+`notReplaced`, and still in the scene beside the new one.
+
+`layer_delete` deletes or moves every object on the layer first. If Rhino refuses any, the reply is
+`success:false` with up to 50 of them in `failed`; `layerDeleted` says whether the layer went.
 
 ## Undo Behavior
 

@@ -109,6 +109,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='layer_delete', name='MyLayer'",
                     Tips = new[] {
                         "deleteObjects=true deletes objects; false moves them to another layer (reported as movedToLayer)",
+                        "Objects Rhino will not delete or move (e.g. locked or hidden) make success:false: up to 50 are listed in failed, and layerDeleted says whether the layer itself went. The objects that were deleted or moved stay so",
                         "Deleting the current layer works: another layer is made current first; deleting the only layer fails without changing anything",
                         "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths"
                     }
@@ -168,7 +169,7 @@ namespace Cordyceps.Tools.Unified
                         "width/height are model units along the plane's X/Y; both must be > 0",
                         "rotation is in-plane about Z in degrees (default 0); placement is flat on world-XY",
                         "layer auto-creates if missing; defaults to the current layer",
-                        "replace=true with a 'name' deletes prior same-named objects on the target layer once the new add succeeds (idempotent re-placement); returns 'replaced' count",
+                        "replace=true with a 'name' deletes prior same-named objects on the target layer once the new add succeeds (idempotent re-placement); returns 'replaced' count. An old one Rhino will not delete (locked, hidden, or on such a layer) stays beside the new picture: success is still true, note says how many, notReplaced lists up to 50 ids",
                         "selfIllumination (default true) keeps the picture visible without scene lights",
                         "If layer/name attributes can't be applied after the add, the response includes a 'warning' field and 'layer' names the layer the picture is on"
                     }
@@ -554,6 +555,13 @@ namespace Cordyceps.Tools.Unified
         /// </summary>
         private static IEnumerable<RhinoObject> ObjectsIncludingHidden(RhinoDoc doc) =>
             doc.Objects.GetObjectList(new ObjectEnumeratorSettings { HiddenObjects = true });
+
+        /// <summary>Change each of these objects, found by a filter, and record what Rhino answered.</summary>
+        private static void ChangeEach(BulkOutcome outcome, IEnumerable<RhinoObject> objects, Func<RhinoObject, bool> change)
+        {
+            var byId = objects.GroupBy(obj => obj.Id).ToDictionary(group => group.Key, group => group.First());
+            outcome.Apply(byId.Keys, id => BulkOutcome.Changed(change(byId[id])));
+        }
 
         private static void ModifyEach(RhinoDoc doc, BulkOutcome outcome, IEnumerable<Guid> ids, Action<ObjectAttributes> change)
         {

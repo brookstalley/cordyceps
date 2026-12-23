@@ -105,6 +105,27 @@ namespace Cordyceps.Core
             "the matching objects have no valid bounding box", refusedReason: "no valid bounding box",
             partlyRefused: "{0} of {1} have no valid bounding box");
 
+        private const string RefusedByMode =
+            "Rhino refused, as it does for objects that are locked, hidden, or on a locked or hidden layer";
+
+        /// <summary>The objects on a layer <c>layer_delete deleteObjects=true</c> removes: the caller names the layer.</summary>
+        public static readonly BulkAction LayerObjectsDelete = new BulkAction(
+            "objectsDeleted", refusedField: "failed", refusedReason: RhinoRefused,
+            skippedNote: "{0} of {1} objects on it were not deleted: " + RefusedByMode,
+            listsNotFound: false);
+
+        /// <summary>The objects <c>layer_delete</c> moves off the layer first: the caller names the layer.</summary>
+        public static readonly BulkAction LayerObjectsMove = new BulkAction(
+            "objectsMoved", refusedField: "failed", refusedReason: RhinoRefused,
+            skippedNote: "{0} of {1} objects on it were not moved: Rhino refused the change",
+            listsNotFound: false);
+
+        /// <summary>The old pictures <c>place_image replace=true</c> removes: the caller names them by name, not id.</summary>
+        public static readonly BulkAction ReplacePictures = new BulkAction(
+            "replaced", refusedField: "notReplaced", refusedReason: null,
+            skippedNote: "{0} of {1} earlier objects with this name were not replaced and are still there: " + RefusedByMode,
+            listsNotFound: false);
+
         private BulkAction(string countField, string nothingDone, string notAllDone, string noneExist,
             string otherwise, string detailField = null, string alreadyField = null,
             string refusedField = "failed", string refusedReason = RhinoRefused,
@@ -227,6 +248,22 @@ namespace Cordyceps.Core
         /// <summary>Whether the host changed any object.</summary>
         public bool ChangedAny => _done > 0;
 
+        /// <summary>How many objects the host changed.</summary>
+        public int DoneCount => _done;
+
+        /// <summary>
+        /// The ids a filter or class call skipped, at most <see cref="MaxListedSkips"/>; null when it
+        /// skipped none. With <see cref="Note"/>, for an action whose reply is more than this one.
+        /// </summary>
+        public IReadOnlyList<string> Skipped =>
+            _failed.Count > 0 ? _failed.Take(MaxListedSkips).ToList() : null;
+
+        /// <summary>
+        /// How many objects a filter or class call skipped, and why; null when it skipped none or
+        /// when the caller named ids.
+        /// </summary>
+        public string Note => _failed.Count > 0 && _action.SkippedNote != null ? SkippedNote() : null;
+
         /// <summary>The step for a change the host was asked to make and answered.</summary>
         public static BulkStep Changed(bool accepted) => accepted ? BulkStep.Done : BulkStep.Refused;
 
@@ -311,8 +348,8 @@ namespace Cordyceps.Core
             }
             else
             {
-                reply[_action.RefusedField] = ListOrNull(_failed.Take(MaxListedSkips).ToList());
-                reply["note"] = _failed.Count > 0 ? new JValue(SkippedNote()) : JValue.CreateNull();
+                reply[_action.RefusedField] = ListOrNull(Skipped);
+                reply["note"] = Note;
             }
 
             return JsonConvert.SerializeObject(reply);
@@ -352,7 +389,7 @@ namespace Cordyceps.Core
                 : $"{_failed.Count} of {_requested.Count} were not changed";
         }
 
-        private static JToken ListOrNull(List<string> items) =>
-            items.Count > 0 ? new JArray(items) : (JToken)JValue.CreateNull();
+        private static JToken ListOrNull(IReadOnlyList<string> items) =>
+            items?.Count > 0 ? new JArray(items) : (JToken)JValue.CreateNull();
     }
 }

@@ -47,6 +47,15 @@ namespace Cordyceps.Tools.Unified
                     layerIndex = target.Index;
                 }
 
+                // The pictures to replace are chosen before the new one is added, so it is never among
+                // them. FindByLayer is documented to return null when no objects are found.
+                bool replacing = replace && !string.IsNullOrEmpty(name);
+                var earlier = replacing
+                    ? (doc.Objects.FindByLayer(doc.Layers[layerIndex]) ?? Array.Empty<RhinoObject>())
+                        .Where(obj => !obj.IsDeleted && string.Equals(obj.Attributes.Name, name, StringComparison.Ordinal))
+                        .ToList()
+                    : new List<RhinoObject>();
+
                 // Build the placement plane: world-XY at the origin, optional Z rotation (degrees).
                 var plane = Plane.WorldXY;
                 plane.Origin = new Point3d(x, y, z);
@@ -61,30 +70,12 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse("AddPictureFrame failed to create the object");
                 }
 
-                // Idempotent replace: delete prior objects with the same name on the target layer.
-                // Runs AFTER the new add succeeded so a failed add never destroys the old picture;
-                // the freshly added object is excluded from the delete scan.
-                int replaced = 0;
-                string note = null;
-                if (replace)
-                {
-                    if (string.IsNullOrEmpty(name))
-                    {
-                        note = "replace=true ignored: no 'name' provided to match existing objects";
-                    }
-                    else
-                    {
-                        var targetLayer = doc.Layers[layerIndex];
-                        // FindByLayer is documented to return null when no objects are found.
-                        foreach (var existing in doc.Objects.FindByLayer(targetLayer) ?? Array.Empty<RhinoObject>())
-                        {
-                            if (existing.IsDeleted || existing.Id == objectId) continue;
-                            if (string.Equals(existing.Attributes.Name, name, StringComparison.Ordinal)
-                                && doc.Objects.Delete(existing, true))
-                                replaced++;
-                        }
-                    }
-                }
+                // Runs AFTER the new add succeeded, so a failed add never destroys the old picture.
+                var replaced = new BulkOutcome(BulkAction.ReplacePictures);
+                ChangeEach(replaced, earlier, obj => doc.Objects.Delete(obj, true));
+                var note = replace && !replacing
+                    ? "replace=true ignored: no 'name' provided to match existing objects"
+                    : replaced.Note;
 
                 // AddPictureFrame has no ObjectAttributes overload — set layer/name post-add.
                 // If attribute application fails, the picture exists but on the wrong layer or
@@ -121,7 +112,8 @@ namespace Cordyceps.Tools.Unified
                     success = true,
                     objectId = objectId.ToString(),
                     layer = doc.Layers[layerIndex].Name,
-                    replaced,
+                    replaced = replaced.DoneCount,
+                    notReplaced = replaced.Skipped,
                     note,
                     warning
                 });

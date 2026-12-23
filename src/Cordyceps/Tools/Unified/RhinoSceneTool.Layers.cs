@@ -246,26 +246,16 @@ namespace Cordyceps.Tools.Unified
                             $"Cannot delete layer '{layerName}': failed to change the current layer to '{destLayer.Name}'.");
                 }
 
-                int objectsDeleted = 0, objectsMoved = 0;
+                var objects = new BulkOutcome(deleteObjects ? BulkAction.LayerObjectsDelete : BulkAction.LayerObjectsMove);
+                ChangeEach(objects, objectsOnLayer, obj =>
+                {
+                    if (deleteObjects)
+                        return doc.Objects.Delete(obj, true);
 
-                if (deleteObjects)
-                {
-                    foreach (var obj in objectsOnLayer)
-                    {
-                        if (doc.Objects.Delete(obj, true))
-                            objectsDeleted++;
-                    }
-                }
-                else
-                {
-                    foreach (var obj in objectsOnLayer)
-                    {
-                        var attrs = obj.Attributes.Duplicate();
-                        attrs.LayerIndex = destLayer.Index;
-                        if (doc.Objects.ModifyAttributes(obj, attrs, true))
-                            objectsMoved++;
-                    }
-                }
+                    var attrs = obj.Attributes.Duplicate();
+                    attrs.LayerIndex = destLayer.Index;
+                    return doc.Objects.ModifyAttributes(obj, attrs, true);
+                });
 
                 var deleted = doc.Layers.Delete(layerIndex, true);
 
@@ -288,16 +278,7 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                return JsonConvert.SerializeObject(new
-                {
-                    success = deleted,
-                    layerDeleted = deleted,
-                    layerName,
-                    objectsDeleted,
-                    objectsMoved,
-                    movedToLayer = objectsMoved > 0 ? destLayer.FullPath : null,
-                    error = deleteError
-                });
+                return LayerReplies.Deleted(layerName, deleteError, objects, moved: !deleteObjects, destLayer?.FullPath);
             }));
         }
 
