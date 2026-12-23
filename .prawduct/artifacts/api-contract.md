@@ -183,8 +183,9 @@ the common errors guide.
 - **`success: false`** means the canvas is unchanged, unless `rolledBack` is `false`. A refused batch has
   `total`, `failed` (`[{step, action, ref, argument, error, …}]`, one entry per fault found, with the single
   action's own `code`, `candidates` and other fields; from the 51st entry on, only `error` and `code`) and
-  `notChecked` (`[{step, action, ref, dependsOn}]`). Every step at fault is in one of the two; a step is not
-  checked past its first kind of fault. A batch that rolled back has the edit fields and, when
+  `notChecked` (`[{step, action, ref, dependsOn}]`). There can be more faults than
+  are listed: one fault in a step can hide another in it, and a refused wire can hide a loop that a later
+  wire would close. A batch that rolled back has the edit fields and, when
   a step threw, `failed` with that step.
 - **`success: true`** means every step was done, whatever the solve did: `total`, `results`
   (`[{step, action, ref, …}]`, each with the single action's reply fields), `undo`, `solve`. `solve.state` is

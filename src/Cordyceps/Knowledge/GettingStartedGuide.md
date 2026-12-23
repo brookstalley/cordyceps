@@ -64,8 +64,10 @@ gh_canvas(action='batch', timeout=30, steps='[
 - **Refs:** `ref` names a new object for the later steps of the same call, and is gone after it. `results`
   gives every new object's real id.
 - **All or nothing:** every step is checked before the canvas changes. If one cannot be done, nothing is
-  changed and `failed` lists every step at fault with its `step` (from 0), `argument` and `error`. Correct them and
-  send the whole batch again. A batch that is done is one undo step.
+  changed: `failed` lists the faults that were found, each with its `step` (from 0), `argument` and
+  `error`, and `notChecked` lists the steps that could not be judged because of them. Correct them and send
+  the whole batch again. There can be more faults than are listed, so the next reply may name another. A
+  batch that is done is one undo step.
 - **The solve:** the canvas is solved once, at the end. Pass `timeout` to wait for it and read
   `solve.state`; without it the reply comes back before the solve. There is no need to switch the solver
   off first.
