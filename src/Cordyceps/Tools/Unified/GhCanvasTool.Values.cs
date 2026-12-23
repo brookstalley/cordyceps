@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using Cordyceps.Core;
 using Cordyceps.Core.Edits;
@@ -49,6 +48,11 @@ namespace Cordyceps.Tools.Unified
                     currentValue = shown < 0 ? "(none)" : valueList.ListItems[shown].Name;
                     valueType = "value_list";
                 }
+                else if (ExpressionComponent.Is(component))
+                {
+                    currentValue = ExpressionComponent.Read(component);
+                    valueType = "expression";
+                }
 
                 return JsonConvert.SerializeObject(new
                 {
@@ -69,76 +73,19 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                // The change is worked out and validated in full before the edit opens, so a
-                // refused value never reaches it. A value equal to the current one changes nothing
-                // and records nothing, so the call pushes no undo step.
-                Action apply;
-                bool unchanged;
-                if (component is GH_Panel panel)
-                {
-                    unchanged = panel.UserText == (value ?? string.Empty);
-                    apply = () => panel.UserText = value;
-                }
-                else if (component is GH_NumberSlider slider)
-                {
-                    // InvariantCulture: MCP/JSON-sourced numeric strings are always invariant;
-                    // a current-culture parse breaks on hosts where ',' is the decimal separator
-                    // (same locale bug Core.SliderConfig fixed for 'add'/'config').
-                    if (!double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands,
-                            CultureInfo.InvariantCulture, out double numValue)
-                        || double.IsNaN(numValue) || double.IsInfinity(numValue))
-                        return ToolHelpers.ErrorResponse($"Invalid number: {value}");
-
-                    if (SliderConfig.IsOutOfRange(numValue, (double)slider.Slider.Minimum, (double)slider.Slider.Maximum))
-                        return ToolHelpers.ErrorResponse(SliderConfig.OutOfRangeError(numValue, slider.Slider.Minimum, slider.Slider.Maximum));
-
-                    // Within the slider's decimal range, so the conversion cannot overflow.
-                    var target = (decimal)numValue;
-                    unchanged = slider.Slider.Value == target;
-                    apply = () => slider.SetSliderValue(target);
-                }
-                else if (component is GH_BooleanToggle toggle)
-                {
-                    // Strict, like 'enabled': an unrecognised word is an error, never read as false.
-                    if (!ToolHelpers.TryParseBool(value, out bool state))
-                        return ToolHelpers.ErrorResponse($"Invalid toggle value: '{value}'. Use true/false, 1/0, or yes/no.");
-                    unchanged = toggle.Value == state;
-                    apply = () => toggle.Value = state;
-                }
-                else if (component is GH_ValueList valueList)
-                {
-                    var item = valueList.ListItems.FirstOrDefault(i =>
-                        i.Name.Equals(value, StringComparison.OrdinalIgnoreCase) ||
-                        i.Expression.Equals(value, StringComparison.OrdinalIgnoreCase));
-
-                    if (item == null)
-                        return ToolHelpers.ErrorResponse($"Value '{value}' not found in list. Available: {string.Join(", ", valueList.ListItems.Select(i => i.Name))}");
-
-                    int index = valueList.ListItems.IndexOf(item);
-                    unchanged = valueList.ListItems.Select((it, i) => it.Selected == (i == index)).All(same => same);
-                    apply = () => SelectOnly(valueList, index);
-                }
-                else
-                {
-                    return ToolHelpers.ErrorResponse($"Cannot set value on {component.GetType().Name}");
-                }
+                // The change is validated in full before the edit opens, so a refused value never
+                // reaches it. A value equal to the current one changes nothing and records nothing,
+                // so the call pushes no undo step.
+                if (!GhControl.TryFor(component, out var control, out error)
+                    || !ControlChange.TryPlan(control, value, out var change, out error))
+                    return ToolHelpers.ErrorResponse(error);
 
                 // Recording a generic change expires the control, so it recomputes at commit.
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "set"), tx =>
                 {
-                    if (!unchanged)
-                    {
-                        tx.RecordGeneric(component);
-                        apply();
-                    }
-
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = true,
-                        id = component.InstanceGuid.ToString(),
-                        type = component.Name,
-                        value
-                    });
+                    var held = change.Apply(() => tx.RecordGeneric(component));
+                    return JsonConvert.SerializeObject(
+                        change.Reply(component.InstanceGuid.ToString(), component.Name, value, held));
                 });
             });
         }
@@ -156,17 +103,20 @@ namespace Cordyceps.Tools.Unified
                     // configure a slider identically. The plan refuses, before any change, whatever
                     // the slider cannot hold, checking the range against the bounds the call leaves
                     // as they are.
+                    if (!GhControl.TryFor(slider, out var control, out error))
+                        return ToolHelpers.ErrorResponse(error);
                     var plan = SliderConfig.Plan(min, max, value, decimals,
                         slider.Slider.Minimum, slider.Slider.Maximum);
                     if (plan.Error != null)
                         return ToolHelpers.ErrorResponse(plan.Error);
 
-                    // A setting equal to the current one changes nothing; when none differs, the
-                    // call records nothing and pushes no undo step.
+                    // A setting equal to the current one changes nothing, and nor does a value the
+                    // slider rounds to the one it holds; when none differs, the call records nothing
+                    // and pushes no undo step.
                     bool changes = (plan.SetMinimum && plan.Minimum != slider.Slider.Minimum)
                         || (plan.SetMaximum && plan.Maximum != slider.Slider.Maximum)
                         || (plan.SetDecimals && plan.Decimals != slider.Slider.DecimalPlaces)
-                        || (plan.SetValue && plan.Value != slider.Slider.Value);
+                        || (plan.SetValue && ControlChange.Changes(control, ControlState.OfNumber(plan.Value)));
 
                     return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "config"), tx =>
                     {
@@ -176,16 +126,21 @@ namespace Cordyceps.Tools.Unified
                             ApplySliderPlan(slider, plan);
                         }
 
-                        return JsonConvert.SerializeObject(new
+                        var reply = new Dictionary<string, object>
                         {
-                            success = true,
-                            id = component.InstanceGuid.ToString(),
-                            type = "slider",
-                            min = (double)slider.Slider.Minimum,
-                            max = (double)slider.Slider.Maximum,
-                            value = (double)slider.CurrentValue,
-                            decimals = slider.Slider.DecimalPlaces
-                        });
+                            ["success"] = true,
+                            ["id"] = component.InstanceGuid.ToString(),
+                            ["type"] = "slider",
+                            ["min"] = (double)slider.Slider.Minimum,
+                            ["max"] = (double)slider.Slider.Maximum,
+                            ["value"] = (double)slider.CurrentValue,
+                            ["decimals"] = slider.Slider.DecimalPlaces
+                        };
+                        // Compared with the slider's own value: CurrentValue is the result of the
+                        // slider's expression when it has one, which is not an adjusted request.
+                        if (plan.SetValue)
+                            SliderConfig.AddAdjustment(reply, value, slider.Slider.Value, GhControl.PrecisionOf(slider));
+                        return JsonConvert.SerializeObject(reply);
                     });
                 }
                 else if (component is GH_ValueList valueList)
@@ -349,26 +304,15 @@ namespace Cordyceps.Tools.Unified
 
         /// <summary>
         /// Apply an accepted <see cref="SliderConfigPlan"/> to a slider: the one apply path for
-        /// 'add' and 'config'. The range is set before the value, because
-        /// <c>SetSliderValue</c> clamps to the range the slider has at that moment.
+        /// 'add' and 'config'. The range is set before the value, because a value is kept within
+        /// the range the slider has at that moment.
         /// </summary>
         private static void ApplySliderPlan(GH_NumberSlider slider, SliderConfigPlan plan)
         {
             if (plan.SetMinimum) slider.Slider.Minimum = plan.Minimum;
             if (plan.SetMaximum) slider.Slider.Maximum = plan.Maximum;
             if (plan.SetDecimals) slider.Slider.DecimalPlaces = plan.Decimals;
-            if (plan.SetValue) slider.SetSliderValue(plan.Value);
-        }
-
-        /// <summary>
-        /// Select only the item at <paramref name="index"/>. Done on the items, not through
-        /// <c>GH_ValueList.SelectItem</c>, which pushes an undo record of its own and starts a
-        /// solve; inside an edit the transaction records the change and schedules the solve.
-        /// </summary>
-        private static void SelectOnly(GH_ValueList valueList, int index)
-        {
-            for (int i = 0; i < valueList.ListItems.Count; i++)
-                valueList.ListItems[i].Selected = i == index;
+            GhControl.Settle(slider, plan.SetValue ? plan.Value : slider.Slider.Value);
         }
 
         private List<string> BuildIdList(string id, string ids, out string error)

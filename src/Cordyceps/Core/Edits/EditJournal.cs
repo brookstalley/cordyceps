@@ -287,7 +287,9 @@ namespace Cordyceps.Core.Edits
         /// before the change it covers. A repeat for the same (kind, object), a change to an object
         /// added in this transaction, and a change to one removed in it record nothing.
         /// <see cref="EditKind.Generic"/> first records the wires of every input it touches, so undo
-        /// restores the object's ports before it reconnects them.
+        /// restores the object's ports before it reconnects them. A change to a port's own settings
+        /// expires the port as well as its owner: an owner recomputes with the data its inputs have
+        /// already collected, and only an expired input collects again.
         /// </summary>
         public void Record(EditKind kind, TTarget target)
         {
@@ -304,6 +306,8 @@ namespace Cordyceps.Core.Edits
                     Record(EditKind.Wires, input);
             }
 
+            if (kind == EditKind.Generic || kind == EditKind.DataModifiers)
+                Expire(target);
             if (ExpiresSolution(kind))
                 Expire(_sink.OwnerOf(target));
 

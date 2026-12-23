@@ -7,7 +7,7 @@ Visual dataflow graph for parametric 3D. Components on canvas connect via wires.
 Use `action='help'` on any tool for parameters.
 
 **Grasshopper:**
-- `gh_canvas` — components, values, groups, outline, bake, zoomable params, data modifiers
+- `gh_canvas` — components, values, groups, outline, bake, zoomable params, data modifiers, expressions
 - `gh_wire` — connect, disconnect, list, clear, validate
 - `gh_document` — save, clear, solver, snapshots, capture, pin to one document (`target`)
 - `gh_script` — get/set script code, configure params
@@ -48,8 +48,12 @@ running, so poll `gh_inspect(action='connection')` until `solving` is false befo
 ## Values
 
 - `gh_canvas(action='set', id='...', value='...')` — slider/panel/toggle/value list (a toggle takes true/false, 1/0 or yes/no)
+- `gh_canvas(action='set', id='...', value='-x*2')` — an Expression component's formula; `action='get'` reads it
 - `gh_canvas(action='config', id='...', min=..., max=...)` — slider range
 - `gh_canvas(action='config', id='...', items='[{"name":"A","value":"1"}]')` — value-list items (one bad item refuses the whole list)
+
+A slider rounds to its decimal places, or to a whole, even or odd number if that is its slider type.
+`set`, `config` and a slider `add` with a value reply with the number it holds; when that is not the one you sent, `requested` and `note` say so, and `note` says why.
 
 ## Scripts
 
@@ -77,7 +81,7 @@ back (`rolledBack: true`) and leaves the component unchanged.
 
 On a C# or Python script component, `zoomable` rebuilds the program after reshaping its ports (the program is compiled against them) and the reply carries `rebuilt`/`verified` exactly as `gh_script(action='configure')` does.
 
-## Data Modifiers (Flatten / Graft / Simplify / Reverse)
+## Data Modifiers (Flatten / Graft / Simplify / Reverse / Expression)
 
 The per-port right-click options, on any component parameter or free-floating param:
 
@@ -85,11 +89,17 @@ The per-port right-click options, on any component parameter or free-floating pa
 - `gh_canvas(action='modifier', id='...', side='output', param='0', simplify=true)` — simplify an output
 - `gh_canvas(action='modifier', id='...', side='input', param='B')` — READ the current state
 - `gh_canvas(action='modifier', id='...', side='input', param='B', mapping='none', simplify=false, reverse=false)` — clear
+- `gh_canvas(action='modifier', id='...', side='input', param='R', expression='x*2')` — a formula applied to each value; `expression=''` clears it
 
 `mapping`: `none` | `flatten` | `graft`. `simplify`/`reverse`: true/false. Partial update — whatever you
-omit stays as it is, and passing none of the three reads instead of writing. `param` takes an exact name
+omit stays as it is, and passing none of them reads instead of writing. `param` takes an exact name
 or nickname, or a 0-based index, and is unnecessary for a free-floating param. `gh_canvas(action='info')` reports
 `modifiers` for every param, so state round-trips.
+
+`expression` works on Number, Integer, Point, Vector and Complex params, where `x` is the value. Their
+`modifiers` always have an `expression` field (`''` when there is none); other params have no such field, and
+a formula on one is refused (`''` does nothing there). A formula is parsed when the param is next solved, so check `gh_inspect(action='status')`
+after writing one.
 
 ## Capture
 

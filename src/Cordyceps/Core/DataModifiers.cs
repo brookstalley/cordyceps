@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Cordyceps.Core
@@ -32,6 +33,7 @@ namespace Cordyceps.Core
             bool setMapping, DataMappingChoice mapping,
             bool setSimplify, bool simplify,
             bool setReverse, bool reverse,
+            string expression,
             string error)
         {
             SetMapping = setMapping;
@@ -40,6 +42,7 @@ namespace Cordyceps.Core
             Simplify = simplify;
             SetReverse = setReverse;
             Reverse = reverse;
+            Expression = expression;
             Error = error;
         }
 
@@ -61,6 +64,12 @@ namespace Cordyceps.Core
         /// <summary>The requested reverse state; meaningful only when <see cref="SetReverse"/> is true.</summary>
         public bool Reverse { get; }
 
+        /// <summary>True when <c>expression</c> was supplied, including as the empty text that clears it.</summary>
+        public bool SetExpression => Expression != null;
+
+        /// <summary>The requested expression: empty to clear it, null when not supplied.</summary>
+        public string Expression { get; }
+
         /// <summary>Caller-facing message describing every unparseable argument, or null when valid.</summary>
         public string Error { get; }
 
@@ -68,7 +77,7 @@ namespace Cordyceps.Core
         public bool IsValid => Error == null;
 
         /// <summary>True when at least one modifier should be written.</summary>
-        public bool HasAny => SetMapping || SetSimplify || SetReverse;
+        public bool HasAny => SetMapping || SetSimplify || SetReverse || SetExpression;
 
         /// <summary>
         /// True when the arguments are valid but ask for no change, i.e. the caller wants to read
@@ -79,19 +88,25 @@ namespace Cordyceps.Core
 
     /// <summary>
     /// Pure, host-free policy for the per-parameter data modifiers Grasshopper exposes on a port's
-    /// right-click menu — Flatten/Graft (<c>DataMapping</c>), Simplify, and Reverse.
+    /// right-click menu — Flatten/Graft (<c>DataMapping</c>), Simplify, Reverse and Expression.
     /// </summary>
     public static class DataModifiers
     {
         /// <summary>
         /// Compute which modifiers to write from raw tool arguments. Null, empty, or
-        /// whitespace-only arguments mean "not provided" and leave that modifier alone; a
-        /// substantive but unparseable argument is an error, never a silent no-op.
+        /// whitespace-only arguments mean "not provided" and leave that modifier alone, except that an
+        /// empty <paramref name="expression"/> clears the expression: it is free text, so no word is
+        /// left to ask for that. A substantive but unparseable argument is an error, never a silent
+        /// no-op.
         /// </summary>
         /// <param name="mapping">Requested mapping: <c>none</c>, <c>flatten</c>, or <c>graft</c>.</param>
         /// <param name="simplify">Requested simplify state as a boolean string (true/false, 1/0, yes/no).</param>
         /// <param name="reverse">Requested reverse state as a boolean string (true/false, 1/0, yes/no).</param>
-        public static DataModifierPlan Plan(string mapping, string simplify, string reverse)
+        /// <param name="expression">
+        /// Requested expression, kept exactly as given; empty to clear it, null to leave it. Text of
+        /// only spaces is refused: Grasshopper would store and evaluate it.
+        /// </param>
+        public static DataModifierPlan Plan(string mapping, string simplify, string reverse, string expression = null)
         {
             var errors = new List<string>();
 
@@ -108,10 +123,14 @@ namespace Cordyceps.Core
             bool setSimplify = TryParseFlag("simplify", simplify, errors, out bool simplifyValue);
             bool setReverse = TryParseFlag("reverse", reverse, errors, out bool reverseValue);
 
+            if (!string.IsNullOrEmpty(expression) && string.IsNullOrWhiteSpace(expression))
+                errors.Add("Invalid 'expression' value: it is only spaces. Pass a formula of x such as 'x*2', or '' to clear the expression.");
+
             return new DataModifierPlan(
                 setMapping, mappingChoice,
                 setSimplify, simplifyValue,
                 setReverse, reverseValue,
+                expression,
                 errors.Count == 0 ? null : string.Join(" ", errors));
         }
 
@@ -156,6 +175,62 @@ namespace Cordyceps.Core
                 default: return "none";
             }
         }
+
+        /// <summary>
+        /// A parameter's modifiers as replies report them, in the words the arguments take, so a
+        /// reported state can be passed back.
+        /// </summary>
+        /// <param name="expression">
+        /// The parameter's expression, empty when it has none; null when its type cannot have one, which
+        /// leaves the field out.
+        /// </param>
+        public static Dictionary<string, object> Describe(DataMappingChoice mapping, bool simplify, bool reverse, string expression)
+        {
+            var info = new Dictionary<string, object>
+            {
+                ["mapping"] = MappingName(mapping),
+                ["simplify"] = simplify,
+                ["reverse"] = reverse
+            };
+            if (expression != null) info["expression"] = expression;
+            return info;
+        }
+
+        /// <summary>
+        /// Fit a valid <paramref name="plan"/> to the parameter it is for. On a type that cannot have
+        /// an expression, a formula is refused and an empty one is dropped: that param already has
+        /// none, and clients that send <c>""</c> for every unset argument must still be able to set
+        /// its other modifiers, or read them.
+        /// </summary>
+        /// <param name="takesExpression">Whether the parameter's type can have an expression.</param>
+        /// <param name="refusal">Makes the caller-facing refusal; see <see cref="NoExpressionError"/>.</param>
+        public static bool TryFit(DataModifierPlan plan, bool takesExpression, Func<string> refusal,
+            out DataModifierPlan fitted, out string error)
+        {
+            fitted = plan;
+            error = null;
+            if (takesExpression || !plan.SetExpression) return true;
+            if (plan.Expression.Length > 0)
+            {
+                fitted = null;
+                error = refusal();
+                return false;
+            }
+            fitted = new DataModifierPlan(plan.SetMapping, plan.Mapping, plan.SetSimplify, plan.Simplify,
+                plan.SetReverse, plan.Reverse, expression: null, error: null);
+            return true;
+        }
+
+        /// <summary>The refusal for an <c>expression</c> on a parameter whose type cannot have one.</summary>
+        /// <param name="name">The parameter's name.</param>
+        /// <param name="typeName">Its class name: a Number Slider's type name is 'Number', which is supported.</param>
+        /// <param name="onExpressionComponent">True for a port of an Expression component, where the formula is probably what was meant.</param>
+        public static string NoExpressionError(string name, string typeName, bool onExpressionComponent) =>
+            $"'{name}' ({typeName}) does not support an expression, so nothing was changed. " +
+            "Supported parameter types: Number, Integer, Point, Vector and Complex." +
+            (onExpressionComponent
+                ? " To set the Expression component's own formula, use action='set' with value."
+                : "");
 
         private static bool TryParseFlag(string argName, string raw, List<string> errors, out bool value)
         {

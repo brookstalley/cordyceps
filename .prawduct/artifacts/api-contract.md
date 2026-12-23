@@ -84,6 +84,12 @@ candidates, never a guess.
 - `status` is added to **every** reply, failures included, by one choke point
   (`McpServer.WithStatus`): `document`, `ui`, `solving`, plus `solving_since`, `modal_inferred`,
   `solving_document`, `hint` when something is off.
+- When a slider keeps a different number from the one requested (it rounds to its decimal places,
+  or to a whole, even or odd number by its type),
+  `gh_canvas` `set`, `config` and `add` reply `value` as stored, plus `requested` (the caller's
+  text) and `note`. `success` stays true; both are absent when the slider holds the request.
+  On a slider with its own expression, `config`'s `value` is the expression's result, as `get`'s is;
+  `requested` and `note` still compare the request with the number the slider holds.
 - Per-id actions return per-id results, and `success:false` overall when any id failed.
 - There is no pagination. Long listings are capped where they are (`outline` problems at 10,
   `tree` at 50 ids per call); `status` is not capped.
@@ -176,7 +182,8 @@ Not a public contract: the text of `error` messages, the exact wording of `hint`
 - Ids are Grasshopper GUIDs (or 8+ hex prefixes, or unique nicknames), opaque to the caller.
 - Canvas coordinates are Grasshopper canvas pixels; geometry uses Rhino model units.
 - Timeouts are seconds (`timeout`); reported durations are milliseconds (`elapsedMs`, `solveMs`).
-- An omitted optional parameter takes its declared default; a missing required one is refused
+- An omitted optional parameter takes its declared default, and an argument sent as JSON `null`
+  counts as omitted; a missing required one is refused
   (`Missing required parameter: <name>`). On output, optional fields are omitted when they do not
   apply.
 

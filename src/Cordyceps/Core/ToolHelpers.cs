@@ -5,6 +5,7 @@ using System.Linq;
 using Cordyceps.Core.Canvas;
 using Grasshopper;
 using Grasshopper.Kernel;
+using Grasshopper.Kernel.Parameters;
 using Grasshopper.Kernel.Special;
 using Newtonsoft.Json;
 using Rhino;
@@ -754,7 +755,7 @@ namespace Cordyceps.Core
         public static bool GivesOutput(IGH_Param param) => param.Attributes == null || param.Attributes.HasOutputGrip;
 
         /// <summary>
-        /// Report a parameter's data modifiers — the Flatten/Graft/Simplify/Reverse options
+        /// Report a parameter's data modifiers — the Flatten/Graft/Simplify/Reverse/Expression options
         /// Grasshopper puts on a port's right-click menu. Without this, a document round-tripped
         /// through the API silently loses them and a caller cannot even detect that a Graft exists.
         /// </summary>
@@ -764,12 +765,9 @@ namespace Cordyceps.Core
         /// </remarks>
         public static object BuildModifierInfo(IGH_Param param)
         {
-            return new
-            {
-                mapping = DataModifiers.MappingName(ToMappingChoice(param.DataMapping)),
-                simplify = param.Simplify,
-                reverse = param.Reverse
-            };
+            // Grasshopper stores a cleared expression as null; only a type without one reports none.
+            string expression = param is IGH_ExpressionParameter e ? e.Expression ?? string.Empty : null;
+            return DataModifiers.Describe(ToMappingChoice(param.DataMapping), param.Simplify, param.Reverse, expression);
         }
 
         /// <summary>

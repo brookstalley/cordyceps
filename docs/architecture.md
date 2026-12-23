@@ -45,6 +45,15 @@ add, one record per change and object, rollback past a failed step) live host-fr
 `undo`, `solve` or `warning` are decided host-free in `EditScope.cs`; the reply shapes are in
 `EditReplies.cs`. All three are linked into the tests.
 
+**Core/ControlChange.cs** + **Core/GhControl.cs** - How `set` changes a control (panel, slider,
+toggle, value list, Expression component). `add` and `config` set a slider together with its range,
+through `SliderConfig.Plan`, and `config` shares the rule for whether a value would change anything.
+`ControlChange` holds the rules host-free: read text as a
+value for the control, change nothing when it already holds it, read back what it holds after the
+write, and make a change back to the current state for a caller that must restore it. `GhControl` is
+the Grasshopper adapter and decides nothing. `ExpressionComponent.cs` reaches the Expression
+component by type name, because its assembly is not referenced.
+
 **Core/Naming/TypeNameRule.cs** + **Core/ComponentRegistry.cs** - The rule that turns a
 component-type name into one type (GUID, exact aliases such as "python", pinned built-ins, exact
 name or `Category/Name`; never a partial match) lives host-free in `Core/Naming/TypeNameRule.cs`,
@@ -98,7 +107,8 @@ operations.
 Grasshopper tools:
 - **GhCanvasTool** (`gh_canvas`) - Components, values, groups: add, delete, move, find, search,
   list, outline (compact read of the whole definition), bake, get/set values, group management,
-  zoomable parameter management, per-parameter data modifiers (flatten/graft/simplify/reverse)
+  zoomable parameter management, per-parameter data modifiers (flatten/graft/simplify/reverse) and
+  expressions, Expression component formulas
 - **GhWireTool** (`gh_wire`) - Connect/disconnect components, bulk wiring, validate connections
 - **GhDocumentTool** (`gh_document`) - Save, clear documents; snapshots; solver control; capture
   canvas/viewport; pin work to one document (`target`)
