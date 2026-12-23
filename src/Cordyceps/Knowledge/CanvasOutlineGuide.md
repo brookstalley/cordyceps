@@ -59,7 +59,7 @@ JSON array, as in the table above.)
 | `→` | "feeds" |
 | `PORT ← SOURCE` | An input and what feeds it. `PORT` is the port's nickname, or its name, or its 0-based index when both are shared, and it works as a `param`/`targetParam` spec |
 | `SOURCE (PORT)` | Which output of the source, shown only when the source has more than one output |
-| `PORT (graft)` | The input's modifiers: `graft`, `flatten`, `simplify`, `reverse` |
+| `PORT (graft)` | The input's modifiers: `graft`, `flatten`, `simplify`, `reverse`. A port's expression is not shown: `gh_canvas(action='info')` reports it |
 | `NAME (COUNT)` / `NAME (PORT: COUNT)` | Items on an output; `PORT:` appears only when the object has several outputs |
 | `00000007 Circle` | Inside a list, a name is printed alone; a name that is only an id is followed by the object's type after a space (an id has no spaces) |
 | `+N more` | A list was capped. On a top-level field (`controls`, `groups`, `problems`, `disabled`, `networks`, `in`, `out`, `fedFrom`, `feeds`) it is the last entry and `more` repeats the number. Inside one line (`in ←`, `inputs:`, `ends:`, `contains:`, `out:` and similar) it ends the text and is not counted in `more`. The `objects` lists of group detail and around never carry it: see Caps |

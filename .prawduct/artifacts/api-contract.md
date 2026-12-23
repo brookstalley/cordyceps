@@ -182,7 +182,8 @@ Not a public contract: the text of `error` messages, the exact wording of `hint`
 - Ids are Grasshopper GUIDs (or 8+ hex prefixes, or unique nicknames), opaque to the caller.
 - Canvas coordinates are Grasshopper canvas pixels; geometry uses Rhino model units.
 - Timeouts are seconds (`timeout`); reported durations are milliseconds (`elapsedMs`, `solveMs`).
-- An omitted optional parameter takes its declared default; a missing required one is refused
+- An omitted optional parameter takes its declared default, and an argument sent as JSON `null`
+  counts as omitted; a missing required one is refused
   (`Missing required parameter: <name>`). On output, optional fields are omitted when they do not
   apply.
 
