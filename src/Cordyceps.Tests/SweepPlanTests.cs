@@ -778,6 +778,26 @@ namespace Cordyceps.Tests
             Assert.Equal("recomputed", sweep.Stopped);
         }
 
+        [Theory]
+        [InlineData(SolveState.Aborted, "aborted")]
+        [InlineData(SolveState.OverBudget, "over_budget")]
+        public void ARecomputeDuringASolveThatFails_IsSaid_ForTheRowsBeforeIt(SolveState ends, string reason)
+        {
+            var host = new FakeHost(Slider(3m)) { Ends = n => n == 2 ? new SolveOutcome(ends) : null };
+            host.DuringSolve = n => { if (n == 2) host.Watch.Expired("Solver", swept: true); };
+            var sweep = Run(host, "1", "2");
+            Assert.Equal(reason, sweep.Stopped);
+            Assert.Contains("Also, 'Solver' recomputed", (string)sweep.Reply["stopped"]["message"]);
+        }
+
+        [Fact]
+        public void ARecompute_WithNoRowRead_IsNotSaid()
+        {
+            var host = new FakeHost(Slider(3m)) { Ends = n => n == 1 ? new SolveOutcome(SolveState.Aborted) : null };
+            host.DuringSolve = n => { if (n == 1) host.Watch.Expired("Solver", swept: true); };
+            Assert.DoesNotContain("Solver", (string)Run(host, "1", "2").Reply["stopped"]["message"]);
+        }
+
         [Fact]
         public void ARecompute_IsSaidBesideAnotherReason_ButNotBesideAnEdit()
         {

@@ -668,8 +668,10 @@ namespace Cordyceps.Core
         // The restore has run, or never will. Set on the UI thread, except when it could not be queued.
         private volatile bool _restoreRan;
 
-        // Something the control feeds recomputed after the last results were read.
+        // Something the control feeds recomputed after results were read, as the restore found it.
         private SweepStop _unsettled;
+
+        private bool AnyRead => _rows.Any(r => r.Read != null);
 
         /// <param name="host">Grasshopper.</param>
         /// <param name="original">The control as it was, taken in the UI call that planned <paramref name="steps"/>.</param>
@@ -843,13 +845,13 @@ namespace Cordyceps.Core
             : null;
 
         /// <summary>
-        /// The stop, once something that recomputed after the last results were read is counted in. It
+        /// The stop, once something that recomputed after results were read is counted in. It
         /// makes the rows themselves doubtful, so it is said instead of "out of time", which invites the
         /// caller to use them and go on, and beside any other reason. A person's edit is a reason already.
         /// </summary>
         private SweepStop Doubt(SweepStop stop, SweepRestore restore)
         {
-            if (_rows.Count == 0 || _rows[_rows.Count - 1].Read == null) return stop;
+            if (!AnyRead) return stop;
             // A restore that is still waiting has not looked: what keeps it waiting can be that very solve.
             var unsettled = restore.View == null ? Unsettled() : _unsettled;
             if (unsettled == null) return stop;
@@ -1049,8 +1051,7 @@ namespace Cordyceps.Core
             if (original == null)
                 return NotRestored($"someone changed the value list's items during the sweep, and what it held is not among them exactly once. '{SweepPlan.ValueText(control, now)}' is only what the sweep was trying. {SetBack}", view, now);
 
-            if (_rows.Count > 0 && _rows[_rows.Count - 1].Read != null)
-                _unsettled = Unsettled();
+            if (AnyRead) _unsettled = Unsettled();
 
             // The last value was the original one and is solved: the canvas is as it was.
             if (!away && _solved)
