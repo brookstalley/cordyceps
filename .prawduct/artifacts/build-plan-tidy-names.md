@@ -91,10 +91,10 @@ track: the plugin loads, lists its prompts and resources, and returns their text
 
 ## Status
 
-- [ ] Chunk 01: one name for each parse and reply helper
-- [ ] Chunk 02: folders that say what they hold
-- [ ] Chunk 03: sentences agents read, and small tidies
-- [ ] Chunk 04: the sweep's last records
+- [x] Chunk 01: one name for each parse and reply helper
+- [x] Chunk 02: folders that say what they hold
+- [x] Chunk 03: sentences agents read, and small tidies
+- [x] Chunk 04: the sweep's last records
 
 ### Chunk 01: one name for each parse and reply helper
 
