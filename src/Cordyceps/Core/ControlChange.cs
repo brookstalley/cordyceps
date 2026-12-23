@@ -155,6 +155,10 @@ namespace Cordyceps.Core
             return new ControlChange(control, control.Read());
         }
 
+        /// <summary>A change to a state taken from this control earlier.</summary>
+        public static ControlChange To(IControl control, ControlState state) =>
+            new ControlChange(control ?? throw new ArgumentNullException(nameof(control)), state ?? throw new ArgumentNullException(nameof(state)));
+
         /// <summary>
         /// Make the change and return what the control holds afterwards, read back from it. When the
         /// control already holds the target, or what it would make of the target, nothing is written

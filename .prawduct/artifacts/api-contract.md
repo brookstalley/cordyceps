@@ -50,7 +50,7 @@ each tool's `[Description]`, and are not repeated here so they cannot drift:
 | `gh_canvas` | Components, values, groups, layout, ports, bake | Yes (one undo step per call); reads: `find`, `search`, `list`, `outline`, `info`, `bounds`, `validate`, `get` |
 | `gh_wire` | Wires | `connect`, `disconnect`, `clear`; reads: `list`, `validate` |
 | `gh_script` | C# and Python 3 script components | `set`, `configure` (rebuild and report); reads: `get`, `info` |
-| `gh_document` | Save, clear, solver, recompute, snapshots, captures, document pin | `target` (sets or clears the pin, which makes other calls refuse; changes no document), `clear`, `revert` (replaces the document), `save` (writes a file), `solver`; `undo`/`redo` are refused for agents |
+| `gh_document` | Save, clear, solver, recompute, sweep, snapshots, captures, document pin | `target` (sets or clears the pin, which makes other calls refuse; changes no document), `clear`, `revert` (replaces the document), `save` (writes a file), `solver`, `sweep` (sets a control and puts it back; no undo step; `restore.state` says whether it did); `undo`/`redo` are refused for agents |
 | `gh_inspect` | Status, data flow, trees, log, liveness | Read-only. `connection` never touches the UI thread |
 | `rhino_scene` | Rhino objects, layers, images, command scripts | Yes (Rhino's own undo, not Cordyceps') |
 | `rhino_render` | Display, camera, views, lights, materials, environments | Yes |

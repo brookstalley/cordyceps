@@ -148,11 +148,11 @@ Cordyceps provides **7 tools with over 100 actions** — consolidated to minimiz
 |------|-------------|
 | `gh_canvas` | Components, values, groups, a compact outline of the whole definition, baking, variable parameters, data modifiers (flatten/graft/simplify/reverse), expressions |
 | `gh_wire` | Connection management |
-| `gh_document` | Save, clear, snapshots per document (max 20 kept, oldest evicted), solver control, canvas capture, pinning work to one document (`target`) (agents cannot call undo/redo — use snapshots) |
+| `gh_document` | Save, clear, sweep a control through values and read the results of each, snapshots per document (max 20 kept, oldest evicted), solver control, canvas capture, pinning work to one document (`target`) (agents cannot call undo/redo — use snapshots) |
 | `gh_script` | Script component configuration |
 | `gh_inspect` | Connection/liveness probe, status, outputs, data-tree shape (paths and counts without the data), data tracing, debugging |
 
-Every call that changes the Grasshopper canvas is one Grasshopper undo step: press Ctrl+Z in Grasshopper to undo an agent's last call. A call that fails partway leaves the canvas as it was.
+Every call that changes the Grasshopper canvas is one Grasshopper undo step: press Ctrl+Z in Grasshopper to undo an agent's last call. The exceptions are a sweep, which puts its control back itself, and restoring a snapshot, which replaces the document. A call that fails partway leaves the canvas as it was.
 
 ### Rhino
 

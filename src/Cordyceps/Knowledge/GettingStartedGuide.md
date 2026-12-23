@@ -9,7 +9,7 @@ Use `action='help'` on any tool for parameters.
 **Grasshopper:**
 - `gh_canvas` — components, values, groups, outline, bake, zoomable params, data modifiers, expressions
 - `gh_wire` — connect, disconnect, list, clear, validate
-- `gh_document` — save, clear, solver, snapshots, capture, pin to one document (`target`)
+- `gh_document` — save, clear, solver, sweep a control, snapshots, capture, pin to one document (`target`)
 - `gh_script` — get/set script code, configure params
 - `gh_inspect` — status, outputs, tree, trace, disconnected
 
@@ -54,6 +54,31 @@ running, so poll `gh_inspect(action='connection')` until `solving` is false befo
 
 A slider rounds to its decimal places, or to a whole, even or odd number if that is its slider type.
 `set`, `config` and a slider `add` with a value reply with the number it holds; when that is not the one you sent, `requested` and `note` say so, and `note` says why.
+
+## Trying Several Values
+
+To see how results change with one control, sweep it instead of calling `set`, `recompute` and
+`outputs` for each value:
+
+```
+gh_document(action='sweep', control='Width', values='[2, 4, 8]', read='["Area"]', timeout=60)
+```
+
+Each value is set, solved and read, and `steps` has one row per value: `value`, `solve`, and `read`
+with the outputs you named. The control then goes back to what it held; check `restore.state`.
+`success` is false when any value did not run. The rows that did run are still there, `stopped` says
+why it ended, and `notRun` lists the rest.
+
+Make no edits while a sweep runs: any canvas edit stops it (`canvas_changed`), and a save or snapshot
+taken meanwhile holds the value being tried.
+
+`timeout` covers the whole sweep, so allow for the number of values plus one solve to put the
+control back.
+
+Everything downstream solves once per value. When that includes a script, a cluster, a plugin's
+component or something that writes files, the sweep is refused and `sideEffects` names them. Pass
+`allowSideEffects=true` only if repeating them is harmless; ask the human when you cannot tell. The
+check follows wires only: `gh_document(action='help')` lists what it cannot see.
 
 ## Scripts
 
@@ -216,7 +241,7 @@ component stops serving when its tab loses focus.
 
 ## Undo and failed calls
 
-Every call that changes the canvas is one Grasshopper undo step: a human presses Ctrl+Z in
+Every call that changes the canvas, except `sweep`, `solver` and `revert`, is one Grasshopper undo step: a human presses Ctrl+Z in
 Grasshopper and gets the canvas back as it was before that call. The reply's `undo` field names the
 step (`"Cordyceps: gh_wire connect"`) and is absent when nothing changed. A call that fails partway
 rolls back: `success: false`, `rolledBack: true`, and the canvas is unchanged. You cannot call undo
