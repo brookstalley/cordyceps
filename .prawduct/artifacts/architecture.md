@@ -107,9 +107,10 @@ Contracts: the MCP surface is in `api-contract.md`; host behaviours are in `boun
 | Rollback itself fails | `rolledBack:false` + `rollbackFailures`; Grasshopper may show its own dialog | Reported; human checks the canvas |
 | Component removed / port changed mid-request | Listener closes first (port freed immediately); in-flight handlers drain for up to 2 s in the background, then detach; a late handler gets "server is shutting down" | Degraded |
 | Port held by another process | Component shows the bind error and how to pick another port | Hard failure, reported |
+| Accepting a connection keeps failing | The listener loop tries again at once the first time, then waits 100 ms, doubling to 5 s, until one works (`Core/AcceptBackoff.cs`); a stop ends the wait. Each failure is logged with its port | Degraded; a client connects at most 5 s after the cause clears |
 | Rhino crashes | Everything in memory is lost (snapshots, log). The document is whatever the human last saved | Accepted; nothing is persisted by Cordyceps |
 
-There are no retries anywhere in the server. A client that retries does so by its own choice, and
+Apart from accepting connections, there are no retries anywhere in the server. A client that retries does so by its own choice, and
 the server instructions tell it when not to (an over-budget solve is still running; an aborted one
 was a human pressing Escape).
 
