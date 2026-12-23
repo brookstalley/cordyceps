@@ -42,6 +42,7 @@
     <Compile Include="..\Cordyceps\Core\ControlChange.cs" Link="ControlChange.cs" />
     <Compile Include="..\Cordyceps\Core\ValueListItems.cs" Link="ValueListItems.cs" />
     <Compile Include="..\Cordyceps\Core\DataModifiers.cs" Link="DataModifiers.cs" />
+    <Compile Include="..\Cordyceps\Core\ExpressionComponent.cs" Link="ExpressionComponent.cs" />
     <Compile Include="..\Cordyceps\Core\ParamSyncPlan.cs" Link="ParamSyncPlan.cs" />
     <Compile Include="..\Cordyceps\Core\InfrastructureIds.cs" Link="InfrastructureIds.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\CanvasSnapshot.cs" Link="Canvas\CanvasSnapshot.cs" />

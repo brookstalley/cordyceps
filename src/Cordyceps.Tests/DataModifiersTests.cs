@@ -214,5 +214,77 @@ namespace Cordyceps.Tests
             Assert.False(DataModifiers.TryParseMapping("", out _));
             Assert.False(DataModifiers.TryParseMapping("   ", out _));
         }
+
+        #region Expression
+
+        [Fact]
+        public void Plan_WithoutAnExpression_LeavesItAlone()
+        {
+            var plan = DataModifiers.Plan(mapping: "graft", simplify: null, reverse: null, expression: null);
+
+            Assert.False(plan.SetExpression);
+            Assert.Null(plan.Expression);
+        }
+
+        [Fact]
+        public void Plan_WithOnlyAnExpression_IsAWrite_AndKeepsTheTextExactly()
+        {
+            var plan = DataModifiers.Plan(mapping: null, simplify: null, reverse: null, expression: " x*2 ");
+
+            Assert.True(plan.IsValid);
+            Assert.False(plan.IsRead);
+            Assert.True(plan.SetExpression);
+            Assert.Equal(" x*2 ", plan.Expression);
+            Assert.False(plan.SetMapping);
+        }
+
+        [Fact]
+        public void Plan_WithAnEmptyExpression_ClearsIt()
+        {
+            // Unlike the other three, where an empty string means "not provided".
+            var plan = DataModifiers.Plan(mapping: "", simplify: "", reverse: "", expression: "");
+
+            Assert.True(plan.IsValid);
+            Assert.False(plan.IsRead);
+            Assert.True(plan.SetExpression);
+            Assert.Equal("", plan.Expression);
+        }
+
+        [Fact]
+        public void Plan_WithAnExpressionOfOnlySpaces_IsRefused()
+        {
+            var plan = DataModifiers.Plan(mapping: "graft", simplify: null, reverse: null, expression: "  ");
+
+            Assert.False(plan.IsValid);
+            Assert.Equal("Invalid 'expression' value: it is only spaces. Pass a formula of x such as 'x*2', or '' to clear the expression.", plan.Error);
+        }
+
+        [Theory]
+        [InlineData(null, "{\"mapping\":\"graft\",\"simplify\":true,\"reverse\":false}")]
+        [InlineData("", "{\"mapping\":\"graft\",\"simplify\":true,\"reverse\":false,\"expression\":\"\"}")]
+        [InlineData("x*2", "{\"mapping\":\"graft\",\"simplify\":true,\"reverse\":false,\"expression\":\"x*2\"}")]
+        public void Describe_HasAnExpressionField_OnlyForAParameterThatCanHaveOne(string expression, string json)
+        {
+            Assert.Equal(json, Newtonsoft.Json.JsonConvert.SerializeObject(
+                DataModifiers.Describe(DataMappingChoice.Graft, simplify: true, reverse: false, expression)));
+        }
+
+        [Fact]
+        public void NoExpressionError_NamesTheParameterAndTheSupportedTypes()
+        {
+            Assert.Equal(
+                "'Geometry' (Param_Geometry) does not support an expression, so nothing was changed. " +
+                "Supported parameter types: Number, Integer, Point, Vector and Complex.",
+                DataModifiers.NoExpressionError("Geometry", "Param_Geometry", onExpressionComponent: false));
+        }
+
+        [Fact]
+        public void NoExpressionError_OnAnExpressionComponent_SaysHowToSetItsFormula()
+        {
+            Assert.EndsWith(" To set the Expression component's own formula, use action='set' with value.",
+                DataModifiers.NoExpressionError("x", "VariantParameter", onExpressionComponent: true));
+        }
+
+        #endregion
     }
 }

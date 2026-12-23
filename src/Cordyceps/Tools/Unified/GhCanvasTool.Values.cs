@@ -48,6 +48,11 @@ namespace Cordyceps.Tools.Unified
                     currentValue = shown < 0 ? "(none)" : valueList.ListItems[shown].Name;
                     valueType = "value_list";
                 }
+                else if (ExpressionComponent.Is(component))
+                {
+                    currentValue = ExpressionComponent.Read(component);
+                    valueType = "expression";
+                }
 
                 return JsonConvert.SerializeObject(new
                 {

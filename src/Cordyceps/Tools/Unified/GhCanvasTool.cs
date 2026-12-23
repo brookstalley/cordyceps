@@ -132,7 +132,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "info",
                     Description = "Get detailed info about a component",
                     Required = new[] { "id" },
-                    Example = "action='info', id='abc-123'"
+                    Example = "action='info', id='abc-123'",
+                    Tips = new[] { "Each param's modifiers hold mapping, simplify and reverse, and expression where the param's type can have one ('' when it has none). An Expression component's own formula is read with action='get'" }
                 },
                 ["bounds"] = new ActionInfo
                 {
@@ -192,18 +193,24 @@ namespace Cordyceps.Tools.Unified
                     Name = "get",
                     Description = "Read current value(s) from a component",
                     Required = new[] { "id" },
-                    Example = "action='get', id='abc-123'"
+                    Example = "action='get', id='abc-123'",
+                    Tips = new[] {
+                        "valueType is slider, panel, toggle, value_list or expression; it is unknown, with a null value, for anything else",
+                        "For an Expression component, value is its formula, e.g. '-x*2'. One typed in Grasshopper's editor can hold display symbols such as ≤ for <=; set accepts them as they are",
+                        "For a slider that has its own expression, value is that expression's result, not the number set gives it"
+                    }
                 },
                 ["set"] = new ActionInfo
                 {
                     Name = "set",
-                    Description = "Set value on a component (slider, panel, toggle)",
+                    Description = "Set value on a component (slider, panel, toggle, value list, Expression component)",
                     Required = new[] { "id", "value" },
                     Example = "action='set', id='abc-123', value='42'",
                     Tips = new[] {
                         "For sliders, value must be a finite number within the slider's range. The reply's value is what the slider holds: it rounds to its decimals, and when that changes the number the reply adds requested (what you sent) and note",
                         "For toggles, value is true/false, 1/0 or yes/no (case-insensitive); anything else is an error, never read as false",
                         "For value lists, value is an item's name or value (case ignored); that item becomes the only one selected",
+                        "For an Expression component, value is its formula, e.g. value='-x*2', stored as given and read back in the reply. It is parsed when solved, so check gh_inspect(action='status') for a formula that does not parse. Its variables are the component's input names (x, y; add more with action='zoomable'), and '' leaves it with no formula and no output",
                         "A value equal to the current one, or that a slider rounds to it, records nothing and returns no undo"
                     }
                 },
@@ -334,17 +341,19 @@ namespace Cordyceps.Tools.Unified
                 ["modifier"] = new ActionInfo
                 {
                     Name = "modifier",
-                    Description = "Read or set a parameter's data modifiers (flatten/graft, simplify, reverse)",
+                    Description = "Read or set a parameter's data modifiers (flatten/graft, simplify, reverse) and its expression",
                     Required = new[] { "id" },
-                    Optional = new[] { "side", "param", "mapping", "simplify", "reverse" },
+                    Optional = new[] { "side", "param", "mapping", "simplify", "reverse", "expression" },
                     Example = "action='modifier', id='abc', side='input', param='P', mapping='graft'",
                     Tips = new[] {
-                        "Omit mapping/simplify/reverse to READ the current state; each one you pass is applied, the rest are left unchanged",
+                        "Omit mapping/simplify/reverse/expression to READ the current state; each one you pass is applied, the rest are left unchanged",
                         "mapping: 'none', 'flatten', or 'graft' (Grasshopper's DataMapping)",
                         "simplify/reverse: true or false",
+                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only Number, Integer, Point, Vector and Complex params have one; any other type is refused, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
+                        "An Expression component's own formula is not a modifier: read and set it with action='get' and action='set'",
                         "param: the port's exact name or nickname (case ignored only when that leaves one match), or its 0-based index; not needed for a free-floating parameter. Partial names are refused with suggestions.",
                         "side: 'input' or 'output' (default: 'input')",
-                        "Clear everything with mapping='none', simplify=false, reverse=false",
+                        "Clear everything with mapping='none', simplify=false, reverse=false, and expression='' where the param's modifiers show an expression field",
                         "action='info' reports the same modifiers for every param of a component",
                         "A write that changes something is one undo step; a read, or a write whose values are already set, records nothing and returns no undo"
                     }
@@ -385,7 +394,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Group for list/outline: the group's exact name, GUID, or 8+ hex GUID prefix (outline also takes a JSON array of them)")] string group = null,
             [Description("Result limit for search")] int limit = 50,
             [Description("Exact match for find")] bool exact = false,
-            [Description("Value to set")] string value = null,
+            [Description("Value to set (for an Expression component, its formula)")] string value = null,
             [Description("Layer name for bake")] string layer = null,
             [Description("Object name for bake/group")] string name = null,
             [Description("Padding for zoom (default 50)")] int padding = 50,
@@ -412,6 +421,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Data mapping for 'modifier': 'none', 'flatten', or 'graft'")] string mapping = null,
             [Description("Simplify state for 'modifier': true or false")] string simplify = null,
             [Description("Reverse state for 'modifier': true or false")] string reverse = null,
+            [Description("Expression for 'modifier', a formula of x such as 'x*2'; '' clears it (Number, Integer, Point, Vector and Complex ports)")] string expression = null,
             // Outline params
             [Description("Wires each way for outline id= (1-10, default 2)")] int depth = 0)
         {
@@ -463,6 +473,7 @@ namespace Cordyceps.Tools.Unified
                 ("mapping", mapping),
                 ("simplify", simplify),
                 ("reverse", reverse),
+                ("expression", expression),
                 // Outline params (0 = not given)
                 ("depth", depth != 0 ? (object)depth : null)
             );
@@ -525,7 +536,7 @@ namespace Cordyceps.Tools.Unified
                 "group_color" => ActionGroupColor(id, color),
                 "group_move" => ActionGroupMove(id, dx, dy),
                 "zoomable" => ActionZoomable(id, side, operation, count, index),
-                "modifier" => ActionModifier(id, side, param, mapping, simplify, reverse),
+                "modifier" => ActionModifier(id, side, param, mapping, simplify, reverse, expression),
                 _ => JsonConvert.SerializeObject(new { success = false, error = $"Unknown action: {action}" })
             };
         }

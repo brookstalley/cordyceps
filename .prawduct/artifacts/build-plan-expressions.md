@@ -116,6 +116,10 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
      this prediction; it reads the slider.
   2. A request is compared with the stored number as doubles, the rule the range check already uses,
      so a long bound passed back is not reported as adjusted.
+  3. A modifier call that changes the expression records the port's archive alone, even when it also
+     changes the mapping, simplify or reverse: the archive holds all four, so one record restores them.
+  4. The refusal gives the param's class name, not its type name: a Number Slider's type name is
+     "Number", which would read as refusing a supported type.
 - **Level:** High for the rules and replies; Medium for the host halves until the queued live check.
 
 ## Verification
@@ -177,3 +181,71 @@ Closes #85.
 
 Done when: the new tests pass, the live checks are written in "Held for the wave records commit", and
 the cumulative review passes.
+
+## Held for the wave records commit
+
+Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
+`.prawduct/operator-verification.md`, because several PRs appending to those two files at once
+collide at merge; the coordinator applies the entries below in one records commit after the wave
+merges.
+
+### For `CHANGELOG.md`, under `[Unreleased]`
+
+Added:
+
+- **`gh_canvas` reads and writes expressions** - `get` and `set` now work on an Expression component: `value` is its formula (`-x*2`), and `get` answers `valueType: "expression"` where it used to answer `unknown`. `modifier` takes `expression`, a formula of `x` applied to each value of a port or free-floating param, as in Grasshopper's right-click Expression; `expression=''` clears it, unlike the other modifier arguments, where an empty string means "not given". `modifiers` in `info`, `modifier` and `gh_script` `info` gains `expression` (`""` when there is none) on Number, Integer, Point, Vector and Complex params. Any other type has no such field and refuses the argument, naming the types that work. A formula is stored as given and parsed when solved, so check `gh_inspect(action='status')` after writing one. Each write is one undo step.
+- **A slider `add` with a `value` replies `value`** - It is the number the slider holds.
+
+Changed:
+
+- **A slider value that rounds to the one already held records no undo step** - `set` or `config` with 2.7 on a slider at 3 with 0 decimals used to record an empty step.
+
+Fixed:
+
+- **A slider reply gives the number the slider holds, not the one asked for** - `set` answered with the text it was sent, so 2.7 on a slider with 0 decimals read as 2.7 while the slider held 3. `value` is now what the slider holds, still as text (so `2.50` comes back as `2.5`). When it is not the number you sent, `set`, `config` and `add` also reply `requested` (your text) and `note` (why). `success` stays true.
+
+### For `.prawduct/operator-verification.md`
+
+## VRF-NNN — expressions Chunks 01–03 — stored slider values, Expression formulas, port expressions, their undo
+
+**Status:** pending
+**Added:** 2026-12-22 (expressions)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on an empty definition
+holding only the Cordyceps component.
+
+**Why this needs a human:** the rules and replies are unit-tested host-free (`Core/ControlChange`,
+`Core/SliderConfig`, `Core/DataModifiers`, `Core/ExpressionComponent`), but the Grasshopper side has
+only been compiled and read in decompiled source: `Core/GhControl`, that a slider rounds to its
+decimals, that the Expression component is found by its type name, and that the generic undo record
+restores a port's expression and its wires.
+
+**Verify:**
+
+1. **A slider rounds and says so:** `add type='slider' min=0 max=10 decimals=0 value='2.5'` replies
+   `value: 3.0`, `requested: "2.5"` and a `note`, and the slider shows 3. `set value='7.7'` replies
+   `value: "8"`, `requested: "7.7"` and a `note`, and the slider shows 8. `set value='4'` replies
+   `value: "4"` with neither. `config value='5.6'` replies `value: 6.0` with both.
+2. **Nothing changed, nothing to undo:** with the slider at 6, `set value='6.2'` replies
+   `value: "6"`, `requested` and `note`, with no `undo` field.
+3. **The other controls still set:** a panel, a toggle (`yes`) and a value list (an item's name in
+   another case) each take `set`, reply with the text you sent, and come back with one Cmd+Z.
+4. **Expression component:** `add type='Maths/Expression'` (use the spelling the error gives if it is
+   refused), wire a slider at 3 into `x`. `set value='-x*2'` replies with that `value`; the component
+   draws `-x*2` at a width that fits it, and after `recompute` it outputs -6. `get` replies
+   `valueType: "expression"`, `value: "-x*2"`. One Cmd+Z brings back the previous formula with the
+   wire still connected; Shift+Cmd+Z puts `-x*2` back.
+5. **A formula that does not parse:** `set value='x*'` succeeds, and after `recompute`
+   `gh_inspect(action='status')` lists the component with an error.
+6. **Port expression on an input:** on a Circle component with a slider wired into `R`,
+   `modifier param='R' expression='x*2'` replies `changed: ["expression"]`, `previous.expression: ""`
+   and `modifiers.expression: "x*2"`; the port shows the expression tag and the radius doubles. One
+   Cmd+Z removes it with the wire still connected and the radius back; redo restores both.
+7. **Together with other modifiers:** on the same port, `modifier mapping='graft' expression='x+1'`
+   is one undo step, and one Cmd+Z restores both. Then `expression=''` clears an expression, the tag
+   goes, and `info` shows `expression: ""`.
+8. **On an output and a free-floating param:** the same set, read, undo on a Number output (Addition's
+   result may be generic and refuse; use Division's or any port whose `info` shows an `expression`
+   field) and on a `Params/Number` object. Downstream values change and come back.
+9. **Refused:** `modifier expression='x'` on a geometry port, on a Number Slider and on the
+   Expression component's `x` port is refused, naming the supported types, and changes nothing.
+   `mapping='graft'` in the same refused call is not applied either.

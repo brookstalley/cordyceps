@@ -17,7 +17,10 @@ namespace Cordyceps.Core
         Toggle,
 
         /// <summary>Which of a value list's items are selected.</summary>
-        ValueList
+        ValueList,
+
+        /// <summary>An Expression component's formula.</summary>
+        Expression
     }
 
     /// <summary>
@@ -34,7 +37,7 @@ namespace Cordyceps.Core
             Selected = selected;
         }
 
-        /// <summary>A panel's text. Null is the empty text, as a panel itself reads it.</summary>
+        /// <summary>A panel's text or a formula. Null is the empty text, as both read it.</summary>
         public static ControlState OfText(string text) => new ControlState(text ?? string.Empty, 0m, false, null);
 
         /// <summary>A slider's own value, before any expression the slider applies to it.</summary>
@@ -173,6 +176,8 @@ namespace Cordyceps.Core
             error = null;
             switch (control.Kind)
             {
+                // Any text is a formula here: whether it parses is known when it is solved.
+                case ControlKind.Expression:
                 case ControlKind.Panel:
                     target = ControlState.OfText(value);
                     return true;
@@ -227,12 +232,17 @@ namespace Cordyceps.Core
                 ["value"] = requested
             };
 
-            // A slider rounds, so its reply says what it holds. The other kinds hold what they were
-            // given, and their reply keeps the caller's own spelling of it.
+            // A slider rounds, so its reply says what it holds, and a formula is read back so the
+            // caller can check the write. The other kinds hold what they were given, and their reply
+            // keeps the caller's own spelling of it ("yes", an item's name in any case).
             if (_control.Kind == ControlKind.Slider)
             {
                 reply["value"] = SliderConfig.NumberText(held.Number);
                 SliderConfig.AddAdjustment(reply, requested, held.Number);
+            }
+            else if (_control.Kind == ControlKind.Expression)
+            {
+                reply["value"] = held.Text;
             }
             return reply;
         }

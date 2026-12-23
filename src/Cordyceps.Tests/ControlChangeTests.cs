@@ -55,6 +55,8 @@ namespace Cordyceps.Tests
 
         private static FakeControl Panel(string text) => new FakeControl(ControlKind.Panel, ControlState.OfText(text));
 
+        private static FakeControl Formula(string text) => new FakeControl(ControlKind.Expression, ControlState.OfText(text));
+
         private static FakeControl Toggle(bool on) => new FakeControl(ControlKind.Toggle, ControlState.OfToggle(on));
 
         private static FakeControl List(params int[] selected) =>
@@ -173,6 +175,16 @@ namespace Cordyceps.Tests
             Assert.Equal(value, Plan(Panel("before"), value).Target.Text);
         }
 
+        [Theory]
+        [InlineData("-x*2")]
+        [InlineData("If(x ≤ 1, \"a\", y)")]
+        [InlineData("x *")]
+        [InlineData("")]
+        public void Expression_TakesAnyFormulaAsIs_IncludingOneThatWillNotParse(string value)
+        {
+            Assert.Equal(value, Plan(Formula("x"), value).Target.Text);
+        }
+
         #endregion
 
         #region Applying
@@ -202,6 +214,7 @@ namespace Cordyceps.Tests
             new object[] { Slider(2.50m), "2.5" },
             new object[] { Panel("same"), "same" },
             new object[] { Panel(null), "" },
+            new object[] { Formula("-x*2"), "-x*2" },
             new object[] { Toggle(true), "yes" },
             new object[] { List(1), "Mid" },
         };
@@ -384,6 +397,17 @@ namespace Cordyceps.Tests
                 "\"note\":\"Requested 2.7, but the slider holds 3: a slider keeps only what its range and precision allow. " +
                 "Change those with action='config' (min, max, decimals).\"}",
                 SetReply(slider, "Number Slider", "2.7"));
+        }
+
+        [Fact]
+        public void Reply_OfAnExpression_GivesTheFormulaReadBack()
+        {
+            var formula = Formula("x");
+            var change = Plan(formula, "-x*2");
+
+            Assert.Equal(
+                "{\"success\":true,\"id\":\"the-id\",\"type\":\"Expression\",\"value\":\"stored\"}",
+                JsonConvert.SerializeObject(change.Reply("the-id", "Expression", "-x*2", ControlState.OfText("stored"))));
         }
 
         [Fact]

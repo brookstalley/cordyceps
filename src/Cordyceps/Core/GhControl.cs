@@ -8,8 +8,8 @@ using Grasshopper.Kernel.Special;
 namespace Cordyceps.Core
 {
     /// <summary>
-    /// The Grasshopper side of <see cref="IControl"/>: reads and writes a panel, slider, toggle or
-    /// value list. It decides nothing; the rules for setting a control are in
+    /// The Grasshopper side of <see cref="IControl"/>: reads and writes a panel, slider, toggle,
+    /// value list or Expression component. It decides nothing; the rules for setting a control are in
     /// <see cref="ControlChange"/>. UI thread only.
     /// </summary>
     internal sealed class GhControl : IControl
@@ -94,6 +94,17 @@ namespace Cordyceps.Core
                     {
                         Items = list.ListItems.Select(i => (i.Name, i.Expression)).ToList()
                     };
+                    return true;
+
+                case var expression when ExpressionComponent.Is(expression):
+                    control = new GhControl(ControlKind.Expression,
+                        () => ControlState.OfText(ExpressionComponent.Read(expression)),
+                        state =>
+                        {
+                            ExpressionComponent.Write(expression, state.Text);
+                            // The component draws its formula and is as wide as it.
+                            expression.Attributes?.ExpireLayout();
+                        });
                     return true;
 
                 default:
