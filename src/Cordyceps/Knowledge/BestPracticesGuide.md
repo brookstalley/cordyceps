@@ -99,14 +99,14 @@ it before you send it again: the same call gets the same answer, unless the host
 **`unused_argument`**: `error` has a sentence for each name in `unused`.
 
 - **"has no argument 'Y'. It takes …"**: if `error` adds a hint, in brackets after Y or as a sentence
-  after "It takes …", do what it says first. If Y is a misspelling of one it takes, correct it. Otherwise drop it, and if you meant Y for another action
-  (`action='help'` lists what each takes), make that call once this one has succeeded.
-- **"'Y' is not used when 'Z' is given"**: Y and Z do not go together. Send the one you meant, not both.
-  If you meant Y to name one more object, put it in Z's list (`ids`, `moves`) instead.
-- **"'Y' is not used when Z='…'"**: that value of Z is what the call does, and it rules Y out. Keep Z and
-  drop Y. Change Z only if you meant the call to do something else.
-- **"'Y' is not used without 'Z'"**, or `unless Z='…'`: Y needs Z. If you meant Y, send Z as the sentence
-  names it; if not, drop Y.
+  after "It takes …", do what it says first. If Y is a misspelling of one it takes, correct it. Otherwise
+  drop it, and if you meant Y for another action (`action='help'` lists what each takes), make that call
+  once this one has succeeded.
+- **"'Y' is not used when 'Z' is given"**, **"when Z='…'"** or **"unless Z='…'"**: Y and Z, as sent, do
+  not go together. Keep the one that says what you meant, and drop or change the other. A changed value
+  changes what the call does, so change one only if that is what you meant. If you meant Y to name one
+  more object, put it in Z's list (`ids`, `moves`) instead.
+- **"'Y' is not used without 'Z'"**: Y needs Z. If you meant Y, add Z; if not, drop Y.
 - **"'Y' is another name for 'Z'"**: send one of them.
 - **Any other sentence** (the form a batch step takes, or what a kind of object does not use) says what to
   do: do it. A panel, toggle or value list is added without a value, then given one with `set`.
