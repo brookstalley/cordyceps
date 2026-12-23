@@ -111,13 +111,11 @@ applies the text below in one records commit after the wave.
 
 - **`gh_canvas(action='batch')`: several edits in one call, all or nothing** - Takes `steps`, a JSON array of up to 200 `add`, `set`, `connect`, `move` and `group_create` edits with the arguments of the single actions. A `ref` on a new object names it for the later steps of the same call, and `connect` takes `from` and `to` as `OBJECT.PORT`. Every step is checked before the canvas changes, by the code the single actions use. If any cannot be done, nothing is changed: `failed` lists every fault with its `step`, `argument` and `error`, and `notChecked` lists the steps that depended on a refused one. Otherwise the whole batch is one undo step, and `results` has each step's reply with the new objects' real ids. The canvas is solved once at the end; pass `timeout` to wait for it. Refs last for one call only. Scripts and deletes are not batch steps. (#96)
 
-**CHANGELOG, under Fixed:**
-
-- **An edit no longer asks for a recompute of ports whose object is gone** - Deleting an object, or rolling back an edit that had added one, still expired that object's ports when the edit ended. (#174)
+#174 gets no CHANGELOG entry: no action combines the changes that would have shown it.
 
 **Operator verification:**
 
-## VRF-NNN — batch Chunks 01-03 — a batch is all or nothing, and matches the single actions (#96, #174)
+## VRF-NNN — batch Chunks 01-03 — a batch is all or nothing, and matches the single actions (#96)
 
 **Status:** pending
 **Added:** 2026-12-22 (batch)
@@ -156,8 +154,11 @@ compiled and were read in decompiled Grasshopper. None has run.
     (no `undo` in the reply); `group_create` with a colour and members; `move` that group, then the same two
     as one batch with a ref for the group (both answer alike, neither is refused); `gh_wire` `connect`, a connect
     that closes a loop (refused), and `validate`; `gh_document(action='recompute')` reports its solve.
-11. **#174:** add and wire a component, then `delete` it. No error appears in `gh_inspect(action='log')`,
+11. **Deleting still works:** add and wire a component, then `delete` it. No error appears in `gh_inspect(action='log')`,
     and what it fed recomputes.
+12. **Both ends wrong:** a batch with one `connect` step whose `from` names no object and whose `to` names a
+    port `M` does not have. `failed` has two entries for the step, `argument` `from` (`unknown_object`)
+    and `to` (with `availableInputs`). `gh_wire` `connect` with the same ends reports the source alone.
 
 ## Status
 
@@ -211,7 +212,8 @@ Closes #96.
 - shared pieces taken out of the single actions, which call them: building and adding an object, moving,
   creating a group (`src/Cordyceps/Tools/Unified/GhCanvasTool.cs`,
   `src/Cordyceps/Tools/Unified/GhCanvasTool.Groups.cs`), and judging and making a wire
-  (`src/Cordyceps/Tools/Unified/GhWireTool.cs` to new `src/Cordyceps/Core/WirePlanner.cs`).
+  (`src/Cordyceps/Tools/Unified/GhWireTool.cs` to new `src/Cordyceps/Core/WirePlanner.cs`, with the order
+  its ends are judged in `src/Cordyceps/Core/Canvas/WireRules.cs`).
 - `src/Cordyceps/Core/ToolHelpers.cs`: the per-call lookup can hold objects not yet in the document.
 - `src/Cordyceps/Core/SliderConfig.cs` says which argument a refusal is about;
   `src/Cordyceps/Core/ComponentRegistry.cs` can create from a type catalogue already built.

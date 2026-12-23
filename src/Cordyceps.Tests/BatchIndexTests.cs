@@ -247,6 +247,43 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void ALaterRef_ThatIsOnlyTheStartOfAnObjectsDottedNickname_IsNotUsedByThatNickname()
+        {
+            var steps = Steps(@"[
+                {'action':'connect','from':'a.b','to':'COUNT.N'},
+                {'action':'connect','from':'a.c','to':'COUNT.N'},
+                {'action':'add','type':'Panel','x':0,'y':0,'ref':'a'}]");
+            var dependencies = new BatchDependencies(steps);
+
+            // "a.b" is an object; "a.c" is nothing, so its "a" can only be the ref.
+            Assert.Empty(dependencies.UsedTooEarly(steps[0], Index()));
+            Assert.Contains("comes later", Assert.Single(dependencies.UsedTooEarly(steps[1], Index())).Error);
+        }
+
+        [Fact]
+        public void ALaterRef_ThatTwoObjectsHaveForANickname_IsLeftToTheStepsOwnCheck()
+        {
+            var steps = Steps("[{'action':'set','id':'Twin','value':1},{'action':'add','type':'Panel','x':0,'y':0,'ref':'Twin'}]");
+            var index = Index(Pending(New0, 0, null, "Twin", chosen: true), Pending(New1, 0, null, "Twin", chosen: true));
+
+            Assert.Equal(LookupCode.AmbiguousName, Resolve(index, "Twin").Failure.Code);
+            Assert.Empty(new BatchDependencies(steps).UsedTooEarly(steps[0], index));
+        }
+
+        [Fact]
+        public void ADottedNickname_WhoseStartARefusedStepWouldHaveNamed_CannotBeJudged()
+        {
+            // With the refused object there, "a.b" would fit two ways.
+            var steps = Steps("[{'action':'add','type':'?','x':0,'y':0,'ref':'a'},{'action':'connect','from':'a.b','to':'COUNT.N'}]");
+            var dependencies = new BatchDependencies(steps);
+
+            dependencies.Missing(steps[0]);
+            Assert.Equal(new[] { 0 }, dependencies.DependsOn(steps[1]));
+            Assert.False(BatchAddress.TryRead(Index(Pending(New0, 0, "a")), "a.b", out _, out var error));
+            Assert.Equal(LookupCode.AmbiguousName, error.Code);
+        }
+
+        [Fact]
         public void ALaterRef_ThatIsAnObjectsNicknameNow_NamesThatObject()
         {
             var steps = Steps("[{'action':'set','id':'COUNT','value':1},{'action':'add','type':'Panel','x':0,'y':0,'ref':'COUNT'}]");

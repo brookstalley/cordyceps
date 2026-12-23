@@ -69,12 +69,14 @@ namespace Cordyceps.Tools.Unified
             });
 
             return BatchReply.Finish(reply, threw, reason, () =>
-                wait.HasValue && edit?.Scheduling != null ? SolveCoordinator.Await(_context, edit.Scheduling, wait.Value) : null);
+                wait.HasValue && edit?.Scheduling != null ? SolveCoordinator.Await(_context, edit.Scheduling, wait.Value) : null,
+                ex => Core.DebugLog.Error($"gh_canvas batch: the edit was made, but waiting for its solve failed: {ex}"));
 
             bool Note(BatchStep step, Exception ex)
             {
                 threw = step;
                 reason = ex.Message;
+                Core.DebugLog.Error($"gh_canvas batch: step {step.Index} ({step.Action}) threw while it was applied: {ex.Message}");
                 return false;
             }
         }

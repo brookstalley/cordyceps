@@ -75,6 +75,6 @@ namespace Cordyceps.Core.Batch
 
         // A name shared by two objects names something: read as the other half of the address it
         // would be reported as unknown.
-        private static bool Names(Resolution r) => r.IsResolved || r.Failure.Code == LookupCode.AmbiguousName;
+        internal static bool Names(Resolution r) => r.IsResolved || r.Failure.Code == LookupCode.AmbiguousName;
     }
 }

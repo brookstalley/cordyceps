@@ -14,8 +14,9 @@ partial canvas, and a human beside the agent had one undo step per call to press
 undo step, or none is and the reply lists every fault by step.
 
 ### Chunk 01: an edit forgets the ports of an object that is gone
-An edit that removed an object, or rolled back adding one, still expired that object's ports (#174). The
-edit journal now keeps each waiting object with its owner and drops both together. The comment on wire
+An edit that recorded a port and then removed its object, or rolled back adding it, would still have
+expired the port (#174). No action combines the two, so no user met it. The edit journal now keeps each
+waiting object with its owner and drops both together. The comment on wire
 changes says what expires the input: Grasshopper does.
 
 ### Chunk 02: the batch request, its names and its replies, host-free

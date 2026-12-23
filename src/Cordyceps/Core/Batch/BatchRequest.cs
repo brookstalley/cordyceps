@@ -78,22 +78,23 @@ namespace Cordyceps.Core.Batch
 
         /// <summary>
         /// Every existing object the step names, with the argument that names it. For an address this
-        /// is each text it may be naming (<see cref="BatchAddress.ObjectTexts"/>).
+        /// is each text it may be naming (<see cref="BatchAddress.ObjectTexts"/>), beside the whole
+        /// address; anywhere else the two are the same.
         /// </summary>
-        public IEnumerable<(string Argument, string Text)> ObjectTexts()
+        public IEnumerable<(string Argument, string Text, string Whole)> ObjectTexts()
         {
             switch (Kind)
             {
                 case BatchStepKind.Set:
                 case BatchStepKind.Move:
-                    return new[] { ("id", Id) };
+                    return new[] { ("id", Id, Id) };
                 case BatchStepKind.Connect:
-                    return BatchAddress.ObjectTexts(From).Select(t => ("from", t))
-                        .Concat(BatchAddress.ObjectTexts(To).Select(t => ("to", t)));
+                    return BatchAddress.ObjectTexts(From).Select(t => ("from", t, From))
+                        .Concat(BatchAddress.ObjectTexts(To).Select(t => ("to", t, To)));
                 case BatchStepKind.GroupCreate:
-                    return (Ids ?? Array.Empty<string>()).Select(t => ("ids", t));
+                    return (Ids ?? Array.Empty<string>()).Select(t => ("ids", t, t));
                 default:
-                    return Enumerable.Empty<(string, string)>();
+                    return Enumerable.Empty<(string, string, string)>();
             }
         }
     }

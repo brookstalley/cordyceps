@@ -157,4 +157,33 @@ namespace Cordyceps.Core.Canvas
                    (names.Count == 1 ? "Wire from a different object" : "Wire from an object that is not downstream of the target, or disconnect a wire of the loop first");
         }
     }
+
+    /// <summary>In what order the two ends of a wire are judged, and how much of what is wrong with them is said.</summary>
+    public static class WireEnds
+    {
+        /// <summary>
+        /// Ask each question of every end before the next question, so the first fault is the most basic
+        /// thing wrong with the wire. An end that has failed one is asked no more: the later questions
+        /// rest on the earlier answers.
+        /// </summary>
+        /// <param name="ends">The source, then the target.</param>
+        /// <param name="questions">Each answers with what is wrong with an end, or null.</param>
+        /// <param name="everyEnd">False to stop at the first fault; true for one from each end that has one.</param>
+        /// <returns>The faults, in the order of <paramref name="ends"/>; empty when there are none.</returns>
+        public static IReadOnlyList<TFault> Ask<TEnd, TFault>(IReadOnlyList<TEnd> ends, IReadOnlyList<Func<TEnd, TFault>> questions, bool everyEnd)
+            where TFault : class
+        {
+            var faults = new TFault[ends.Count];
+            foreach (var question in questions)
+            {
+                for (int i = 0; i < ends.Count; i++)
+                {
+                    if (faults[i] != null) continue;
+                    faults[i] = question(ends[i]);
+                    if (faults[i] != null && !everyEnd) return new[] { faults[i] };
+                }
+            }
+            return faults.Where(f => f != null).ToList();
+        }
+    }
 }

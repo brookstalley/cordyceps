@@ -88,9 +88,9 @@ throws while being read (`NodeRead.cs`) is reported on its own by the views that
 reader to keep it (`keepUnreadable`), and its exception goes to the log. The listings read at
 `Listing` detail, which loses only the part of an object that threw.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
-case-sensitive nickname; group names in the Groups scope). It also decides the `code` and
+case-sensitive nickname; group names in the Groups scope; inside a batch, a ref too). It also decides the `code` and
 `candidates` of a refusal, which `LookupError.cs` carries to the reply. `WireRules.cs` decides whether a wire
-would close a loop or end at a missing plugin's placeholder; `Core/WirePlanner.cs` is its Grasshopper
+would close a loop or end at a missing plugin's placeholder, and in what order its two ends are judged; `Core/WirePlanner.cs` is its Grasshopper
 side and the one judgement of a wire, for `gh_wire` `connect` and `validate` and a batch's `connect`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and
 `reports` show of a port's values; `DataTreeReader.cs` is the Grasshopper side of both.

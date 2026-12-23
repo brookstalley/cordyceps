@@ -29,6 +29,8 @@ namespace Cordyceps.Tests
 
         private static (BatchStep, IReadOnlyList<int>)[] None => Array.Empty<(BatchStep, IReadOnlyList<int>)>();
 
+        private static void NoFailure(Exception ex) => Assert.Fail($"Nothing waited, or the wait worked: {ex}");
+
         // ---- refused ----
 
         [Fact]
@@ -106,19 +108,23 @@ namespace Cordyceps.Tests
         {
             var edit = "{\"success\":true,\"undo\":\"u\",\"solve\":{\"state\":\"scheduled\"}}";
 
-            var reply = JObject.Parse(BatchReply.Finish(edit, null, null, () => new SolveOutcome(SolveState.OverBudget, 1000)));
+            var reply = JObject.Parse(BatchReply.Finish(edit, null, null, () => new SolveOutcome(SolveState.OverBudget, 1000), NoFailure));
 
             Assert.True((bool)reply["success"]);
             Assert.Equal("over_budget", (string)reply["solve"]["state"]);
             Assert.Equal("u", (string)reply["undo"]);
-            Assert.Equal(edit, BatchReply.Finish(edit, null, null, () => null));
+            Assert.Equal(edit, BatchReply.Finish(edit, null, null, () => null, NoFailure));
         }
 
         [Fact]
         public void AWaitThatFails_LeavesTheBatchASuccess_WithAWarning()
         {
+            var failure = new TimeoutException("the UI thread did not answer");
+            var logged = new List<Exception>();
             var reply = JObject.Parse(BatchReply.Finish("{\"success\":true,\"undo\":\"u\",\"warning\":\"Mind.\"}", null, null,
-                () => throw new TimeoutException("the UI thread did not answer")));
+                () => throw failure, logged.Add));
+
+            Assert.Same(failure, Assert.Single(logged));
 
             Assert.True((bool)reply["success"]);
             Assert.StartsWith("Mind. The edit was made", (string)reply["warning"]);
@@ -129,7 +135,7 @@ namespace Cordyceps.Tests
         public void ARefusal_IsPassedOnAsItIs()
         {
             const string refusal = "{\"success\":false,\"error\":\"pinned elsewhere\",\"code\":\"x\"}";
-            Assert.Equal(refusal, BatchReply.Finish(refusal, null, null, () => throw new InvalidOperationException()));
+            Assert.Equal(refusal, BatchReply.Finish(refusal, null, null, () => throw new InvalidOperationException(), NoFailure));
         }
 
         // ---- rolled back ----
@@ -157,7 +163,7 @@ namespace Cordyceps.Tests
                 }
                 return "{\"success\":true}";
             });
-            var reply = JObject.Parse(BatchReply.Finish(edit, threw, reason, () => throw new InvalidOperationException("a rolled-back edit has no solve to wait for")));
+            var reply = JObject.Parse(BatchReply.Finish(edit, threw, reason, () => throw new InvalidOperationException("a rolled-back edit has no solve to wait for"), NoFailure));
 
             Assert.False(added.InDocument);
             Assert.Equal("original", count.Value);

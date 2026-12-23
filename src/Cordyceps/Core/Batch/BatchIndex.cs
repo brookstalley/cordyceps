@@ -78,21 +78,34 @@ namespace Cordyceps.Core.Batch
             }
         }
 
-        /// <summary>The refused or set-aside steps whose objects <paramref name="step"/> uses; empty when it can be judged.</summary>
+        /// <summary>
+        /// The refused or set-aside steps whose objects <paramref name="step"/> uses; empty when it can be
+        /// judged. For an address that is either reading of it, even when an object has the other: once
+        /// the missing object is there too the address fits both ways, so the step cannot be judged
+        /// without it.
+        /// </summary>
         public IReadOnlyList<int> DependsOn(BatchStep step) =>
             step.ObjectTexts().SelectMany(t => t.Text != null && _missing.TryGetValue(t.Text, out var owners) ? owners : Enumerable.Empty<int>())
                 .Distinct().OrderBy(i => i).ToList();
 
-        /// <summary>The faults of a step that uses the ref of itself or of a later step, where nothing else has that name.</summary>
+        /// <summary>
+        /// The faults of a step that uses the ref of itself or of a later step, where nothing else has that
+        /// name. The part of an address before its last dot is no use of a ref when the whole address
+        /// names something, because <see cref="BatchAddress.TryRead"/> then reads it as that.
+        /// </summary>
         public IReadOnlyList<BatchFault> UsedTooEarly(BatchStep step, IObjectIndex index) =>
             step.ObjectTexts()
                 .Where(t => t.Text != null && _refs.TryGetValue(t.Text, out var owner) && owner >= step.Index
-                            && !ObjectResolver.Resolve(index, t.Text, ResolveScope.Objects).IsResolved)
+                            && !Names(index, t.Text) && !Names(index, t.Whole))
                 .Distinct()
                 .Select(t => BatchFault.Of(t.Argument, LookupError.Named(LookupCode.UnknownObject,
                     _refs[t.Text] == step.Index
                         ? $"'{t.Text}' is this step's own ref; a step can only use an object that an earlier step creates."
                         : $"'{t.Text}' is the ref of step {_refs[t.Text]}, which comes later. Move the step that creates it before this one.")))
                 .ToList();
+
+        // A name two objects share names something too; the step's own check says that it is ambiguous.
+        private static bool Names(IObjectIndex index, string text) =>
+            BatchAddress.Names(ObjectResolver.Resolve(index, text, ResolveScope.Objects));
     }
 }

@@ -122,21 +122,7 @@ namespace Cordyceps.Core
         {
             var source = new End("Source", srcId, srcParam, arguments.Source, arguments.SourcePort, isInput: false);
             var target = new End("Target", tgtId, tgtParam, arguments.Target, arguments.TargetPort, isInput: true);
-            var ends = new[] { source, target };
-
-            // Each question is asked of both ends before the next, so a single refusal is about the
-            // most basic thing wrong with the wire.
-            foreach (var question in new Action<End>[] { end => FindObject(lookup, end), RefusePlaceholder, FindPort })
-            {
-                foreach (var end in ends.Where(e => e.Fault == null))
-                {
-                    question(end);
-                    if (end.Fault == null || everyEnd) continue;
-                    faults = new[] { end.Fault };
-                    return null;
-                }
-            }
-            faults = ends.Where(e => e.Fault != null).Select(e => e.Fault).ToList();
+            faults = WireEnds.Ask(new[] { source, target }, new Func<End, WireFault>[] { end => FindObject(lookup, end), RefusePlaceholder, FindPort }, everyEnd);
             if (faults.Count > 0) return null;
 
             var loop = loops.Check.Find(source.Object.InstanceGuid, target.Object.InstanceGuid);
@@ -171,30 +157,28 @@ namespace Cordyceps.Core
 
             public IGH_DocumentObject Object { get; set; }
             public IGH_Param Port { get; set; }
-            public WireFault Fault { get; set; }
         }
 
-        private static void FindObject(ObjectLookup lookup, End end)
+        // Each question below answers with what is wrong with the end, or null.
+
+        private static WireFault FindObject(ObjectLookup lookup, End end)
         {
-            if (ToolHelpers.TryGetUnprotectedComponent(lookup, end.Id, out var obj, out var error))
-                end.Object = obj;
-            else
-                end.Fault = new WireFault(end.Argument, error.In(end.Argument, end.Label).ToReply());
+            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, end.Id, out var obj, out var error))
+                return new WireFault(end.Argument, error.In(end.Argument, end.Label).ToReply());
+            end.Object = obj;
+            return null;
         }
 
         // Judged before the grips and the ports: a placeholder has both, and none of them works.
         // It has no port names either, so its own refusal is the only useful one.
-        private static void RefusePlaceholder(End end)
-        {
-            if (MissingPlugin.IsPlaceholder(end.Object))
-                end.Fault = new WireFault(end.Argument,
-                    new { success = false, error = $"{end.Label}: {WireRefusal.IsPlaceholder(end.Id, end.Object.Name)}" });
-        }
+        private static WireFault RefusePlaceholder(End end) => MissingPlugin.IsPlaceholder(end.Object)
+            ? new WireFault(end.Argument, new { success = false, error = $"{end.Label}: {WireRefusal.IsPlaceholder(end.Id, end.Object.Name)}" })
+            : null;
 
         // Only a free-floating object can lack a grip; a component's port always has the one for
         // its side. The grip is judged before the port spec: correcting the port name of an
         // object that has no such side would only lead to the second refusal.
-        private static void FindPort(End end)
+        private static WireFault FindPort(End end)
         {
             string error;
             if (end.IsInput)
@@ -203,10 +187,10 @@ namespace Cordyceps.Core
                     error = WireRefusal.TakesNoInput(end.Id, end.Object.Name);
                 else
                     end.Port = ToolHelpers.ResolveParamOnObject(end.Object, end.Spec, isInput: true, "wire", end.PortArgument, out error);
-                if (end.Port != null) return;
+                if (end.Port != null) return null;
 
                 var available = UndoEvents.Inputs(end.Object).Where(ToolHelpers.TakesInput).Select(p => p.Name).ToList();
-                end.Fault = new WireFault(end.PortArgument, new { success = false, error = $"{end.Label}: {error}", availableInputs = available });
+                return new WireFault(end.PortArgument, new { success = false, error = $"{end.Label}: {error}", availableInputs = available });
             }
             else
             {
@@ -214,10 +198,10 @@ namespace Cordyceps.Core
                     error = WireRefusal.GivesNoOutput(end.Id, end.Object.Name);
                 else
                     end.Port = ToolHelpers.ResolveParamOnObject(end.Object, end.Spec, isInput: false, "wire", end.PortArgument, out error);
-                if (end.Port != null) return;
+                if (end.Port != null) return null;
 
                 var available = UndoEvents.Outputs(end.Object).Where(ToolHelpers.GivesOutput).Select(p => p.Name).ToList();
-                end.Fault = new WireFault(end.PortArgument, new { success = false, error = $"{end.Label}: {error}", availableOutputs = available });
+                return new WireFault(end.PortArgument, new { success = false, error = $"{end.Label}: {error}", availableOutputs = available });
             }
         }
     }
