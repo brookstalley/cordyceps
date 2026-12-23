@@ -77,6 +77,9 @@ def ports(text):
 # Move's Geometry is optional and its Motion has a default.
 REQUIRED = {"Line": ("A", "B")}
 
+# SolverState.DefaultHeartbeatStaleAfter, in seconds of the product's clock.
+HEARTBEAT_STALE_AFTER = 5.0
+
 # name, category, subcategory, default nickname, inputs, outputs, deprecated
 CATALOGUE = [
     ("Number Slider", "Params", "Input", "Slider", None, None, False),
@@ -1003,12 +1006,26 @@ class Fake:
             return "off: " + " and ".join(reasons)
         return "on; the last solution was aborted" if self.aborted else None
 
-    def busy(self):
-        if self.solving_since is not None:
-            raise Refusal("Grasshopper is solving; try again when it ends", solving=True, solving_since=self.solving_since, status={})
+    def heartbeat_age(self):
+        """Seconds since the simulated heartbeat last ticked, on the product's clock. The heartbeat runs
+        on the UI thread, which a solve holds, so it stops while one runs."""
+        return (time.time() - self.solving_since) / self.pace if self.solving_since is not None else 0.0
+
+    def ui_blocked(self):
+        """SolverState.Classify: blocked once the heartbeat is older than its stale-after time."""
+        return self.heartbeat_age() > HEARTBEAT_STALE_AFTER
+
+    def busy(self, read=False):
+        """StatusEnvelope.BusyResult, from cached state. A read (outline, tree, status) is refused only
+        once the UI reads as blocked; before that it waits on the UI thread and answers. recompute and
+        sweep refuse as soon as a solve runs."""
+        if (self.ui_blocked() if read else self.solving_since is not None):
+            raise Refusal("Grasshopper is solving a document and the UI thread is busy with it. Wait and retry — this is a "
+                          "busy bridge, not a dead one." if self.ui_blocked() else "Grasshopper is solving a document.",
+                          solving=True, solving_since=self.solving_since, status=self.host_view())
 
     def gh_canvas__outline(self, a):
-        self.busy()
+        self.busy(read=True)
         with self.ui:
             return self.labelled(self.outlined(a))
 
@@ -1232,17 +1249,21 @@ class Fake:
         if "held-probe" in self.faults:
             with self.ui:  # every call waits for the UI thread before its tool runs, so the probe sees the solve end
                 pass
-        solving = self.solving_since is not None
+        return self.host_view()
+
+    def host_view(self):
+        """The probe's reply, read from cached state only."""
+        solving, blocked = self.solving_since is not None, self.ui_blocked()
         document = {**self.document, "name": self.shown()}
         return {"success": True, "healthy": not solving, "hint": "solving" if solving else "ok",
-                "rhino": {"alive": True, "ui": "blocked" if solving else "responsive", "ui_responsive": not solving,
-                          "modal_inferred": self.modal, "last_heartbeat": "", "heartbeat_age_ms": 10},
+                "rhino": {"alive": True, "ui": "blocked" if blocked else "responsive", "ui_responsive": not blocked,
+                          "modal_inferred": self.modal, "last_heartbeat": "", "heartbeat_age_ms": int(self.heartbeat_age() * 1000)},
                 "grasshopper": {"solving": solving, "solving_since": self.solving_since, "document": document,
                                 "solving_document": document if solving else {"name": None, "id": None}},
                 "cordyceps": {"listening": True, "port": 0, "in_flight_requests": 1, "uptime_seconds": 1, "command_count": self.commands}}
 
     def gh_inspect__status(self, a):
-        self.busy()
+        self.busy(read=True)
         with self.ui:
             found = [o for o in self.objects.values() if a.get("category") in (None, o.kind.category)]
             return {"success": True, "summary": self.counts(), "components": [
@@ -1278,7 +1299,7 @@ class Fake:
         return {"success": True, **self.kind(a["component"]).card()}
 
     def gh_inspect__tree(self, a):
-        self.busy()
+        self.busy(read=True)
         with self.ui:
             limit = a.get("limit", 0)
             if limit < 0:

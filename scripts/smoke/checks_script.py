@@ -306,10 +306,30 @@ def solve_completed(ctx):
         ctx.note(f"{what} took {1000 * (time.monotonic() - start):.0f} ms")
 
 
+# The timed solve's length. Reads (outline, tree, status) are refused as busy only once the UI thread
+# has been held longer than the heartbeat's stale-after time, 5 s; before that they wait for the solve.
+# The steps before outline take about 4 s (recompute's timeout=3 and a few calls), and the heartbeat's
+# last tick can come up to 1 s before the solve starts, so the UI reads as blocked by about 6 s. 15 s
+# leaves about 9 s for the wait and the busy outline, so this is not a race.
+BUSY_SOLVE = 15
+
+
+def ui_blocked_before(ctx, deadline):
+    """Poll the probe until the UI reads as blocked, or the solve's time is up; whether it did."""
+    while time.monotonic() < deadline:
+        probe = ctx.inspect("connection")
+        if not probe["grasshopper"]["solving"]:
+            return False
+        if probe["rhino"]["ui"] == "blocked":
+            return True
+        time.sleep(ctx.run.poll * ctx.run.pace)
+    return False
+
+
 @check("solve-busy", "the probe answers during a solve, and a second recompute is refused",
        ["012.probe", "012.busy", "012.recovers", "023.3", "023.4", "023.5a", "021.15"])
 def solve_busy(ctx):
-    slow_chain(ctx, 10)
+    slow_chain(ctx, BUSY_SOLVE)
     ctx.ok(ctx.doc("solver", enabled="true", timeout=60), "solver on")
 
     def timed(call):
@@ -319,8 +339,9 @@ def solve_busy(ctx):
         ctx.expect(seconds < 2, f"the reply took {seconds:.1f}s during a solve")
         return reply
     ctx.at("023.3", more=True)
+    began = time.monotonic()
     late = ctx.doc("recompute", timeout=3)
-    ctx.need(late["solve"]["state"] == "over_budget", f"timeout=3 of a 10 s solve: {late['solve']}")
+    ctx.need(late["solve"]["state"] == "over_budget", f"timeout=3 of a {BUSY_SOLVE} s solve: {late['solve']}")
     ctx.expect("cannot cancel" in late["solve"].get("remedy", "") and not {"errors", "warnings"} & set(late["solve"]),
                f"over budget: {late['solve']}")
     ctx.at("023.5a", "023.3", more=True)
@@ -348,8 +369,25 @@ def solve_busy(ctx):
         ctx.unsure(f"{held}: a second recompute during a solve")
     ctx.at("021.15")
     if running:
-        outline = timed(lambda: ctx.client.call("gh_canvas", "outline"))
-        ctx.expect(outline.get("success") is False and outline.get("solving"), f"outline during a solve: {outline.raw[:200]}")
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            # An outline sent while the UI still reads as responsive waits for the solve on the UI
+            # thread. Recorded, not judged: whether such a read should wait out a long solve is open.
+            early, sent = None, time.monotonic()
+            if ctx.inspect("connection")["rhino"]["ui"] == "responsive":
+                def outline_timed():
+                    start = time.monotonic()
+                    return ctx.client.call("gh_canvas", "outline"), time.monotonic() - start
+                early = pool.submit(outline_timed)
+            if ui_blocked_before(ctx, began + BUSY_SOLVE * ctx.run.pace):
+                outline = timed(lambda: ctx.client.call("gh_canvas", "outline"))
+                ctx.expect(outline.get("success") is False and outline.get("solving"),
+                           f"outline once the UI reads as blocked: {outline.raw[:200]}")
+            else:
+                ctx.unsure("the solve ended before the UI thread read as blocked, so outline's busy reply was not tried")
+            if early is not None:
+                reply, took = early.result()
+                ctx.note(f"an outline sent {(sent - began) / ctx.run.pace:.1f}s into the solve, while the UI read as responsive, "
+                         f"answered after {took / ctx.run.pace:.1f}s with success={reply.get('success')}")
     else:
         ctx.unsure(f"{held}: outline during a solve")
 

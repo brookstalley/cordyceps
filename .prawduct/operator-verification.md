@@ -778,8 +778,11 @@ outline does need real files and real runtime messages.
     it appears under `components` as `ERROR` or `WARNING`, matching outline's `problems`; a healthy
     slider and panel are listed as `OK`, never `DISCONNECTED`. Components read as they did before this
     branch, in the same `{id, name, type, status, message}` shape.
-15. Hold the UI thread with a long solve and call `outline`: it returns the busy result at once
-    instead of waiting.
+15. Hold the UI thread with a long solve (15 s or more) and call `outline` once the UI thread has
+    been held for more than five seconds (`gh_inspect(action='connection')` reads `ui: blocked`):
+    it returns the busy result (`success: false`, `solving: true`) at once instead of waiting. An
+    `outline` sent earlier, while the UI still reads as responsive, waits for the solve and then
+    answers; `tree` and `status` do the same. (`recompute` refuses as soon as any solve runs.)
 16. `outline id='<a group's id>', depth=3` is an error; `outline depth=3` without `id` is an error;
     `outline id='<a group's id>'` shows that group's detail.
 17. `gh_inspect(action='status', category='Params')` returns the sliders, panels and free
