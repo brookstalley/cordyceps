@@ -98,7 +98,7 @@ side and the one judgement of a wire, for `gh_wire` `connect` and `validate` and
 **Core/Batch/** - The host-free half of `gh_canvas batch`: `BatchRequest.cs` reads the steps and
 holds the limits, `BatchAddress.cs` reads `OBJECT.PORT`, `BatchIndex.cs` adds the objects the batch will
 create to what the resolver sees and says which steps depend on a refused one, `BatchCheck.cs`
-decides whether the batch may be applied, and `BatchReply.cs` writes the replies. `Tools/Unified/GhCanvasTool.Batch.cs` checks every step before it opens the one
+decides whether the batch may be applied, and `BatchReply.cs` writes the replies. `Tools/GhCanvasTool.Batch.cs` checks every step before it opens the one
 edit. It builds each new object off the canvas, as `add` does, and checks later steps against that
 object, so nothing predicts what a component will look like. Each step is checked and applied by
 the code of its single action. A new kind of step needs the same: share the single action's check
@@ -135,7 +135,7 @@ the server handling it to `Core/SolverState.cs`, so with two bridges on two port
 **Core/DebugLog.cs** - Centralized logging with Info, Warn, Error, Debug levels. Logs are
 retrievable via `gh_inspect(action='log')`.
 
-## Tool classes (`Tools/Unified/`)
+## Tool classes (`Tools/`)
 
 Each tool class is marked with `[McpServerToolType]` and contains a single method marked with
 `[McpServerTool]`. The method name is converted to snake_case for the MCP tool name (e.g.,

@@ -9,10 +9,10 @@ using Grasshopper;
 using Grasshopper.Kernel;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified inspect tool - diagnostic and inspection operations
+    /// Inspect tool - diagnostic and inspection operations
     /// </summary>
     [McpServerToolType]
     public partial class GhInspectTool

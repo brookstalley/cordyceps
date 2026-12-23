@@ -9,10 +9,10 @@ using Grasshopper;
 using Grasshopper.Kernel;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified wire tool - connection operations (connect, disconnect, list, validate, clear)
+    /// Wire tool - connection operations (connect, disconnect, list, validate, clear)
     /// </summary>
     [McpServerToolType]
     public class GhWireTool

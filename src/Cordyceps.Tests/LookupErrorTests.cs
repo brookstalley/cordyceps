@@ -374,7 +374,7 @@ namespace Cordyceps.Tests
         [InlineData("src/Cordyceps/Knowledge/CommonErrorsGuide.md")]
         public void EveryCode_IsWrittenDown(string document)
         {
-            var text = File.ReadAllText(Path.Combine(RepoRoot(), document));
+            var text = File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), document));
 
             var missing = EveryCode().Where(c => !text.Contains($"`{c}`") && !text.Contains($"`code: \"{c}\"`")).ToList();
             Assert.True(missing.Count == 0, $"{document} does not list: {string.Join(", ", missing)}");
@@ -385,7 +385,7 @@ namespace Cordyceps.Tests
         [InlineData("src/Cordyceps/Knowledge/CommonErrorsGuide.md")]
         public void EveryDocumentAndArgumentCode_IsWrittenDown(string document)
         {
-            var text = File.ReadAllText(Path.Combine(RepoRoot(), document));
+            var text = File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), document));
 
             Assert.All(typeof(DocumentCode).GetFields().Concat(typeof(ArgumentCode).GetFields()), f => Assert.Contains($"| `{f.GetRawConstantValue()}` |", text));
         }
@@ -393,7 +393,7 @@ namespace Cordyceps.Tests
         [Fact]
         public void EveryDocumentAndArgumentCode_IsInTheServerInstructions()
         {
-            var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
+            var instructions = File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
 
             Assert.All(typeof(DocumentCode).GetFields().Concat(typeof(ArgumentCode).GetFields()), f => Assert.Contains($"code {f.GetRawConstantValue()}:", instructions));
         }
@@ -401,8 +401,8 @@ namespace Cordyceps.Tests
         [Fact]
         public void TheServerInstructions_PointAtTheWorkingMethod_AndOnlyAtGuidesThatExist()
         {
-            var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
-            var registry = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "Resources", "ResourceRegistry.cs"));
+            var instructions = File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
+            var registry = File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps", "Resources", "ResourceRegistry.cs"));
 
             Assert.Contains("HOW TO WORK: gh://docs/best-practices", instructions);
             Assert.All(Regex.Matches(instructions, @"gh://docs/[a-z-]+").Select(m => m.Value).Distinct(),
@@ -413,7 +413,7 @@ namespace Cordyceps.Tests
         public void TheWorkingMethod_SaysWhatToDoForEveryCode()
         {
             // The method's recovery table is where an agent branches on a refusal; a code missing from it has no next step.
-            var guide = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "Knowledge", "BestPracticesGuide.md"));
+            var guide = File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps", "Knowledge", "BestPracticesGuide.md"));
             var table = string.Join("\n", guide.Split('\n').SkipWhile(l => !l.StartsWith("| `code` |", StringComparison.Ordinal))
                 .TakeWhile(l => l.StartsWith("|", StringComparison.Ordinal)));
             var codes = new[] { typeof(LookupCode), typeof(DocumentCode), typeof(ArgumentCode) }
@@ -426,7 +426,7 @@ namespace Cordyceps.Tests
         [Fact]
         public void EveryCodeOfARefusedName_IsInTheToolHelp_AndTheServerInstructions()
         {
-            var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
+            var instructions = File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
 
             // unresolved_ids is of a list, not a name; the tools that take such lists say it themselves.
             foreach (var code in typeof(LookupCode).GetFields().Select(f => (string)f.GetRawConstantValue()).Where(c => c != LookupCode.UnresolvedIds))
@@ -440,7 +440,7 @@ namespace Cordyceps.Tests
         public void OnlyTheTwoVocabulariesWriteACode()
         {
             // A code written anywhere else would be in neither document, and nothing would say so.
-            var root = Path.Combine(RepoRoot(), "src", "Cordyceps");
+            var root = Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps");
             var writers = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
                 .Select(path => (Name: Path.GetRelativePath(root, path).Replace('\\', '/'), path))
                 .Where(f => !f.Name.StartsWith("obj/", StringComparison.Ordinal) && !f.Name.StartsWith("bin/", StringComparison.Ordinal))
@@ -454,14 +454,6 @@ namespace Cordyceps.Tests
                 "Core/JsonRpcEnvelope.cs", // JSON-RPC's own error.code, a number
                 "Core/Naming/TypeNameRule.cs"
             }, writers);
-        }
-
-        private static string RepoRoot()
-        {
-            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-                if (File.Exists(Path.Combine(dir.FullName, "src", "Cordyceps", "Cordyceps.csproj")))
-                    return dir.FullName;
-            throw new InvalidOperationException($"No src/Cordyceps/Cordyceps.csproj above {AppContext.BaseDirectory}: this test reads the repository's documents.");
         }
     }
 }

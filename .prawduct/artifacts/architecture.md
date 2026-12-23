@@ -62,7 +62,7 @@ separate because MCP clients are separate applications.
 |---|---|---|---|
 | `McpServer` | JSON-RPC over Streamable HTTP; tool discovery by reflection; status block on every reply | Server lifecycle state (`ServerState`), in-flight request set, command counters | Touch Grasshopper or Rhino off the UI thread; throw a tool failure across the MCP boundary as a protocol error |
 | `GrasshopperContext` | The single marshal onto the UI thread, and the `Edit` entry point for canvas changes | The static `DocumentLock` serializing all document work across every server instance | Run a canvas change outside `Edit` (`sweep` is the one exception: `docs/architecture.md`); re-marshal from the UI thread (re-entrant calls run inline) |
-| Tool classes (`Tools/Unified/*`) | Seven tools, one `action`-dispatched method each | Nothing durable; per-call state only (except the static snapshot store, below) | Mutate before every input is resolved and validated |
+| Tool classes (`Tools/*`) | Seven tools, one `action`-dispatched method each | Nothing durable; per-call state only (except the static snapshot store, below) | Mutate before every input is resolved and validated |
 | `Core/Edits` | One Grasshopper undo step per call; roll back on throw | The per-call `EditTransaction` journal | Record after mutating; leave the solver paused after commit |
 | `SolveCoordinator` + `SolutionWatcher` + `SolverState` | Start solves (scheduled, never `NewSolution`); observe solution events; derive liveness | Per-document solve state and the UI heartbeat | Hold the document lock while Grasshopper solves |
 | `CordycepsComponent` | The human-visible handle: port and log-level inputs, status outputs | The port → server map | Start two servers on one port |

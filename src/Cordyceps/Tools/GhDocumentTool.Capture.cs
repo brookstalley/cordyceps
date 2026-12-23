@@ -16,7 +16,7 @@ using Rhino.Display;
 
 #pragma warning disable CA1416
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     public partial class GhDocumentTool
     {

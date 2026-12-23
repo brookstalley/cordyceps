@@ -10,7 +10,7 @@ using Grasshopper.Kernel;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
     /// gh_inspect(action='tree'): branch paths and item counts for outputs or inputs, read from the

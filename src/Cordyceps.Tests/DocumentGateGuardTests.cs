@@ -25,7 +25,7 @@ namespace Cordyceps.Tests
             ["Core/SolveCoordinator.cs"] = (2, "finds, by id, the document whose solve a call has just waited for"),
             ["Core/SolutionWatcher.cs"] = (4, "watches every open document's solves; changes none"),
             ["CordycepsComponent.cs"] = (1, "the heartbeat caches the focused document's id, name and file for the status block"),
-            ["Tools/Unified/GhDocumentTool.cs"] = (1, "revert swaps documents in the server, after the gate gave it the current one"),
+            ["Tools/GhDocumentTool.cs"] = (1, "revert swaps documents in the server, after the gate gave it the current one"),
         };
 
         // The member names alone, so a "using static", an alias of Instances, or an expression
@@ -56,7 +56,7 @@ namespace Cordyceps.Tests
             var inTools = Count(PinIgnored).Where(kv => kv.Key.StartsWith("Tools/", StringComparison.Ordinal))
                 .ToDictionary(kv => kv.Key, kv => kv.Value);
 
-            Assert.Equal(new Dictionary<string, int> { ["Tools/Unified/GhDocumentTool.cs"] = 1 }, inTools);
+            Assert.Equal(new Dictionary<string, int> { ["Tools/GhDocumentTool.cs"] = 1 }, inTools);
         }
 
         [Theory]
@@ -76,7 +76,7 @@ namespace Cordyceps.Tests
 
         private static Dictionary<string, int> Count(Regex pattern)
         {
-            var root = Path.Combine(RepoRoot(), "src", "Cordyceps");
+            var root = Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps");
             var result = new Dictionary<string, int>();
             foreach (var path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             {
@@ -97,14 +97,6 @@ namespace Cordyceps.Tests
             // the canvas should fail and be looked at rather than be skipped.
             var code = Regex.Replace(source, @"(?<!:)//.*", "");
             return pattern.Matches(Repaint.Replace(code, "")).Count;
-        }
-
-        private static string RepoRoot()
-        {
-            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-                if (File.Exists(Path.Combine(dir.FullName, "src", "Cordyceps", "Cordyceps.csproj")))
-                    return dir.FullName;
-            throw new InvalidOperationException($"No src/Cordyceps/Cordyceps.csproj above {AppContext.BaseDirectory}: this test reads the plugin's source.");
         }
     }
 }

@@ -18,10 +18,10 @@ using Rhino.Display;
 
 #pragma warning disable CA1416
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified document tool - document operations, solver control, undo/redo, snapshots
+    /// Document tool - document operations, solver control, undo/redo, snapshots
     /// </summary>
     [McpServerToolType]
     public partial class GhDocumentTool

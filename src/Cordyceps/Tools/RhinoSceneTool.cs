@@ -8,10 +8,10 @@ using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified Rhino scene tool - object management, layers, visibility
+    /// Rhino scene tool - object management, layers, visibility
     /// </summary>
     [McpServerToolType]
     public partial class RhinoSceneTool

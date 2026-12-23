@@ -13,10 +13,10 @@ using Grasshopper.Kernel.Special;
 using Newtonsoft.Json;
 using Rhino;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified canvas tool - component operations, value adjustments, and group management
+    /// Canvas tool - component operations, value adjustments, and group management
     /// </summary>
     [McpServerToolType]
     public partial class GhCanvasTool

@@ -13,10 +13,10 @@ using Rhino.DocObjects;
 using Rhino.Geometry;
 using Rhino.Render;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified Rhino render tool - viewport, camera, display modes
+    /// Rhino render tool - viewport, camera, display modes
     /// </summary>
     [McpServerToolType]
     public partial class RhinoRenderTool

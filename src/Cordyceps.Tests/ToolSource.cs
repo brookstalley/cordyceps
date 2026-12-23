@@ -91,7 +91,7 @@ namespace Cordyceps.Tests
         /// <summary>The seven tools, by class.</summary>
         public static IReadOnlyList<ToolSource> All()
         {
-            var tools = Directory.EnumerateFiles(Path.Combine(RepoRoot(), "src", "Cordyceps", "Tools", "Unified"), "*.cs")
+            var tools = Directory.EnumerateFiles(Path.Combine(RepoRoot(), "src", "Cordyceps", "Tools"), "*.cs")
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .GroupBy(path => Path.GetFileName(path).Split('.')[0])
                 .Select(files => new ToolSource(files.Key, string.Join("\n", files.Select(File.ReadAllText))))

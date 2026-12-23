@@ -56,7 +56,7 @@ namespace Cordyceps.Prompts
                     new PromptArgument { Name = "geometry_type", Description = "Type of geometry to create (circle, box, curve, surface)", Required = true },
                     new PromptArgument { Name = "parameter_count", Description = "Number of input parameters to create", Required = false }
                 },
-                Template = LoadEmbeddedPrompt("Knowledge.Prompts.CreateParametricGeometry.md")
+                Template = LoadEmbeddedPrompt("Knowledge.PromptTemplates.CreateParametricGeometry.md")
             });
 
             RegisterPrompt(new PromptDefinition
@@ -67,7 +67,7 @@ namespace Cordyceps.Prompts
                 {
                     new PromptArgument { Name = "component_id", Description = "ID of the component with errors", Required = false }
                 },
-                Template = LoadEmbeddedPrompt("Knowledge.Prompts.DebugDataMismatch.md")
+                Template = LoadEmbeddedPrompt("Knowledge.PromptTemplates.DebugDataMismatch.md")
             });
 
             RegisterPrompt(new PromptDefinition
@@ -79,7 +79,7 @@ namespace Cordyceps.Prompts
                     new PromptArgument { Name = "language", Description = "Script language: 'csharp' or 'python'", Required = true },
                     new PromptArgument { Name = "purpose", Description = "Brief description of what the script should do", Required = false }
                 },
-                Template = LoadEmbeddedPrompt("Knowledge.Prompts.SetupScriptComponent.md")
+                Template = LoadEmbeddedPrompt("Knowledge.PromptTemplates.SetupScriptComponent.md")
             });
 
             RegisterPrompt(new PromptDefinition
@@ -87,7 +87,7 @@ namespace Cordyceps.Prompts
                 Name = "optimize_canvas",
                 Description = "Workflow for analyzing and optimizing Grasshopper canvas performance",
                 Arguments = new List<PromptArgument>(),
-                Template = LoadEmbeddedPrompt("Knowledge.Prompts.OptimizeCanvas.md")
+                Template = LoadEmbeddedPrompt("Knowledge.PromptTemplates.OptimizeCanvas.md")
             });
 
             RegisterPrompt(new PromptDefinition
@@ -98,7 +98,7 @@ namespace Cordyceps.Prompts
                 {
                     new PromptArgument { Name = "goal", Description = "What the definition should accomplish", Required = true }
                 },
-                Template = LoadEmbeddedPrompt("Knowledge.Prompts.PlanDefinition.md")
+                Template = LoadEmbeddedPrompt("Knowledge.PromptTemplates.PlanDefinition.md")
             });
         }
 

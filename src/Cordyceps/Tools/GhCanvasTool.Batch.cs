@@ -13,7 +13,7 @@ using Grasshopper.Kernel.Special;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
     /// <c>batch</c>: several edits as one call and one undo step. Every step is checked before the

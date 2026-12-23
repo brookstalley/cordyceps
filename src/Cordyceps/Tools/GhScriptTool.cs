@@ -12,10 +12,10 @@ using Grasshopper.Kernel.Parameters;
 using Microsoft.CSharp.RuntimeBinder;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified script tool - script component operations (get, set, configure, info)
+    /// Script tool - script component operations (get, set, configure, info)
     /// </summary>
     [McpServerToolType]
     public class GhScriptTool

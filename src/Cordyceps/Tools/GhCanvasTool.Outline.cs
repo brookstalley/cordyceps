@@ -4,7 +4,7 @@ using Cordyceps.Core;
 using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
     /// gh_canvas(action='outline'): thin glue. The argument rules live in

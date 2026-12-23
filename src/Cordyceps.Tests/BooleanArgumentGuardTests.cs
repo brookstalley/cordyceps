@@ -98,16 +98,8 @@ public class BooleanArgumentGuardTests
     }
 
     private static List<(string File, string Source)> ToolSources() =>
-        Directory.EnumerateFiles(Path.Combine(RepoRoot(), "src", "Cordyceps", "Tools"), "*.cs", SearchOption.AllDirectories)
+        Directory.EnumerateFiles(Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps", "Tools"), "*.cs", SearchOption.AllDirectories)
             .OrderBy(path => path, StringComparer.Ordinal)
             .Select(path => (Path.GetFileName(path), Regex.Replace(File.ReadAllText(path), @"(?<!:)//.*", "")))
             .ToList();
-
-    private static string RepoRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "src", "Cordyceps", "Cordyceps.csproj")))
-                return dir.FullName;
-        throw new InvalidOperationException($"No src/Cordyceps/Cordyceps.csproj above {AppContext.BaseDirectory}: this test reads the plugin's source.");
-    }
 }
