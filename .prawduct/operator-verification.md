@@ -1329,7 +1329,7 @@ pre-release were not, because they publish. Loading the built plugin needs Rhino
 7. Optional, Windows (Git Bash): step 2 builds and uploads from the temporary worktree.
 8. At the next stable release, on `main` after the pull: `./scripts/release.sh publish X.Y.Z --dry-run`
    reports that tag `vX.Y.Z` is free or already at the release commit, and the real `publish` puts
-   the tag on that commit (`git ls-remote --tags origin vX.Y.Z*`).
+   the tag on that commit (`git ls-remote --tags origin 'vX.Y.Z*'`).
 
 ## VRF-034 — smoke-harness Chunks 01–03 — the first live run of the smoke harness
 
