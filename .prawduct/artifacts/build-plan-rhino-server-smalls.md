@@ -97,7 +97,8 @@ Critic mode: one `cumulative` review at the end; Chunk 07 is `cumulative-final`.
      rule. `LayerTable.Delete` is documented to fail for the
      current layer and for one with active geometry on it. For layers below it, the documentation of
      `rhinoscriptsyntax.DeleteLayer`, which makes the same call, says: "Any layers that are children of
-     the specified layer will also be removed if they are also empty."
+     the specified layer will also be removed if they are also empty." `Layer.GetChildren(true)` is
+     documented to return layers at every depth; `IsChildOf` has no documentation, so it is not used.
   5. `LightTable.FindId` returns null for a deleted light and for an object that is not a light.
 - **Level:** High for the decisions and replies; Medium for what Rhino refuses in practice, which only
   a live run shows.
@@ -288,7 +289,7 @@ correctly are facts of the running host, taken here from the SDK's documentation
    **Layers below it:** make `P`, `P::Empty` and `P::Full`, with a box on `P` and one on `P::Full`.
    `layer_delete name='P'`, with `deleteObjects` `'true'` and then `'false'`, answers `success: false` naming
    `P::Full` (1 object) and nothing has changed. Move that box to a new `P::Empty::Deep`: the same, naming
-   `P::Empty::Deep` (RhinoCommon does not document that `IsChildOf` sees every depth). Delete that box, lock `P::Empty`, make `P::Full`
+   `P::Empty::Deep`. Delete that box, lock `P::Empty`, make `P::Full`
    the current layer and run it with `'true'`: record whether Rhino deletes the locked layer; the expected
    reply is `success: true` with all three in `childLayersDeleted`, and the panel shows none. Then confirm
    the premise by hand: with a box on a child layer, does Rhino itself refuse to delete the parent

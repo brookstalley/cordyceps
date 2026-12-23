@@ -214,14 +214,17 @@ namespace Cordyceps.Tools.Unified
                 var objectsOnLayer = (doc.Objects.FindByLayer(targetLayer) ?? Array.Empty<RhinoObject>())
                     .Where(obj => !obj.IsDeleted).ToArray();
 
+                // Every layer below this one, at any depth: Rhino deletes the empty ones with it.
+                var layersBelow = (targetLayer.GetChildren(true) ?? Array.Empty<Layer>()).Where(l => !l.IsDeleted).ToList();
+                var going = layersBelow.Select(l => l.Index).Append(layerIndex).ToHashSet();
+
                 // Resolve everything BEFORE mutating anything, so a doomed delete (e.g. the only
                 // layer, or the current layer with nowhere to go) fails cleanly with no side
                 // effects. A valid destination/current-layer replacement must not be the target,
                 // not deleted, and not a descendant of the target (descendants get deleted with
                 // it). Prefer an unlocked layer; SetCurrentLayerIndex normalizes the mode anyway.
                 var currentLayer = doc.Layers.CurrentLayer;
-                bool currentNeedsReplacement =
-                    currentLayer.Index == layerIndex || currentLayer.IsChildOf(targetLayer);
+                bool currentNeedsReplacement = going.Contains(currentLayer.Index);
                 bool needDestination =
                     currentNeedsReplacement || (!deleteObjects && objectsOnLayer.Length > 0);
 
@@ -229,9 +232,9 @@ namespace Cordyceps.Tools.Unified
                 if (needDestination)
                 {
                     destLayer = doc.Layers.FirstOrDefault(l =>
-                            l.Index != layerIndex && !l.IsDeleted && !l.IsChildOf(targetLayer) && !l.IsLocked)
+                            !going.Contains(l.Index) && !l.IsDeleted && !l.IsLocked)
                         ?? doc.Layers.FirstOrDefault(l =>
-                            l.Index != layerIndex && !l.IsDeleted && !l.IsChildOf(targetLayer));
+                            !going.Contains(l.Index) && !l.IsDeleted);
 
                     if (destLayer == null)
                         return ToolHelpers.ErrorResponse(
@@ -255,8 +258,8 @@ namespace Cordyceps.Tools.Unified
                         return LayerReplies.DeleteRefused(layerName, blocked, objectsOnLayer.Length);
                 }
 
-                // Rhino deletes the empty layers below this one with it, and refuses when one holds objects.
-                var below = doc.Layers.Where(l => !l.IsDeleted && l.IsChildOf(targetLayer))
+                // Rhino refuses to delete a layer when one below it holds objects.
+                var below = layersBelow
                     .Select(l => (l.Index, l.FullPath, Linked: l.IsReference,
                         Objects: (doc.Objects.FindByLayer(l) ?? Array.Empty<RhinoObject>()).Count(obj => !obj.IsDeleted)))
                     .ToList();
