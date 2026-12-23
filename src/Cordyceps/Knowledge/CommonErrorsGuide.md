@@ -9,6 +9,7 @@
 | "'X' matches N component types…" (`code: "ambiguous_name"`) | Several installed types share the name — often a component and a parameter (`Circle`, `Line`), or two plugins. Nothing was created | Pass the `use` value of the one you mean from `matches` (e.g. `Curve/Circle`, `Params/Circle`), or its GUID |
 | "No installed category is named 'X'…" (`code: "unknown_category"`) | The `Category/...` part names a ribbon tab that isn't installed | Check the spelling against `gh_inspect(action='categories')`; the plugin may not be loaded |
 | "No installed component type has the GUID …" (`code: "guid_not_installed"`) | The plugin providing it isn't loaded | Install/load the plugin, or find an installed equivalent with `search` |
+| An empty type (`code: "type_required"`), or a type that was found but not created (`code: "not_instantiated"`) | No `type` was given; or Grasshopper could not create an object of the type, usually because its plugin failed | Pass a type; or try the type by hand in Grasshopper, and check `gh_inspect(action='log')` |
 | Response has `deprecated: true` and a `warning` | The only type with that name is deprecated, so it was used | Usually fine; to use the replacement, add `upgradeTo` / `upgradeToGuid` instead |
 | `gh_inspect(action='status')` lists an object as `UNREADABLE`, `gh_canvas(action='outline')` lists one as `unreadable: …`, or a reply has `unread` | An object on the canvas (usually from a third-party plugin) threw while it was being read; `message` in `status`, `error` in `trace`, has what it said. Its health and what feeds it are unknown. `status` and `outline` still report every other object in full, except that `outline` leaves out the wires into that object, so what feeds it may be shown as unconnected or as an end. A `trace` is **not** complete: it leaves out the wires into that object, so upstream it stops there, and downstream it misses that object and everything only it leads to. `unread` in `trace` also counts wires that could not be placed. `gh_inspect` `disconnected` and `reports`, and `gh_wire(action='list')`, list everything else and name such objects in `unread`; `tree` gives that one target an error. `gh_canvas` `find`, `list` and `validate` still fail whole, with only the plugin's own error text and no object named; so do `group_list`, `zoom` and `gh_document(action='capture_canvas')` when what throws is the object's position. `gh_inspect(action='log')` has the full exception | Look at that object in Grasshopper: update or replace it. When `find`, `list` or `validate` fails with an error you cannot place, run `gh_inspect(action='status')`: an `UNREADABLE` object there is the likely cause. Do not take a short `trace` as proof that nothing depends on an object. |
 | A `trace` reply has `depthLimit` | The trace stopped 51 wires from its start and there is more beyond | Run `trace` again from the objects it names |
@@ -25,6 +26,29 @@ because that cuts the port's wires: `gh_canvas zoomable` with `operation='remove
 below the current count, and `gh_script set`/`configure` when the new `RunScript` signature or
 `inputs`/`outputs` drop or rename a port. The same actions accept a unique default nickname when
 they only add or keep ports; every other action accepts them.
+
+The reply says the same as data, so you do not have to read it out of the sentence:
+
+```json
+{ "success": false, "error": "'Pt' is the nickname of 2 objects: …", "code": "ambiguous_name",
+  "candidates": [ { "id": "1a2b3c4d-…", "nickname": "Pt", "type": "Point" }, … ] }
+```
+
+| `code` | What happened | What to do |
+|--------|---------------|------------|
+| `ambiguous_name` | The text fits several objects | Pick one of `candidates` and pass its `id` |
+| `unknown_object` | Nothing has that name or id | `candidates` holds near misses, if any. Check one is what you meant before you pass its `id`; otherwise use `outline` or `find` |
+| `default_nickname` | You named what a call removes by a name every new object gets | Pass the `id` of the one you mean from `candidates` |
+| `uncertain_nickname` | You named what a call removes by nickname, and another object's nickname cannot be read | The first of `candidates` is the one known to have the name; pass its `id`. Those with `nickname: null` could not be read |
+| `wrong_kind` | A group's id where the action takes components, or the reverse | Pass the other kind; nothing to pick from |
+| `id_required` | The id was empty or missing | Pass one |
+| `unresolved_ids` | Some ids of a list that is all-or-nothing (`group_create`, `group_add`, `group_remove`, `outline group=[…]`) did not resolve | Fix each entry in `unresolved` (`{index, id, error, code, candidates}`) and resend the whole list |
+
+Each candidate is an object the action accepts, and `candidates` is `[]` when there is none to offer.
+At most 10 are listed, and `candidatesOmitted` counts the rest. `gh_wire` adds `argument` (`sourceId`
+or `targetId`) to say which name was refused. When one call takes several ids and does what it can
+(`delete`, `move`, `preview`, `enable`, bulk `connect`), look in each failed entry of `results`;
+`gh_inspect tree` lists them in `unresolved`. An error with no `code` is not about an object's name.
 
 | Error | Cause | Fix |
 |-------|-------|-----|

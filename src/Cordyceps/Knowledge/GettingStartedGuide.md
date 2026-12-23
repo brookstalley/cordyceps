@@ -140,6 +140,8 @@ one exception is `gh_document`, whose `id` is a document's full id):
 
 A nickname two objects share acts on nothing: the error lists both ids
 (`'Pt' is the nickname of 2 objects: 1a2b3c4d Point, 5e6f7a8b Point; name one by its id`). A near miss gets `Did you mean`.
+The reply has the same as data: `code` and `candidates`, each with the `id` to pass (see
+`gh://docs/common-errors`).
 On `group_*` actions and `group=`, `id` names a **group** by its exact name, GUID or prefix; a group's
 name does not work as an object id elsewhere (the error says so and gives the group's id).
 

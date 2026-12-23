@@ -87,7 +87,7 @@ document_closed`, plus `scheduled` for a solve an edit or `clear` started withou
 ## Constraints
 
 - **Ids resolve exactly or not at all.** A name that fits two things acts on nothing and the error
-  lists the candidates. Removal actions never resolve a default nickname or the default group
+  lists the candidates, also as data (`api-contract.md` → Codes). Removal actions never resolve a default nickname or the default group
   name `Group`.
 - **Validate, then mutate.** Every input is resolved and validated before the first change; a parse
   failure is an error, never an empty collection (`.claude/rules/learnings/core.md`).

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Cordyceps.Core;
 using Cordyceps.Core.Canvas;
 using Cordyceps.Core.Naming;
@@ -330,6 +332,52 @@ namespace Cordyceps.Tests
             var type = TypeNameRule.ErrorPayload(new TypeResolution { Kind = TypeResolutionKind.Ambiguous, Text = "Circle" });
 
             Assert.Equal(type["code"], LookupCode.AmbiguousName);
+        }
+
+        // Every code a reply can carry: the constants, and what each kind of type refusal writes.
+        private static IEnumerable<string> EveryCode() =>
+            typeof(LookupCode).GetFields().Select(f => (string)f.GetRawConstantValue())
+                .Concat(Enum.GetValues<TypeResolutionKind>().Select(k =>
+                    (string)TypeNameRule.ErrorPayload(new TypeResolution { Kind = k, Text = "X" }, message: "m")["code"]))
+                .Distinct();
+
+        [Theory]
+        [InlineData(".prawduct/artifacts/api-contract.md")]
+        [InlineData("src/Cordyceps/Knowledge/CommonErrorsGuide.md")]
+        public void EveryCode_IsWrittenDown(string document)
+        {
+            var text = File.ReadAllText(Path.Combine(RepoRoot(), document));
+
+            var missing = EveryCode().Where(c => !text.Contains($"`{c}`") && !text.Contains($"`code: \"{c}\"`")).ToList();
+            Assert.True(missing.Count == 0, $"{document} does not list: {string.Join(", ", missing)}");
+        }
+
+        [Fact]
+        public void OnlyTheTwoVocabulariesWriteACode()
+        {
+            // A code written anywhere else would be in neither document, and nothing would say so.
+            var root = Path.Combine(RepoRoot(), "src", "Cordyceps");
+            var writers = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+                .Select(path => (Name: Path.GetRelativePath(root, path).Replace('\\', '/'), path))
+                .Where(f => !f.Name.StartsWith("obj/", StringComparison.Ordinal) && !f.Name.StartsWith("bin/", StringComparison.Ordinal))
+                .Where(f => Regex.IsMatch(File.ReadAllText(f.path), @"\[""code""\]\s*=|new\s*\{[^}]*\bcode\s*="))
+                .Select(f => f.Name)
+                .OrderBy(n => n, StringComparer.Ordinal);
+
+            Assert.Equal(new[]
+            {
+                "Core/Canvas/LookupError.cs",
+                "Core/JsonRpcEnvelope.cs", // JSON-RPC's own error.code, a number
+                "Core/Naming/TypeNameRule.cs"
+            }, writers);
+        }
+
+        private static string RepoRoot()
+        {
+            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+                if (File.Exists(Path.Combine(dir.FullName, "src", "Cordyceps", "Cordyceps.csproj")))
+                    return dir.FullName;
+            throw new InvalidOperationException($"No src/Cordyceps/Cordyceps.csproj above {AppContext.BaseDirectory}: this test reads the repository's documents.");
         }
     }
 }
