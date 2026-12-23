@@ -14,7 +14,7 @@ namespace Cordyceps.Tools.Unified
     {
         #region Settings Actions
 
-        private string ActionSettings(string style, string colorTop, string colorBottom, string transparent)
+        private string ActionSettings(string style, string colorTop, string colorBottom, bool? transparent)
         {
             return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "settings", () =>
             {
@@ -55,11 +55,9 @@ namespace Cordyceps.Tools.Unified
                     modified.Add("colorBottom");
                 }
 
-                if (!string.IsNullOrEmpty(transparent))
+                if (transparent.HasValue)
                 {
-                    if (!bool.TryParse(transparent, out var val))
-                        return ToolHelpers.ErrorResponse($"Invalid transparent: {transparent}");
-                    rs.TransparentBackground = val;
+                    rs.TransparentBackground = transparent.Value;
                     modified.Add("transparent");
                 }
 
@@ -77,7 +75,7 @@ namespace Cordyceps.Tools.Unified
             }));
         }
 
-        private string ActionGround(string enabled, double altitude, string autoAltitude, string shadowOnly, string material)
+        private string ActionGround(bool? enabled, double altitude, bool? autoAltitude, bool? shadowOnly, string material)
         {
             return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "ground", () =>
             {
@@ -88,11 +86,9 @@ namespace Cordyceps.Tools.Unified
                 var gp = rhinoDoc.RenderSettings.GroundPlane;
                 var modified = new List<string>();
 
-                if (!string.IsNullOrEmpty(enabled))
+                if (enabled.HasValue)
                 {
-                    if (!bool.TryParse(enabled, out var val))
-                        return ToolHelpers.ErrorResponse($"Invalid groundEnabled: {enabled}");
-                    gp.Enabled = val;
+                    gp.Enabled = enabled.Value;
                     modified.Add("groundEnabled");
                 }
 
@@ -102,19 +98,15 @@ namespace Cordyceps.Tools.Unified
                     modified.Add("groundAltitude");
                 }
 
-                if (!string.IsNullOrEmpty(autoAltitude))
+                if (autoAltitude.HasValue)
                 {
-                    if (!bool.TryParse(autoAltitude, out var val))
-                        return ToolHelpers.ErrorResponse($"Invalid autoAltitude: {autoAltitude}");
-                    gp.AutoAltitude = val;
+                    gp.AutoAltitude = autoAltitude.Value;
                     modified.Add("autoAltitude");
                 }
 
-                if (!string.IsNullOrEmpty(shadowOnly))
+                if (shadowOnly.HasValue)
                 {
-                    if (!bool.TryParse(shadowOnly, out var val))
-                        return ToolHelpers.ErrorResponse($"Invalid shadowOnly: {shadowOnly}");
-                    gp.ShadowOnly = val;
+                    gp.ShadowOnly = shadowOnly.Value;
                     modified.Add("shadowOnly");
                 }
 
@@ -142,7 +134,7 @@ namespace Cordyceps.Tools.Unified
             }));
         }
 
-        private string ActionSun(string enabled, double azimuth, double altitude, double intensity, double latitude, double longitude, string dateTime)
+        private string ActionSun(bool? enabled, double azimuth, double altitude, double intensity, double latitude, double longitude, string dateTime)
         {
             return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "sun", () =>
             {
@@ -153,11 +145,9 @@ namespace Cordyceps.Tools.Unified
                 var sun = rhinoDoc.Lights.Sun;
                 var modified = new List<string>();
 
-                if (!string.IsNullOrEmpty(enabled))
+                if (enabled.HasValue)
                 {
-                    if (!bool.TryParse(enabled, out var val))
-                        return ToolHelpers.ErrorResponse($"Invalid sunEnabled: {enabled}");
-                    sun.Enabled = val;
+                    sun.Enabled = enabled.Value;
                     modified.Add("sunEnabled");
                 }
 
@@ -247,7 +237,7 @@ namespace Cordyceps.Tools.Unified
             }));
         }
 
-        private string ActionSkylight(string enabled, double shadowIntensity, string customEnvironment)
+        private string ActionSkylight(bool? enabled, double shadowIntensity, string customEnvironment)
         {
             return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "skylight", () =>
             {
@@ -259,11 +249,9 @@ namespace Cordyceps.Tools.Unified
                 var skylight = rs.Skylight;
                 var modified = new List<string>();
 
-                if (!string.IsNullOrEmpty(enabled))
+                if (enabled.HasValue)
                 {
-                    if (!bool.TryParse(enabled, out var val))
-                        return ToolHelpers.ErrorResponse($"Invalid skylightEnabled: {enabled}");
-                    skylight.Enabled = val;
+                    skylight.Enabled = enabled.Value;
                     modified.Add("skylightEnabled");
                 }
 

@@ -185,6 +185,7 @@ namespace Cordyceps.Tools.Unified
             },
             Notes = new[]
             {
+                "Boolean arguments take true/false, 1/0 or yes/no; anything else is an error naming the argument, and nothing is changed",
                 "Object IDs are GUIDs that can be used across calls",
                 "Use 'layers' to see valid layer names for filtering",
                 "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array. success:false with an error when any id is in either list; the others stay changed. A repeated id is acted on once. Calls that name no ids (select by type/layer, hide selected=true, show all=true) succeed, count what they skipped in 'note' and list at most 50 of those ids",
@@ -268,17 +269,21 @@ namespace Cordyceps.Tools.Unified
             if (validationError != null)
                 return validationError;
 
-            // Parse optional parameters with defaults
-            bool selectedBool = ToolHelpers.ParseBool(selected, false);
-            bool includeHiddenBool = ToolHelpers.ParseBool(includeHidden, true);
-            bool addBool = ToolHelpers.ParseBool(add, false);
-            bool allBool = ToolHelpers.ParseBool(all, false);
-            bool visibleBool = ToolHelpers.ParseBool(visible, true);
-            bool deleteObjectsBool = ToolHelpers.ParseBool(deleteObjects, false);
-            bool replaceBool = ToolHelpers.ParseBool(replace, false);
-            bool selfIlluminationBool = ToolHelpers.ParseBool(selfIllumination, true);
-            bool embedBitmapBool = ToolHelpers.ParseBool(embedBitmap, false);
-            bool asMeshBool = ToolHelpers.ParseBool(asMesh, false);
+            // Every boolean is read before anything runs, so one that cannot be read refuses the call.
+            var flags = new BoolArguments();
+            bool selectedBool = flags.Read("selected", selected) ?? false;
+            bool includeHiddenBool = flags.Read("includeHidden", includeHidden) ?? true;
+            bool addBool = flags.Read("add", add) ?? false;
+            bool allBool = flags.Read("all", all) ?? false;
+            bool visibleBool = flags.Read("visible", visible) ?? true;
+            flags.Read("locked", locked); // layer_set tells "not given" from false itself
+            bool deleteObjectsBool = flags.Read("deleteObjects", deleteObjects) ?? false;
+            bool replaceBool = flags.Read("replace", replace) ?? false;
+            bool selfIlluminationBool = flags.Read("selfIllumination", selfIllumination) ?? true;
+            bool embedBitmapBool = flags.Read("embedBitmap", embedBitmap) ?? false;
+            bool asMeshBool = flags.Read("asMesh", asMesh) ?? false;
+            if (flags.Error != null)
+                return ToolHelpers.ErrorResponse(flags.Error);
 
             return action.ToLowerInvariant() switch
             {

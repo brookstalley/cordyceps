@@ -301,6 +301,7 @@ namespace Cordyceps.Tools.Unified
             },
             Notes = new[]
             {
+                "Boolean arguments take true/false, 1/0 or yes/no; anything else is an error naming the argument, and nothing is changed",
                 "view defaults to active view if not specified",
                 "Use gh_document(action='capture_viewport') to capture images",
                 "Mutating actions (lights, materials, environments, settings, saved views) run inside one undo record ('Cordyceps <action>'), so a single Ctrl-Z in Rhino reverts the whole action"
@@ -426,6 +427,18 @@ namespace Cordyceps.Tools.Unified
             if (validationError != null)
                 return validationError;
 
+            // Every boolean is read before anything runs, so one that cannot be read refuses the call.
+            var flags = new BoolArguments();
+            var transparentFlag = flags.Read("transparent", transparent);
+            var groundEnabledFlag = flags.Read("groundEnabled", groundEnabled);
+            var autoAltitudeFlag = flags.Read("autoAltitude", autoAltitude);
+            var shadowOnlyFlag = flags.Read("shadowOnly", shadowOnly);
+            var sunEnabledFlag = flags.Read("sunEnabled", sunEnabled);
+            var skylightEnabledFlag = flags.Read("skylightEnabled", skylightEnabled);
+            var enabledFlag = flags.Read("enabled", enabled);
+            if (flags.Error != null)
+                return ToolHelpers.ErrorResponse(flags.Error);
+
             return action.ToLowerInvariant() switch
             {
                 "display" => ActionDisplay(mode, view),
@@ -433,10 +446,10 @@ namespace Cordyceps.Tools.Unified
                 "zoom" => ActionZoom(ids, view),
                 "modes" => ActionModes(),
                 "render" => ActionRender(view, wait, timeout),
-                "settings" => ActionSettings(style, colorTop, colorBottom, transparent),
-                "ground" => ActionGround(groundEnabled, groundAltitude, autoAltitude, shadowOnly, material),
-                "sun" => ActionSun(sunEnabled, azimuth, sunAltitude, intensity, latitude, longitude, dateTime),
-                "skylight" => ActionSkylight(skylightEnabled, shadowIntensity, customEnvironment),
+                "settings" => ActionSettings(style, colorTop, colorBottom, transparentFlag),
+                "ground" => ActionGround(groundEnabledFlag, groundAltitude, autoAltitudeFlag, shadowOnlyFlag, material),
+                "sun" => ActionSun(sunEnabledFlag, azimuth, sunAltitude, intensity, latitude, longitude, dateTime),
+                "skylight" => ActionSkylight(skylightEnabledFlag, shadowIntensity, customEnvironment),
                 // Named view actions
                 "view_save" => ActionViewSave(name, view),
                 "view_load" => ActionViewLoad(name, view),
@@ -445,7 +458,7 @@ namespace Cordyceps.Tools.Unified
                 // Light actions (reuse shared params: type, location, target, color, intensity)
                 "light_add" => ActionLightAdd(type, location, target, color, intensity, spotAngle, name),
                 "light_list" => ActionLightList(),
-                "light_set" => ActionLightSet(ids, location, target, color, intensity, spotAngle, enabled),
+                "light_set" => ActionLightSet(ids, location, target, color, intensity, spotAngle, enabledFlag),
                 "light_delete" => ActionLightDelete(ids),
                 // Material actions
                 "material_list" => ActionMaterialList(),

@@ -41,7 +41,7 @@ Critic mode: one `cumulative` review at the end; Chunk 07 is `cumulative-final`.
      the chosen action does not take. Why: the caller fixes them all at once, and garbage is never
      evidence of what was meant.
   4. The lenient parser (unreadable text takes the default) is left as it is, with its tests, for the
-     four Grasshopper arguments that still use it. Why: it is their contract until they convert.
+     three Grasshopper arguments that still use it. Why: it is their contract until they convert.
   5. `material_apply` keeps `total`, `succeeded` and `material`; `failed` becomes the list of ids and
      `notFound` is added. Why: only the field that was wrong changes type. Breaking.
   6. `bbox` given ids of which some name nothing answers `success: false` with `notFound` and still
@@ -103,9 +103,9 @@ Critic mode: one `cumulative` review at the end; Chunk 07 is `cumulative-final`.
   `src/Cordyceps/Tools/Unified/RhinoRenderTool.Settings.cs` and
   `src/Cordyceps/Tools/Unified/RhinoRenderTool.Lights.cs`: every boolean argument is read through it
   before the action runs.
-- Left for a later track, all in files this one may not edit: `fit` and `transparent` of
-  `capture_canvas` and the related captures in `src/Cordyceps/Tools/Unified/GhDocumentTool.cs`, and
-  `clear` of `log` in `src/Cordyceps/Tools/Unified/GhInspectTool.cs`.
+- Left for a later track, all in files this one may not edit: `fit` (`capture_canvas`) and
+  `transparent` (`capture_viewport`) in `src/Cordyceps/Tools/Unified/GhDocumentTool.cs`, and `clear`
+  (`log`) in `src/Cordyceps/Tools/Unified/GhInspectTool.cs`.
 
 Done when: the tests and the Release build pass, no Rhino tool file calls the lenient parser or
 `bool.TryParse`, and the live check is written under "Held for the wave records commit".

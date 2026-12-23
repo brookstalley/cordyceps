@@ -291,6 +291,8 @@ namespace Cordyceps.Core
         /// <summary>
         /// Parse a boolean string value with a default fallback.
         /// Accepts: "true", "false", "1", "0" (case-insensitive)
+        /// Text it cannot read, "yes" and "no" included, becomes the default without a word, so an
+        /// argument that decides what a call does is read with <see cref="BoolArguments"/> instead.
         /// </summary>
         /// <param name="value">String value to parse</param>
         /// <param name="defaultValue">Default value if parsing fails</param>
@@ -311,35 +313,13 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Strictly parse a boolean string. Accepts true/false, 1/0, yes/no (case-insensitive,
-        /// trimmed); anything else fails. Use this where an unrecognized value must surface as a
-        /// validation error; use <see cref="ParseBool"/> where a default is genuinely wanted.
+        /// Strictly parse a boolean string with the one set of accepted spellings
+        /// (<see cref="BoolArguments.TryParse"/>); anything else fails.
         /// </summary>
         /// <param name="value">String value to parse</param>
         /// <param name="result">Output: parsed boolean if successful</param>
         /// <returns>True if the value was recognized, false otherwise</returns>
-        public static bool TryParseBool(string value, out bool result)
-        {
-            result = false;
-            if (string.IsNullOrWhiteSpace(value))
-                return false;
-
-            switch (value.Trim().ToLowerInvariant())
-            {
-                case "true":
-                case "1":
-                case "yes":
-                    result = true;
-                    return true;
-                case "false":
-                case "0":
-                case "no":
-                    result = false;
-                    return true;
-                default:
-                    return false;
-            }
-        }
+        public static bool TryParseBool(string value, out bool result) => BoolArguments.TryParse(value, out result);
 
         #endregion
 

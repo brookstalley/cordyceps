@@ -186,8 +186,13 @@ Not a public contract: the text of `error` messages, the exact wording of `hint`
 - Timeouts are seconds (`timeout`); reported durations are milliseconds (`elapsedMs`, `solveMs`).
 - An omitted optional parameter takes its declared default, and an argument sent as JSON `null`
   counts as omitted; a missing required one is refused
-  (`Missing required parameter: <name>`). On output, optional fields are omitted when they do not
-  apply.
+  (`Missing required parameter: <name>`). An empty string for an optional argument also counts as
+  omitted in the Rhino tools.
+- A boolean argument takes true/false, 1/0 or yes/no, case ignored (`Core/BoolArguments.cs`); other
+  text is refused, naming the argument, before anything changes. Not yet so for `fit` and
+  `transparent` (`gh_document` captures) and `clear` (`gh_inspect log`), which still take their
+  default when the text cannot be read.
+- On output, optional fields are omitted when they do not apply.
 
 ## Security
 
