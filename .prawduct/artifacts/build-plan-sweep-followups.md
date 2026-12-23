@@ -1,0 +1,161 @@
+---
+artifact: build-plan
+version: 2
+scope: sweep-followups
+branch: fix/sweep-followups
+base: develop
+working-branches: []
+last_validated: 2026-12-22
+depends_on: []
+governed_by: [.prawduct/artifacts/project-preferences.md, .prawduct/artifacts/boundary-patterns.md, .prawduct/artifacts/api-contract.md, .prawduct/artifacts/nonfunctional-requirements.md]
+partition: serial, delegated — one Opus delegate in an isolated worktree builds the chunks in order, because they share the sweep's run and its tests; the coordinator owns integration, the combined run, the review and the records
+---
+
+# Build Plan — a sweep's rows are true, and its restore cannot be lost
+
+Branch: `fix/sweep-followups` (off `develop` at 15857f3). One PR.
+Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
+
+## Goals
+
+- **Response taken:** proceed. The findings below come from a read-only review of the merged sweep
+  (`.prawduct/artifacts/build-plan-sweep.md`) and from one failed CI run. No issue is filed for them:
+  this section is their record. The coordinator uses best judgment under the owner's ruling of
+  2026-12-22 (`.prawduct/owner-rulings.md`).
+- **Product:** an agent reads the rows of a sweep and draws design conclusions from them with nobody
+  checking. So each row is the definition's true result for that value and nothing else; the control
+  ends as the sweep found it; and the reply says truthfully what happened. A row that looks right and
+  is wrong is the worst outcome, worse than a refusal.
+- **Out of scope:** new sweep features; the way every UI call waits (`RhinoApp.InvokeAndWait`).
+- **Governing norms:** as the sweep plan records them. The sweep still departs from "a canvas change
+  goes through `_context.Edit`", for the reasons in that plan's Inference 6.
+- **Level:** High for the rules, which are host-free and tested. Medium for the Grasshopper side,
+  which is compiled against 8.0.23304 and read in decompiled source, not run.
+
+### Requirements
+
+Each was checked against the code and the decompiled SDK before it was built.
+
+1. **No row may show data that something between the control and the read object held back.**
+   Confirmed: a Data Dam passes expiry on only in mode Always.
+2. **An edit that records no undo step must stop the sweep too.** Confirmed for a slider drag already
+   under way, the Remote Control Panel and Buttons.
+3. **A lost restore must be noticed and done, and may never block later sweeps for good.** Confirmed in
+   both RhinoCommon 8.0.23304 and the installed Rhino 8: `InvokeHelper.InvokeCallback` empties the
+   queue, then runs what was in it in one `try`, so a callback that throws drops the ones behind it.
+   How often another plugin's callback throws is not known.
+4. **Time spent waiting for Rhino's UI thread is reported as time, not as a solve that never started.**
+5. **A number is matched as the caller wrote it**, so `[1.0]` finds the value-list item "1.0".
+6. **A sweep must not restart the solution watcher after the last Cordyceps component has gone.**
+7. **A wait for a solve must never answer with an earlier solve.** Seen as one failure in thirty runs
+   of `SolveWaitTests.Wait_GenerationAdvancedWhileStillSolving_IsNotDone_UntilThatSolveEnds`. Two
+   windows, not one: the reader can read the record, then the flag, on either side of a solve's end;
+   and `EndSolution` clears the flag before it publishes the record. Reading the record again after
+   the flag would close only the first.
+
+### Facts this plan rests on
+
+Read on 2026-12-22 in decompiled source of the referenced package and the installed Rhino 8. None was run.
+
+1. `ExpireSolution` on any object raises `SolutionExpired` on the top-level object. A slider's own
+   change, the Remote Control Panel, a Button, a trigger's targets, a component that reschedules
+   itself (Kangaroo's solvers, Smooth Numbers) and a changed Rhino object that a parameter references
+   all go through it. The document's own handler runs first and solves inside it, on the UI thread, so
+   by the next UI call the sweep's handler has run.
+2. Ticking a panel's Stream Contents expires nothing and records no undo step.
+   `GH_Document.ExpireSolution()`, behind a full recompute, raises no event either; it changes no input.
+3. A disabled object's data is cleared when it expires, so it reads as empty, never as old.
+   Make2D set to manual does the same.
+4. A Data Recorder gives what it has recorded: with recording off, old data; with it on, every value so
+   far. A disabled one gives nothing.
+5. The hidden Data Signal component keeps its outputs unless its signal is a pass-through. That setting
+   is in a library the plugin does not reference.
+6. `RhinoApp.Idle` runs each handler in its own `try`, so it does not lose the others.
+
+### Inferences
+
+Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless marked as the delegate's.
+
+1. (1) A sweep is refused when a Data Dam that is not set to Always lies between the control and an
+   object in `read`; `heldBack` names it. (Delegate) So are a Data Signal, whatever its setting, and an
+   enabled Data Recorder, recording or not. `allowSideEffects` does not lift this: it says repeating is
+   harmless, and cannot make a row true. One that leads to nothing in `read` is no obstacle. Why
+   refuse rather than note it per row: a note beside plausible numbers is easily missed, and the
+   caller can read the object before the dam instead.
+2. (2, delegate) The signal is `SolutionExpired`, on every object that feeds something in `read`, the
+   control included, outside the sweep's own changes. On an object the control does not feed it stops
+   the sweep as `canvas_changed`. A slider that feeds nothing in `read` does not stop it unless its
+   change records an undo step.
+3. (1 and 2, delegate) On the control or an object it feeds, the same signal stops the sweep with a new
+   reason, `recomputed`. Why: something computed on after the solve that was read (a trigger, a loop, a
+   solver that converges over many solves), so a row can hold a passing state. It covers Kangaroo and
+   Smooth Numbers, which the help only warned about. The row before the stop may be affected too, and
+   the message says so. Cost: a definition with such an object cannot be swept to the end.
+4. (3, delegate) The restore is asked for again after 1 s, then at growing gaps up to 30 s, until it
+   has run once. A new sweep first performs a restore that is still waiting, so a lost one cannot
+   refuse it. Both keep the safety rule: the same document is open and the control holds the value
+   the sweep set last.
+5. (4, delegate) The time left is checked again inside the UI call that would set the control. A value
+   needs at least 0.25 s, because a solve is scheduled 10 ms ahead and must then get its turn.
+6. (6, delegate) The watcher is asked for once, before anything is set. A restore after the last
+   Cordyceps component has gone still schedules its solve, and reports it as `scheduled`.
+7. (7, delegate) A document's running solve and last finished solve are one immutable record, swapped
+   whole. Why not a re-read and retry: see requirement 7.
+- **Stated in the help as not noticed:** a panel told to stream to a file during the sweep; a dam inside a
+  cluster; what is reached without a wire.
+- **Tradeoff accepted:** Grasshopper raises the expiry signal for some changes that alter nothing (a
+  slider moved and moved back). The sweep stops anyway.
+
+## Verification
+
+Every rule and the run are tested host-free. That Grasshopper raises the signal, and only then, is read,
+not run: a component that expires itself after every solve for no reason would stop each sweep that
+reads through it. The live checks are in the held section.
+
+## Status
+
+- [ ] Chunk 01: a wait never answers with an earlier solve
+- [ ] Chunk 02: a sweep refuses or stops rather than give an untrue row
+- [ ] Chunk 03: a restore cannot be lost
+
+### Chunk 01: a wait never answers with an earlier solve
+
+Requirement 7.
+
+- `src/Cordyceps/Core/SolverState.cs`: one record per document. Tests in `src/Cordyceps.Tests/SolverStateTests.cs`.
+
+Done when: a test that puts a solve's end at each point where a reading touches the shared state, and a
+reading at each point where a solve's end does, fails on the old code and passes on the new.
+
+### Chunk 02: a sweep refuses or stops rather than give an untrue row
+
+**Foreign API:** Grasshopper SDK
+
+Requirements 1, 2, 4 and 5.
+
+0. verify-api: done, see "Facts this plan rests on".
+
+- new `src/Cordyceps/Core/SweepWatch.cs`: what holds data back, what lies between the control and the
+  reads, and what recomputed without the sweep asking. Tests in new `src/Cordyceps.Tests/SweepWatchTests.cs`.
+- `src/Cordyceps/Core/SweepPlan.cs`, `src/Cordyceps/Tools/Unified/GhDocumentTool.Sweep.cs`.
+
+Done when: each rule has a test, and the sweep's own changes are shown not to trip the signal.
+
+### Chunk 03: a restore cannot be lost
+
+Type: cumulative-final
+**Foreign API:** RhinoCommon
+
+Requirements 3 and 6.
+
+0. verify-api: done, see requirement 3 and fact 6.
+
+- `src/Cordyceps/Core/SweepPlan.cs`: the retry, and the gate that performs a waiting restore.
+- `src/Cordyceps/Core/SolveCoordinator.cs`, `src/Cordyceps/Core/SolutionWatcher.cs`: scheduling without
+  starting the watcher.
+- Docs: help metadata, `src/Cordyceps/Knowledge/GettingStartedGuide.md`,
+  `src/Cordyceps/Knowledge/CommonErrorsGuide.md`, `docs/architecture.md`.
+
+Done when: a test loses the queued restore and sees it done by the retry, and another by the next sweep;
+the guard tests pass; the changelog text and live checks are in "Held for the wave records commit"; and
+the cumulative review passes.
