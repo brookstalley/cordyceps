@@ -149,7 +149,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "validate",
                     Description = "Check canvas for overlaps and spacing issues",
                     Example = "action='validate'",
-                    Tips = new[] { "unread appears only when some objects threw when asked for their bounds, or for a name this reply prints, and names them. One whose bounds threw was not compared; then isClean is null, not true, unless another overlap was found" }
+                    Tips = new[] { "unread appears only when some objects threw when asked for their bounds, or for a name this reply prints, and names them. One whose bounds threw was not compared; then isClean is null, not true, unless another overlap was found. null means not known, which is not the same as clean" }
                 },
                 ["constant"] = new ActionInfo
                 {

@@ -188,9 +188,10 @@ appending to those two files collide at every merge; one records commit adds the
 ### CHANGELOG, under Changed
 
 - **Breaking: `bake` without `layer` uses the current layer** - It used the first layer in the Rhino document and answered `layer: "Default"` whatever that layer was called. `layer` in the reply is now the full path of the layer used, and a named layer that Rhino cannot create is an error with nothing baked ([#164](https://github.com/brookstalley/cordyceps/issues/164)).
-- **Breaking: `validate`'s `isClean` can be null** - It is null when no overlap was found but some object's bounds could not be read ([#170](https://github.com/brookstalley/cordyceps/issues/170)).
+- **Breaking: `validate`'s `isClean` can be null** - It is null when no overlap was found but some object's bounds could not be read. Null means not known, which is not the same as clean. A `name` in `overlaps` is null when the object threw when asked for it ([#170](https://github.com/brookstalley/cordyceps/issues/170)).
 - **Breaking: a `moves` entry that is not an object has no `code`** - It answered `id_required`, which is about a missing id. It now answers `Invalid entry: moves[i] must be an object …` alone, as a malformed `connections` entry does.
-- **Breaking: `list category=` compares the `category` it prints** - For an object whose type is not installed it could compare another tab.
+- **Breaking: `list category=` compares the `category` it prints** - An object whose own type is not installed is printed under the tab of an installed type with the same name, but was compared by the tab it gives itself (`Params` for a parameter). It is now found by the tab it is printed under, and no longer by the other.
+- **Breaking: `modifier` with `expression=''` on a Number Slider clears its expression** - It did nothing there, because sliders were taken to have none ([#168](https://github.com/brookstalley/cordyceps/issues/168)).
 
 ### CHANGELOG, under Fixed
 

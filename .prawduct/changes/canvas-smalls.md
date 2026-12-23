@@ -40,6 +40,8 @@ person's own and stays visible.
 `modifier` said a slider cannot have an expression, while `get` returned the result of one. Grasshopper
 gives sliders the property outside its expression-parameter interface; `Core/ParamExpression.cs` is now
 the one place that knows both. `get` and `config` add `expression` and `sliderValue`.
+**Breaking.** `expression=''` on a slider did nothing; it now clears the slider's expression, as on any
+other param that has one.
 
 ### Chunk 07: a bound that rounds to the one held changes nothing
 `config` compared a bound as asked with the bound held, so `max=10.04` on a slider with one decimal
@@ -51,8 +53,12 @@ that layer was called. A layer Rhino could not create went on as layer -1; it is
 
 ### Chunk 09: list and find say what they leave out
 Objects the document holds but does not show are named in `unread`, as `group_list` does. The help says
-that Cordyceps's own objects are left out. `list category=` compares the tab it prints.
-Removed with the code it tested: `ListedType.FilterCategory`, and the `, filter X` half of the expected
+that Cordyceps's own objects are left out.
+**Breaking: a requirement changed.** `list category=` compares the tab it prints. The old rule, which was
+deliberate, never compared a tab taken from an installed type that only shares the object's name, so such
+an object was printed under one tab and found under another. The new rule is tested for every source the
+printed tab can come from (`List_ComparesTheTabItPrints_WhereverThatComesFrom`).
+Removed with the old rule: `ListedType.FilterCategory`, and the `, filter X` half of the expected
 text in `ListedType_TakesTheInstalledType_ThenOneOfTheSameName_ThenTheObjectsOwnWord` and
 `ListedType_OfAParameterObject_FallsBackToParams_WhateverItSaysOfItself`. The half about what is printed
 is unchanged.
@@ -78,12 +84,12 @@ wave records commit") with the `CHANGELOG.md` entries.
 Breaking: `gh_canvas(action='bake')` without `layer` puts objects on the Rhino document's current layer,
 not on the first layer, and `layer` in the reply is the full path of the layer used. A layer that cannot
 be created is an error. Breaking: `gh_canvas(action='validate')` `isClean` can be null, when an object's
-bounds could not be read; treat it as not known. `validate`, `zoom` and `capture_canvas` can have `unread`.
+bounds could not be read; that means not known, not clean. A `name` in `overlaps` can be null too. `validate`, `zoom` and `capture_canvas` can have `unread`.
 Breaking: `gh_canvas(action='list', category=…)` compares the `category` it prints; an object whose type is
 not installed could match another tab before. A refusal by the document pin has `code: "pin_mismatch"`, and
 one because no document or canvas is open `code: "no_document"`; neither has `candidates`. Breaking: an entry of
 `moves` that is not an object no longer has `code: "id_required"` or `candidates`. `gh_canvas(action='modifier')`
-reads and sets a Number Slider's expression, `info` shows it, and `get` and `config` add `expression` and
+reads and sets a Number Slider's expression (breaking: `expression=''` there did nothing and now clears it), `info` shows it, and `get` and `config` add `expression` and
 `sliderValue` on a slider that has one. `config` returns no `undo` when every setting rounds to the one
 held. `list` and `find` can have `unread` naming objects that are in the document but not on the canvas.
 With no document focused, the status block has no document while another one solves. A group that

@@ -474,6 +474,29 @@ namespace Cordyceps.Tests
             Assert.Equal(0, (int)ListView.Reply(Listing(new[] { orphan }), category: "Gone")["count"]);
         }
 
+        [Theory]
+        // Whichever source the printed tab comes from, asking for it finds the object, and asking for a
+        // tab that lost to it does not.
+        [InlineData(false, "Curve", "Old", "Curve", "Own")]
+        [InlineData(false, null, "Old", "Old", "Own")]
+        [InlineData(false, null, null, "Own", "Old")]
+        [InlineData(true, null, "Tab", "Tab", "Params")]
+        [InlineData(true, null, null, "Params", "Own")]
+        public void List_ComparesTheTabItPrints_WhereverThatComesFrom(bool isParameter, string byId, string byName, string printed, string other)
+        {
+            var node = new CanvasNode
+            {
+                Id = A, Kind = isParameter ? NodeKind.Parameter : NodeKind.Component, TypeName = "Gadget", NickName = "g",
+                Listed = ListedType.Of(isParameter, byId == null ? ((string, string)?)null : (byId, "P"),
+                    () => byName == null ? ((string, string)?)null : (byName, "P"), () => ("Own", "P"))
+            };
+
+            var reply = ListView.Reply(Listing(new[] { node }), category: printed.ToLowerInvariant());
+
+            Assert.Equal(printed, (string)Assert.Single(reply["components"])["category"]);
+            Assert.Equal(0, (int)ListView.Reply(Listing(new[] { node }), category: other)["count"]);
+        }
+
         // ---- the tab a type is listed under --------------------------------------------------------
 
         private static string TypeText(bool isParameter, (string, string)? byId, (string, string)? byName, (string, string) own)
