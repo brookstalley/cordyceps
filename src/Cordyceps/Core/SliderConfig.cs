@@ -110,6 +110,33 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Read the value <c>set</c> is given for a slider whose range is
+        /// <paramref name="minimum"/> to <paramref name="maximum"/>, or say why it is refused. Unlike
+        /// <see cref="Plan"/>, a blank value is not "leave as-is" but not a number, and a slider whose
+        /// range is inverted takes no value: <c>set</c> changes the value and nothing else.
+        /// </summary>
+        public static bool TryParseValue(string value, decimal minimum, decimal maximum, out decimal target, out string error)
+        {
+            target = 0m;
+            error = null;
+
+            // Invariant for the reason Plan gives: the text comes from JSON, not from a person's locale.
+            if (!double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands,
+                    CultureInfo.InvariantCulture, out double number)
+                || double.IsNaN(number) || double.IsInfinity(number))
+                error = $"Invalid number: {value}";
+            else if (IsOutOfRange(number, (double)minimum, (double)maximum))
+                error = OutOfRangeError(number, minimum, maximum);
+            else if (!TryToDecimal(number, out target))
+                error = NotADecimal("value", value);
+            if (error != null) return false;
+
+            // The conversion to decimal rounds, which can carry a value equal to a bound just past it.
+            target = Math.Min(Math.Max(target, minimum), maximum);
+            return true;
+        }
+
+        /// <summary>
         /// Whether a value lies outside a slider's range, for <c>set</c>, <c>add</c> and <c>config</c>
         /// alike. Compared as doubles, the type a caller reads the bounds in: converting a double to
         /// decimal keeps about 15 significant digits, so comparing decimals would refuse a bound with
