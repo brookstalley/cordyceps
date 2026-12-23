@@ -66,14 +66,14 @@ namespace Cordyceps.Core
     {
         /// <summary>
         /// Whether a document with this id and file is the pinned one. A copy of a definition keeps
-        /// its id, so where both have a file, the file must be the same too: landing on a copy is
-        /// the accident the pin is for, while a document the human saved under a new name costs the
-        /// agent one call to pin again. A never-saved document has no file to compare, so there the
-        /// id alone decides. Case is ignored because both hosts' file systems normally ignore it.
+        /// its id, so a pin that has a file fits only that file: landing on a copy is the accident
+        /// the pin is for, while a document the human saved under a new name costs the agent one
+        /// call to pin again. A pin set on a never-saved document has no file to compare, so there
+        /// the id alone decides. Case is ignored because both hosts' file systems normally ignore it.
         /// </summary>
         public static bool IsPinned(DocumentRef pinned, Guid? id, string filePath) =>
             id == pinned.Id
-            && (pinned.FilePath == null || string.IsNullOrEmpty(filePath)
+            && (pinned.FilePath == null
                 || string.Equals(pinned.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
 
         internal static bool IsPinned(DocumentRef pinned, DocumentRef document) =>
@@ -111,9 +111,7 @@ namespace Cordyceps.Core
             var sameId = openDocuments.FirstOrDefault(d => d.Id == pinned.Id);
             if (sameId != null && !IsPinned(pinned, sameId))
                 return $"This call was not run. Cordyceps is pinned to {pinned}, file {pinned.FilePath}, and {focus}. "
-                    + $"The open document '{sameId.Name}' has the pinned id but is another file, {sameId.FilePath}: "
-                    + "it may be the same document saved under a new name, or a separate copy. "
-                    + $"If it is the one to work on, pin it again with gh_document(action='target', id='{sameId.Id}')"
+                    + $"The open document '{sameId.Name}' has the pinned id but {OtherFile(sameId.FilePath, sameId.Id)}"
                     + (focused != null && focused.Id == sameId.Id ? "" : " and ask the human to focus its tab")
                     + $"; or ask the human to close it and open {pinned.FilePath}; or {ClearHint}. {SharedHint}";
 
@@ -130,6 +128,12 @@ namespace Cordyceps.Core
             return $"This call was not run. Cordyceps is pinned to {name}{state}, and {focus}. "
                 + $"{recover}; or {move}; or {ClearHint}. {SharedHint}";
         }
+
+        // What the refusal and the probe both say of a document with the pinned id that is not it.
+        internal static string OtherFile(string filePath, Guid id) =>
+            (string.IsNullOrEmpty(filePath) ? "was never saved" : $"is another file, {filePath}")
+            + ": it may be the same document saved under a new name, or a separate copy. "
+            + $"If it is the one to work on, pin it again with gh_document(action='target', id='{id}')";
 
         // Copies share an id and can share a name, so what tells them apart is the file.
         private static string WithFile(DocumentRef d) => $"'{d.Name}' ({d.FilePath ?? "never saved"})";
@@ -253,9 +257,7 @@ namespace Cordyceps.Core
             if (pinned.FilePath != null) field["file_path"] = pinned.FilePath;
             field["focused_matches"] = matches;
             if (matches == false && status.DocumentId == pinned.Id)
-                field["hint"] = $"Calls that use a Grasshopper document are refused: the focused document has the pinned id but is another file, {status.DocumentPath}. "
-                    + "It may be the same document saved under a new name, or a separate copy. If it is the one to work on, "
-                    + $"pin it again with gh_document(action='target', id='{pinned.Id}'); or {DocumentPinRule.ClearHint}. {DocumentPinRule.SharedHint}";
+                field["hint"] = $"Calls that use a Grasshopper document are refused: the focused document has the pinned id but {DocumentPinRule.OtherFile(status.DocumentPath, pinned.Id)}; or {DocumentPinRule.ClearHint}. {DocumentPinRule.SharedHint}";
             else if (matches == false)
                 field["hint"] = "Calls that use a Grasshopper document are refused: the pinned document is not the focused one. "
                     + "gh_document(action='target') lists the open documents; focus the pinned one, move the pin, or " + DocumentPinRule.ClearHint + ". " + DocumentPinRule.SharedHint;

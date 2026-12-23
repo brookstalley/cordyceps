@@ -98,8 +98,8 @@ document_closed`, plus `scheduled` for a solve an edit or `clear` started withou
   Two tabs can share a `DocumentID` (a "Save As" copy keeps it), and then a snapshot of one can be
   reverted into the other; both are the same definition's lineage, so that is accepted.
 - **A pin refuses, never redirects.** While a document is pinned, a call that uses a Grasshopper
-  document runs only when the focused document has the pinned id, is the pinned file where both have
-  one, and no other open document shares the id. Closing the pinned document keeps the pin; only `target` moves or clears it (#46).
+  document runs only when the focused document has the pinned id, is the pinned file when the pin
+  has one, and no other open document shares the id. Closing the pinned document keeps the pin; only `target` moves or clears it (#46).
 - **Snapshots do not survive Rhino.** They are memory-only; a crash or restart loses all 20.
 
 ## Access Paths

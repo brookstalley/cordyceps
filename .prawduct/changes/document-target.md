@@ -35,7 +35,8 @@ refuses forecloses neither. The question is put to the owner in the PR's descrip
 Inferred while building, under the same ruling:
 - Reads are refused as well as edits.
 - The pin is the document's id and its file (coordinator, 2026-12-22, replacing "id alone"). A copy opened
-  in place of the pinned document has the same id and would have matched silently. The price is that a
+  in place of the pinned document has the same id and would have matched silently. A never-saved document
+  with that id is refused too when the pin has a file. The price is that a
   human's Save As is refused until the agent pins the id again. The test
   `PinnedDocument_IsMatchedByIdAlone_SoARenameOrARevertKeepsIt` held the old contract and is replaced by
   tests of this one: a revert keeps the pin, the same id in another file is refused with the call that

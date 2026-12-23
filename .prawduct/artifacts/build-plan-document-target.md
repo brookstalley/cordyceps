@@ -74,8 +74,10 @@ Each is inferred by the coordinator or, where marked *builder*, by the delegate,
 2. **The pin is process-wide, and it is the document's id and file.** (Inferred by the coordinator on
    2026-12-22 under the owner's ruling of that date. It replaces "keyed by document id": with the id
    alone, a copy opened after the pinned document was closed matched silently, which is the failure #46
-   is about.) The focused document matches when its id is the pinned one and, where both have a file
-   path, the paths are equal too. Otherwise the call is refused with both files named, and `target`
+   is about.) The focused document matches when its id is the pinned one and, where the pin has a file
+   path, its path is that one too. (Coordinator, 2026-12-22, after the cumulative review: a focused
+   document with no path is refused when the pin has one. "Compare only where both have a path" would
+   have silently accepted a new document made from the same template as the pinned, closed one.) Otherwise the call is refused with both files named, and `target`
    with the same id pins the new file. The rule errs towards a refusal the agent can clear in one call.
    - *Revert* keeps the pin: it gives the new document the old one's path.
    - *A Save As by the human* is refused until the agent pins again. The error says so.
@@ -236,11 +238,14 @@ reopen, and that a "Save As" copy shares it, and that `save` leaves the open doc
 8. **A copy:** duplicate A.gh in the file manager and open the copy beside A. Calls are refused with
    "2 open documents have that id", whichever of the two is focused, and `target` with that id is
    refused, listing both files. Close the copy: calls work.
-   Then close A and open only the copy: calls are refused, naming both files and the call that pins it
+   Then close both and open only the copy: calls are refused, naming both files and the call that pins it
    again; `connection` shows `focused_matches: false`. Make that call: calls work on the copy.
-   **Save As:** pin A, and Save As to A2.gh in Grasshopper: the next call is refused the same way, and
-   `target` with the same id clears it. **The agent's own save:** `gh_document(action='save')` to a new
+   **The agent's own save:** close the copy, open and pin A, then `gh_document(action='save')` to a new
    path, then any call: it is not refused, and `info` still shows A's own `filePath`.
+   **Save As:** still pinned to A, and Save As to A2.gh in Grasshopper: the next call is refused the same way, and
+   `target` with the same id clears it.
+   **Template:** if a Grasshopper template file is set, save and pin a document made from it, close it and
+   make a new one: a call is refused with "was never saved".
 9. **Cluster editor:** with A pinned, open a cluster in A for editing. If a bridge still answers, calls are
    refused and name the cluster's document. Record whether the connection drops instead.
 10. **Move and clear:** `target` with B's id while A is focused answers `callsAllowed: false` with a

@@ -91,12 +91,26 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
-        public void WithoutAFileOnEitherSide_TheIdAloneDecides()
+        public void APinWithAFile_RefusesANeverSavedDocumentWithItsId()
+        {
+            // Two documents made from one template file share an id.
+            var fromTheSameTemplate = new DocumentRef(Wall.Id, "unnamed");
+
+            var error = Refusal(Wall, fromTheSameTemplate, fromTheSameTemplate);
+
+            Assert.Contains("'unnamed' has the pinned id but was never saved", error);
+            Assert.Contains($"pin it again with gh_document(action='target', id='{Wall.Id}')", error);
+            var target = ProbeTarget(Wall, Focus(fromTheSameTemplate));
+            Assert.False((bool)target["focused_matches"]);
+            Assert.Contains("was never saved", (string)target["hint"]);
+        }
+
+        [Fact]
+        public void APinSetOnANeverSavedDocument_IsMatchedByIdAlone()
         {
             // The known limit: there is nothing else to compare.
             var unsaved = new DocumentRef(Wall.Id, "unnamed");
             Assert.Null(Refusal(unsaved, Wall, Wall));
-            Assert.Null(Refusal(Wall, unsaved, unsaved));
             Assert.Null(Refusal(unsaved, new DocumentRef(Wall.Id, "unnamed"), unsaved));
         }
 

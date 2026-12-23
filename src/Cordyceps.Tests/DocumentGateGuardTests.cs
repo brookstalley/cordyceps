@@ -24,7 +24,7 @@ namespace Cordyceps.Tests
             ["Core/GrasshopperContext.cs"] = (3, "the gate itself: the focused document, the canvas, and the open documents"),
             ["Core/SolveCoordinator.cs"] = (2, "finds, by id, the document whose solve a call has just waited for"),
             ["Core/SolutionWatcher.cs"] = (4, "watches every open document's solves; changes none"),
-            ["CordycepsComponent.cs"] = (1, "the heartbeat caches the focused document's id and name for the status block"),
+            ["CordycepsComponent.cs"] = (1, "the heartbeat caches the focused document's id, name and file for the status block"),
             ["Tools/Unified/GhDocumentTool.cs"] = (1, "revert swaps documents in the server, after the gate gave it the current one"),
         };
 
