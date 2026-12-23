@@ -65,10 +65,17 @@ Critic mode: one `cumulative` review at the end; Chunk 13 is `cumulative-final`.
      from it. This mirrors the rule for inputs. `outline` then no longer lists such an object under
      `ends`, as it never listed a component without outputs.
   8. An object that threw is reported on its own, `success` stays true, and the new fields appear
-     only when there is such an object, as `status` and `trace` already do.
+     only when there is such an object, as `status` and `trace` already do. The exception is `tree`, where
+     the caller named the object: that target gets an error and `success` is false, as for any other
+     target `tree` cannot read.
   9. When some object's nickname cannot be read, a name still resolves for a read or an edit, but
      not for a call that removes something: that one asks for the id. Why: the unread object may
      carry the same name, and the product's rule is that a doubtful name never picks a delete.
+  10. An unreadable object whose nickname may or may not be its type's default counts as default. Why:
+     the same rule as 9; `outline` then prints its id.
+- **Decided while building:** the note that an unread object may carry a name that matched nothing,
+  written for `trace`, moved into the resolver, so every lookup gives it. A parameter object's port is
+  read once for both its sides, because reading it twice counted a wire that could not be placed twice.
 - **Out of scope:** `find`, `list`, `validate` and `info` for objects that throw while they are being
   described (`src/Cordyceps/Tools/Unified/GhCanvasTool.cs` and
   `src/Cordyceps/Tools/Unified/GhDocumentTool.cs`); the shared scan stops failing under them, but
@@ -278,4 +285,67 @@ are for the coordinator to apply there at the merge. Until then the help for `gr
 Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
 `.prawduct/operator-verification.md`. Several PRs of one wave appending to those two files at once
 collide at merge, so the coordinator applies every track's entries in one records commit after the
-wave merges. The entries are written here as the chunks land.
+wave merges.
+
+### `CHANGELOG.md`, under `[Unreleased]`
+
+**Added**
+
+- **`gh_canvas(action='group_remove')` drops a member whose object is gone** - Grasshopper keeps a deleted object's id in its groups so that undoing the delete restores the membership, and `group_move` names such an id in `notMoved`. Pass that full GUID to `group_remove` to drop it; the reply lists it in `notOnCanvas` as well as `removedIds`. Undoing the delete then no longer puts the object back in the group ([#132](https://github.com/brookstalley/cordyceps/issues/132)).
+
+**Changed**
+
+- **Breaking: `gh_canvas(action='group_move')` moves what nested groups hold** - A group inside the moved group was counted in `movedCount`, but nothing in it moved. Its objects now move with the rest, each once however many groups hold it. `movedCount` counts objects only, and `nestedGroups` lists the ids of the groups inside. Cordyceps's own objects are neither moved nor counted.
+- **Breaking: `gh_wire` `connect` and `validate` refuse a missing plugin's placeholder** - Grasshopper shows a stand-in for an object whose plugin is not loaded. It never computes, so a wire to or from it carries no data, and `connect` reported success. `disconnect` and `clear` still work on one.
+- **Breaking: `gh_inspect(action='trace')` refuses an unknown `direction`** - Anything but `upstream` or `downstream` was read as upstream and echoed back. Case is still ignored, and leaving it out still means upstream.
+- **Breaking: `gh_inspect(action='tree')` checks `param` on a slider, panel or other placed parameter** - It was ignored. Now `0`, the object's own name or nickname, or no `param` is accepted, and anything else is an error, as in `gh_wire` ([#135](https://github.com/brookstalley/cordyceps/issues/135)).
+- **Breaking: `gh_inspect(action='reports')` leaves out scripts wired to the Cordyceps component** - Every other listing already did.
+- **Breaking: a call that removes something may ask for an id where it took a nickname** - Only while some object on the canvas throws when asked its own nickname, because that object may carry the same one. The error prints the id to pass. Reads and edits still take the nickname.
+- **`gh_inspect(action='outputs')` says how many items are null** - `count` includes nulls and `preview` leaves them out, so the two could disagree without a word. `nulls` is there when there are any.
+
+**Fixed**
+
+- **One object that throws no longer fails the calls that read the others** - `gh_canvas(action='outline')` failed whole; it now lists the object in `problems` as `unreadable: MSG`, counts it in the summary and names it in `unread`. `gh_inspect` `disconnected` and `reports` and `gh_wire(action='list')` answer for every other object and name it in `unread`. `gh_inspect(action='tree')` gives that one target an error and returns the other trees. `recompute`, `solver` and `revert` still report a finished solve, with `solve.unreadable` when some objects are in neither count. Lookups by nickname or id prefix find every other object. None of these fields appear when everything can be read ([#136](https://github.com/brookstalley/cordyceps/issues/136)).
+- **`gh_canvas(action='outline')` lists every object somebody named on a canvas without groups** - One in the middle of a network whose nickname cannot be printed (`Width (m)`) or is shared was only counted. It is now under `named:` by its id and type, and `labels` gives its nickname ([#134](https://github.com/brookstalley/cordyceps/issues/134)).
+- **`gh_canvas(action='outline')` no longer calls a Quick Graph an end** - Objects with no output to wire from were listed under `ends:` with an item count. A wire into a parameter object that could not be placed was also counted twice in `unread`.
+- **The server instructions no longer say `gh_wire(action='disconnect')` may leave out a port spec** - It needs both.
+
+### `.prawduct/operator-verification.md`
+
+## VRF-NNN — canvas-followups Chunks 01–13 — replies that say what was and was not done
+
+**Status:** pending
+**Added:** 2026-12-22 (canvas-followups)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a scratch definition.
+Step 6 needs a definition saved with a plugin this Rhino does not have. Step 7 needs a component that
+throws when read, for example a small test plugin whose component throws from its `Name` or
+`RuntimeMessages` override; skip it, and say so, if there is none to hand.
+
+**Why this needs a human:** what each reply says is unit-tested host-free, but the Grasshopper side
+that feeds it was checked by reading and by decompiling the package only. No step has run in Rhino.
+
+**Verify:**
+
+1. Group slider A with a second group that holds slider B and panel C, and put B in the outer group
+   too. `group_move` the outer group with `dx=100`: A, B and C each move by 100, `movedCount` is 3,
+   `nestedGroups` holds the inner group's id, and both outlines still fit their objects. One Ctrl+Z
+   puts all three back.
+2. Delete A by hand. `group_move` names its id in `notMoved`. `group_remove` with that full GUID
+   replies `removedCount: 1` with the id in `notOnCanvas`; `group_move` then has no `notMoved`. One
+   Ctrl+Z restores the membership entry. `group_remove` with a made-up GUID fails and changes nothing.
+3. On a slider, `gh_inspect(action='tree', param='9')` and `param='nope'` give an error naming what is
+   available; `param='0'`, its nickname, and no `param` give its tree. On a component, `param` works as
+   before, for both sides.
+4. `gh_inspect(action='trace', direction='sideways')` is an error. `outputs` on an output holding a null
+   has `nulls`. `reports` does not list a script wired to the Cordyceps component, and does list another.
+5. On a canvas without groups, wire slider → addition nicknamed `Sum (m)` → panel. `outline` lists the
+   addition under `named:` by id, and `labels` has `Sum (m)`. Wire a Quick Graph to the slider: it is
+   not under `ends:`.
+6. Open the definition with the missing plugin. `gh_wire(action='connect')` to and from the placeholder
+   is refused, naming its type; so is `validate`. `disconnect` removes a wire it already has.
+7. With the throwing component on the canvas: `outline` lists it as `unreadable`, with `?` for what is
+   unknown, and shows everything else; `disconnected`, `reports` and `gh_wire(action='list')` succeed,
+   and name it in `unread` when they had to read it; `tree` with it and a slider in `ids` returns the
+   slider's tree and one error; `recompute` completes with `solve.unreadable: 1`; `info` on another
+   object by nickname works. If its nickname is what throws, `delete` of another object by nickname is
+   refused with the id to pass, and `delete` with that id works.
