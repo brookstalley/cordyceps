@@ -117,7 +117,7 @@ then decimals) — only runs with a real Grasshopper document. The build agent h
 
 ## VRF-005 — Chunk 2 (GHS-3W9N) — `configure` preserves wires; partial-update semantics
 
-**Status:** pending
+**Status:** verified
 **Added:** 2026-06-24 (Chunk 2, configure-wire-preservation)
 **Where to verify:** Rhino 8 + Grasshopper with a C#/Python script component wired on both sides, MCP client connected.
 
@@ -139,6 +139,8 @@ applying type hints + access — only exists with a running Grasshopper document
 
 **Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
 - passed: all
+
+**Verified:** 2026-12-23
 
 ## VRF-007 — janitor-2026-07-02 Chunk 03 — six HIGH bug fixes (host-bound halves)
 
@@ -472,7 +474,7 @@ not executed. The reporter's stale program was never reproduced here.
 
 ## VRF-015 — param-spec Chunk 1 — an out-of-range index refuses instead of wiring the wrong port
 
-**Status:** pending
+**Status:** verified
 **Added:** 2026-09-07 (param-spec, BRO-3)
 **Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
 
@@ -503,6 +505,8 @@ only exists in a running document.
 
 **Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
 - passed: all
+
+**Verified:** 2026-12-23
 
 ## VRF-016 — strict-inputs Chunk 01 — every Cordyceps component is protected infrastructure
 
@@ -547,7 +551,7 @@ sends its ordinary calls unchanged, only shows over a live connection.
 
 ## VRF-018 — strict-inputs Chunk 03 — component types and ports resolve strictly
 
-**Status:** pending
+**Status:** verified
 **Added:** 2026-11-09 (strict-inputs, #90)
 **Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
 
@@ -624,6 +628,8 @@ need running on a build of this branch). Search's `deprecated` flag in v1.5.0 om
 
 **Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
 - passed: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
+
+**Verified:** 2026-12-23
 
 ## VRF-019 — canvas-read Chunks 01, 02 and 06 — canvas objects resolve by GUID, prefix or nickname; removal actions refuse default nicknames
 
@@ -1205,7 +1211,7 @@ the client saw.
 
 ## VRF-026 — outline-labels — outline maps printed ids back to unprinted nicknames (#110)
 
-**Status:** pending
+**Status:** verified
 **Added:** 2026-12-22 (outline-labels)
 **Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use a canvas with a slider
 nicknamed `Width (m)`, two components sharing the nickname `SUM`, and a group whose name holds ` · `.
@@ -1226,6 +1232,8 @@ default and blank nicknames is not exercised.
 
 **Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
 - passed: 1, 2, 3, 4
+
+**Verified:** 2026-12-23
 
 ## VRF-027 — canvas-bad-input Chunks 01–03 — slider refusal, partial group_move, one per-entry loop
 
