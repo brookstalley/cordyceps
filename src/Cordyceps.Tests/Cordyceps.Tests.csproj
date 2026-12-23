@@ -49,9 +49,13 @@
     <Compile Include="..\Cordyceps\Core\Canvas\CanvasSnapshot.cs" Link="Canvas\CanvasSnapshot.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\GuidPrefixIndex.cs" Link="Canvas\GuidPrefixIndex.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\ObjectResolver.cs" Link="Canvas\ObjectResolver.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\LookupError.cs" Link="Canvas\LookupError.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\ObjectHealth.cs" Link="Canvas\ObjectHealth.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\NodeRead.cs" Link="Canvas\NodeRead.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\StatusView.cs" Link="Canvas\StatusView.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\WireListView.cs" Link="Canvas\WireListView.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\GroupListView.cs" Link="Canvas\GroupListView.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\ListView.cs" Link="Canvas\ListView.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\TraceView.cs" Link="Canvas\TraceView.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\WireRules.cs" Link="Canvas\WireRules.cs" />
     <Compile Include="..\Cordyceps\Core\ParamSpecLookup.cs" Link="ParamSpecLookup.cs" />

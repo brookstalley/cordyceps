@@ -47,11 +47,11 @@ namespace Cordyceps.Core.Canvas
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
 
             var r = ObjectResolver.Resolve(snapshot, id, ResolveScope.Objects);
-            if (!r.IsResolved) return Failure(r.Error);
+            if (!r.IsResolved) return r.Failure.WithoutGroups().ToReply();
             if (r.Entry.IsGroup)
             {
                 var who = r.Entry.NickName.Length == 0 ? $"{r.Entry.Id}" : $"'{r.Entry.NickName}' ({r.Entry.Id})";
-                return Failure($"{who} is a group; {worksOn}");
+                return LookupError.Named(LookupCode.WrongKind, $"{who} is a group; {worksOn}").ToReply();
             }
             return Reply(snapshot, r.Entry.Id, direction);
         }

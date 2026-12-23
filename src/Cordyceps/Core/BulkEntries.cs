@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -29,13 +30,13 @@ namespace Cordyceps.Core
     /// <summary>One entry of <c>gh_wire(action='connect', connections=...)</c>, read as text, or why it cannot be read.</summary>
     public sealed class ConnectionEntry
     {
-        public ConnectionEntry(string sourceId, string sourceParam, string targetId, string targetParam, string error)
+        public ConnectionEntry(string sourceId, string sourceParam, string targetId, string targetParam, LookupError failure)
         {
             SourceId = sourceId;
             SourceParam = sourceParam;
             TargetId = targetId;
             TargetParam = targetParam;
-            Error = error;
+            Failure = failure;
         }
 
         public string SourceId { get; }
@@ -49,7 +50,10 @@ namespace Cordyceps.Core
         public string TargetParam { get; }
 
         /// <summary>Why the entry cannot be used as it stands; null when it can.</summary>
-        public string Error { get; }
+        public LookupError Failure { get; }
+
+        /// <summary>The sentence of <see cref="Failure"/>; null when the entry can be used.</summary>
+        public string Error => Failure?.Message;
     }
 
     /// <summary>
@@ -108,7 +112,7 @@ namespace Cordyceps.Core
                 if (!(array[i] is JObject o))
                 {
                     list.Add(new ConnectionEntry(null, "0", null, "0",
-                        $"connections[{I(i)}] must be an object {{sourceId, sourceParam, targetId, targetParam}}"));
+                        LookupError.Plain($"connections[{I(i)}] must be an object {{sourceId, sourceParam, targetId, targetParam}}")));
                     continue;
                 }
 
@@ -119,7 +123,10 @@ namespace Cordyceps.Core
                     ParseHelpers.TextOf(o["sourceParam"]) ?? "0",
                     tgt,
                     ParseHelpers.TextOf(o["targetParam"]) ?? "0",
-                    string.IsNullOrEmpty(src) || string.IsNullOrEmpty(tgt) ? "Missing sourceId or targetId" : null));
+                    string.IsNullOrEmpty(src) || string.IsNullOrEmpty(tgt)
+                        ? LookupError.Named(LookupCode.IdRequired, "Missing sourceId or targetId",
+                            argument: string.IsNullOrEmpty(src) ? "sourceId" : "targetId")
+                        : null));
             }
             entries = list;
             return true;

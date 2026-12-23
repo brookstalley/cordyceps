@@ -154,6 +154,7 @@ An input with a single branch is broadcast against anything, so it never trigger
 
 A target that fails (an unknown or ambiguous name, a group, a bad `param`) is listed in `errors` as
 `ids[i]: …` (or `id: …`) and `success` is false, but the trees that did resolve are still returned.
+For a name that did not resolve, `unresolved` has `{index, id, error, code, candidates}`.
 
 ## Debugging
 

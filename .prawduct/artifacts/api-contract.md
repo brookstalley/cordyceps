@@ -64,7 +64,8 @@ nothing).
 **Inputs.** Every parameter is a primitive (string, integer, number, boolean). Collections are
 passed as a **JSON array inside a string** (`ids='["a1b2c3d4","Slider"]'`). Argument names are
 exact and case-sensitive; an argument the tool does not declare is refused before the tool runs,
-naming the closest real one (`Core/ToolArgumentBinder.cs`). Names of canvas objects, groups,
+naming the closest real one (`Core/ToolArgumentBinder.cs`). An argument sent as JSON `null` counts as
+omitted. Names of canvas objects, groups,
 ports and component types follow `data-model.md` → Entities: exact match or a refusal with
 candidates, never a guess.
 
@@ -109,21 +110,56 @@ Tool failures are never thrown across the boundary (`project-preferences.md` →
 Patterns). Exceptions become `{success:false, error: <message>}` with the message only; the stack
 trace goes to the debug log, never the reply.
 
-Structured failure fields that clients can rely on: `rolledBack` (boolean) and `rollbackFailures`
+Structured failure fields that clients can rely on: `code` and what comes with it (below) on a
+refused name; `rolledBack` (boolean) and `rollbackFailures`
 (`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for
 `select`) arrays on bulk Rhino actions given ids; `notSelectable` or `skipped`, with a `note` and
 `success: true`, on those given a filter or a class (at most 50 ids listed);
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
 that id is no longer on the canvas; `notOnCanvas` (array of ids) on a `group_remove` that dropped a
-member whose object is gone; `solve.state` and `solve.remedy`.
+member whose object is gone, and on a group in `group_list` that lists one; `solve.state` and `solve.remedy`.
 
-**Gap: no stable error codes.** `error` is an English sentence written for the agent to read, and it
-is good at that: it names the bad input, the candidates and the fix. A script cannot branch on it
-without matching text, which breaks whenever the wording improves. Options: add a short
-machine-readable `code` beside `error` for the refusals scripts most often handle (ambiguous name,
-not found, busy, invalid argument), additive and non-breaking; or record "the error is prose and
-scripts match on structured fields only" as the decision. This needs an owner call.
+### Codes
+
+`error` is a sentence for the agent to read, and its wording may improve. `code` is the part to branch
+on: a value never changes meaning. This table is every code a tool reply can carry; the JSON-RPC
+`error.code` above is a number and unrelated.
+
+| `code` | Means | Beside it |
+|---|---|---|
+| `ambiguous_name` | The text fits several objects, groups or component types. For an object: a shared nickname, a shared GUID prefix, or one object's nickname that is another's prefix | object or group: `candidates`; type: `matches`, `matchCount` |
+| `unknown_object` | No object has that name or id, or no group where the action takes a group | `candidates`: near misses, a group of that exact name where the action takes groups, and objects whose nickname could not be read |
+| `default_nickname` | A call that removes something was given a name every new object gets | `candidates`: every object carrying it |
+| `uncertain_nickname` | A call that removes something was given a nickname while another object's cannot be read, so it may not be the only one | `candidates`: the object known to carry it, then those that may |
+| `wrong_kind` | The name or id is a group's where the action takes only components and parameters, or an object's where it takes a group | `candidates`: near misses of the kind it takes, often none |
+| `id_required` | Empty text where an id belongs, or neither of `id` and `ids`. A required argument left out altogether is an argument error: no `code`, and `required` lists what the action needs | `candidates`, empty |
+| `unresolved_ids` | Ids of a list that must resolve whole did not, and the call did nothing. `outline` given a single group answers with that group's own code instead | `unresolved`: `[{index, id, error, code, candidates}]` |
+| `unknown_type` | No component type has that name | `suggestions`, when there are any |
+| `unknown_category` | The category part of a type name is not installed | `suggestions`, when there are any |
+| `guid_not_installed` | No installed component type has that GUID | nothing |
+| `type_required` | No type was given | nothing |
+| `not_instantiated` | The type resolved but Grasshopper did not create it | nothing |
+
+- A **candidate** is `{id, nickname, type}`: the full GUID to pass back, the nickname (or a group's
+  name), and the type's name (`Group` for a group). `nickname` or `type` is null when the object threw
+  when asked for it. Every candidate is one the refused action accepts, so the list can hold fewer
+  than the sentence names. It is always there beside an object's code, `[]` when there is nothing to
+  offer, except beside `unresolved_ids`. At most 10 are listed; `candidatesOmitted` counts the rest.
+- `gh_wire` and `gh_document sweep` take object names in two arguments, so a refusal adds `argument`:
+  `sourceId` or `targetId`, `control` or `read`.
+- `code` belongs to the `error` beside it. In a per-id reply it is on each failed entry, and not at the
+  top, where `error` (when there is one) only counts the failures. `gh_inspect tree`, whose `errors`
+  are sentences, has `unresolved` for the names it could not resolve.
+- A type is passed back as a spelling and an object as an id, so `matches` and `suggestions` carry
+  `use` and `candidates` carry `id`.
+- A failure with no `code` is not about a name: a port, an argument, the document pin, a busy host.
+  Those are sentences only. Whether they get codes too is undecided.
+- An object of Cordyceps's own reads as `unknown_object`, like any id that names nothing.
+
+The values live in `src/Cordyceps/Core/Canvas/LookupError.cs` (`LookupCode`) and
+`src/Cordyceps/Core/Naming/TypeNameRule.cs`; a test fails when one is missing from this table or from
+the common errors guide.
 
 ## Versioning
 

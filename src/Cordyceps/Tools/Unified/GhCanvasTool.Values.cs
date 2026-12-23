@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Cordyceps.Core.Edits;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
@@ -70,13 +71,13 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var lookupError))
+                    return ToolHelpers.ErrorResponse(lookupError);
 
                 // The change is validated in full before the edit opens, so a refused value never
                 // reaches it. A value equal to the current one changes nothing and records nothing,
                 // so the call pushes no undo step.
-                if (!GhControl.TryFor(component, out var control, out error)
+                if (!GhControl.TryFor(component, out var control, out var error)
                     || !ControlChange.TryPlan(control, value, out var change, out error))
                     return ToolHelpers.ErrorResponse(error);
 
@@ -103,8 +104,8 @@ namespace Cordyceps.Tools.Unified
                     // configure a slider identically. The plan refuses, before any change, whatever
                     // the slider cannot hold, checking the range against the bounds the call leaves
                     // as they are.
-                    if (!GhControl.TryFor(slider, out var control, out error))
-                        return ToolHelpers.ErrorResponse(error);
+                    if (!GhControl.TryFor(slider, out var control, out var controlError))
+                        return ToolHelpers.ErrorResponse(controlError);
                     var plan = SliderConfig.Plan(min, max, value, decimals,
                         slider.Slider.Minimum, slider.Slider.Maximum);
                     if (plan.Error != null)
@@ -210,8 +211,8 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                List<string> idList = BuildIdList(id, ids, out error);
-                if (idList == null) return ToolHelpers.ErrorResponse(error);
+                List<string> idList = BuildIdList(id, ids, out var idsError);
+                if (idList == null) return ToolHelpers.ErrorResponse(idsError);
 
                 // Per-id results (mirrors ActionDelete): unresolvable ids and components that
                 // don't support preview are reported as failures, not silently skipped.
@@ -261,8 +262,8 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                List<string> idList = BuildIdList(id, ids, out error);
-                if (idList == null) return ToolHelpers.ErrorResponse(error);
+                List<string> idList = BuildIdList(id, ids, out var idsError);
+                if (idList == null) return ToolHelpers.ErrorResponse(idsError);
 
                 // Per-id results (mirrors ActionDelete): unresolvable ids and components that
                 // can't be enabled/disabled are reported as failures, not silently skipped.
@@ -315,21 +316,21 @@ namespace Cordyceps.Tools.Unified
             GhControl.Settle(slider, plan.SetValue ? plan.Value : slider.Slider.Value);
         }
 
-        private List<string> BuildIdList(string id, string ids, out string error)
+        private List<string> BuildIdList(string id, string ids, out LookupError error)
         {
             error = null;
             if (!string.IsNullOrEmpty(ids))
             {
                 List<string> list;
                 try { list = JsonConvert.DeserializeObject<List<string>>(ids); }
-                catch (JsonException) { error = "Invalid ids JSON array"; return null; }
-                if (list == null) error = "Invalid ids JSON array";
+                catch (JsonException) { error = LookupError.Plain("Invalid ids JSON array"); return null; }
+                if (list == null) error = LookupError.Plain("Invalid ids JSON array");
                 return list;
             }
             if (!string.IsNullOrEmpty(id))
                 return new List<string> { id };
 
-            error = "Either 'id' or 'ids' is required";
+            error = LookupError.Named(LookupCode.IdRequired, "Either 'id' or 'ids' is required");
             return null;
         }
 

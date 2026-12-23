@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Cordyceps.Core.Edits;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -116,6 +117,7 @@ namespace Cordyceps.Tools.Unified
                 "Neither writing source nor reshaping parameters recompiles on its own — set/configure ask the component to rebuild whenever they changed something, then read the running program back, so 'success' means the new program is the one that will run",
                 "access values: 'item' (default), 'list', 'tree'",
                 "Ids: 'id' names the script component by its GUID, an 8+ hex GUID prefix, or its unique nickname (exact, case-sensitive); a name two objects share is refused with both ids. A set or configure that removes an existing port never takes a default nickname",
+                LookupError.HelpNote,
                 "gh_canvas(action='zoomable') also reshapes a script component's ports, and rebuilds and reports the same way configure does",
                 "Undo: set and configure are one Grasshopper undo step each, so a human's Ctrl+Z reverts the whole call; the reply's undo field names the step. Agents restore state with gh_document snapshot/revert"
             }

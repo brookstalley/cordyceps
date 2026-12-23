@@ -120,23 +120,29 @@ namespace Cordyceps.Core.Canvas
         GroupName
     }
 
-    /// <summary>The outcome of resolving one name: either an entry or a caller-facing message, never both.</summary>
+    /// <summary>The outcome of resolving one name: either an entry or why there is none, never both.</summary>
     public sealed class Resolution
     {
-        private Resolution(ObjectEntry entry, MatchedBy matchedBy, string error)
+        private Resolution(ObjectEntry entry, MatchedBy matchedBy, LookupError failure)
         {
             Entry = entry;
             MatchedBy = matchedBy;
-            Error = error;
+            Failure = failure;
         }
 
         public ObjectEntry Entry { get; }
         public MatchedBy MatchedBy { get; }
-        public string Error { get; }
-        public bool IsResolved => Error == null;
+
+        /// <summary>Why the name was refused, with its code and candidates; null when it resolved.</summary>
+        public LookupError Failure { get; }
+
+        /// <summary>The sentence of <see cref="Failure"/>; null when the name resolved.</summary>
+        public string Error => Failure?.Message;
+        public bool IsResolved => Failure == null;
 
         public static Resolution Resolved(ObjectEntry entry, MatchedBy matchedBy) => new Resolution(entry, matchedBy, null);
-        public static Resolution Failed(string error) => new Resolution(null, default, error);
+        public static Resolution Failed(LookupError failure) =>
+            new Resolution(null, default, failure ?? throw new ArgumentNullException(nameof(failure)));
     }
 
     /// <summary>One entry of a many-id call, resolved against the same index as its siblings.</summary>
@@ -188,7 +194,7 @@ namespace Cordyceps.Core.Canvas
     /// </summary>
     public static class ObjectResolver
     {
-        /// <summary>How many candidates an ambiguity message lists before <c>and K more</c>.</summary>
+        /// <summary>How many candidates a message lists before <c>and K more</c>, and a reply's <c>candidates</c> before it counts the rest.</summary>
         public const int MaxCandidatesListed = 10;
 
         /// <summary>The longest text read as a GUID prefix; 36 characters is a whole D-form GUID.</summary>
@@ -202,9 +208,13 @@ namespace Cordyceps.Core.Canvas
         {
             if (index == null) throw new ArgumentNullException(nameof(index));
             var outcome = Decide(index, text, scope, intent);
-            return outcome.Entry != null
-                ? Resolution.Resolved(outcome.Entry, outcome.MatchedBy)
-                : Resolution.Failed(Describe(index, text, scope, intent, outcome));
+            if (outcome.Entry != null)
+                return Resolution.Resolved(outcome.Entry, outcome.MatchedBy);
+
+            if (outcome.Failure == Failure.NotFound)
+                outcome.Near = new NearMisses(index, text, scope, intent);
+            return Resolution.Failed(LookupError.Named(CodeFor(outcome, intent), Describe(index, text, scope, intent, outcome),
+                CandidatesFor(index, scope, outcome)));
         }
 
         /// <summary>
@@ -282,6 +292,9 @@ namespace Cordyceps.Core.Canvas
             public Guid Guid;
             public List<ObjectEntry> Names = new List<ObjectEntry>();
             public List<ObjectEntry> Prefixed = new List<ObjectEntry>();
+
+            /// <summary>Set for <see cref="Failure.NotFound"/> once the reply needs it; the decision does not.</summary>
+            public NearMisses Near;
         }
 
         /// <summary>
@@ -363,6 +376,99 @@ namespace Cordyceps.Core.Canvas
             o.Failure = Failure.None;
         }
 
+        // ---- code and candidates ----
+
+        private static string CodeFor(Outcome o, ResolveIntent intent)
+        {
+            switch (o.Failure)
+            {
+                case Failure.Required: return LookupCode.IdRequired;
+                case Failure.NotAGroup: return LookupCode.WrongKind;
+                case Failure.DefaultName: return LookupCode.DefaultNickname;
+                case Failure.NameInDoubt: return LookupCode.UncertainNickname;
+                case Failure.AmbiguousName: return OnlyDefaultNames(o, intent) ? LookupCode.DefaultNickname : LookupCode.AmbiguousName;
+                case Failure.AmbiguousPrefix:
+                case Failure.TwoReadings: return LookupCode.AmbiguousName;
+                case Failure.NotFound when o.Near.NamesAnObject: return LookupCode.WrongKind;
+                default: return LookupCode.UnknownObject;
+            }
+        }
+
+        // Being shared is not what is wrong with such a name: it would be refused with one owner too.
+        private static bool OnlyDefaultNames(Outcome o, ResolveIntent intent) =>
+            intent == ResolveIntent.Destructive && o.Names.All(e => e.IsDefaultNickName);
+
+        /// <summary>
+        /// The objects the text could have meant, best first. In the Groups scope only groups, since a
+        /// group action takes nothing else.
+        /// </summary>
+        private static IEnumerable<ObjectEntry> CandidatesFor(IObjectIndex index, ResolveScope scope, Outcome o)
+        {
+            IEnumerable<ObjectEntry> found;
+            switch (o.Failure)
+            {
+                case Failure.AmbiguousName:
+                case Failure.DefaultName:
+                    found = o.Names;
+                    break;
+                case Failure.AmbiguousPrefix:
+                    found = o.Prefixed;
+                    break;
+                case Failure.TwoReadings:
+                    found = o.Names.Concat(o.Prefixed);
+                    break;
+                case Failure.NameInDoubt:
+                    // The one object known to carry the name, then those that may.
+                    found = o.Names.Concat(Unnamed(index));
+                    break;
+                case Failure.NotFound:
+                    found = o.Near.SameNameGroups.Concat(o.Near.Closest).Concat(o.Near.Unnamed);
+                    break;
+                default:
+                    return Enumerable.Empty<ObjectEntry>();
+            }
+            return scope == ResolveScope.Groups ? found.Where(e => e.IsGroup) : found;
+        }
+
+        /// <summary>What is near a name that fits nothing: read by the message and the candidates alike.</summary>
+        private sealed class NearMisses
+        {
+            public NearMisses(IObjectIndex index, string text, ResolveScope scope, ResolveIntent intent)
+            {
+                var visible = index.Entries.Where(e => !index.IsInfrastructure(e.Id)).ToList();
+
+                // Under destructive intent a default name would only be refused, so it is never suggested.
+                var inScope = visible
+                    .Where(e => e.IsGroup == (scope == ResolveScope.Groups) && e.NickName.Length > 0
+                                && !(intent == ResolveIntent.Destructive && e.IsDefaultNickName))
+                    .ToList();
+                ClosestName = NameSuggestions.Closest(text, inScope.Select(e => e.NickName));
+                Closest = inScope.Where(e => string.Equals(e.NickName, ClosestName, StringComparison.Ordinal)).ToList();
+
+                bool objects = scope == ResolveScope.Objects;
+                SameNameGroups = objects
+                    ? visible.Where(e => e.IsGroup && string.Equals(e.NickName, text, StringComparison.Ordinal)).ToList()
+                    : new List<ObjectEntry>();
+                NamesAnObject = !objects && visible.Any(e => !e.IsGroup && string.Equals(e.NickName, text, StringComparison.Ordinal));
+                Unnamed = objects ? ObjectResolver.Unnamed(index) : new List<ObjectEntry>();
+            }
+
+            /// <summary>The nearest name in the scope; null when none is near.</summary>
+            public string ClosestName { get; }
+
+            /// <summary>Everything in the scope that carries <see cref="ClosestName"/>.</summary>
+            public List<ObjectEntry> Closest { get; }
+
+            /// <summary>Objects scope: the groups that carry the text as their name.</summary>
+            public List<ObjectEntry> SameNameGroups { get; }
+
+            /// <summary>Groups scope: the text is some object's nickname.</summary>
+            public bool NamesAnObject { get; }
+
+            /// <summary>Objects scope: the objects whose nickname could not be read.</summary>
+            public List<ObjectEntry> Unnamed { get; }
+        }
+
         // ---- messages ----
 
         private static string Describe(IObjectIndex index, string text, ResolveScope scope, ResolveIntent intent, Outcome o)
@@ -376,7 +482,7 @@ namespace Cordyceps.Core.Canvas
                     var unnamed = Unnamed(index);
                     return $"'{text}' is the nickname of {Candidate(display, o.Names[0])}, but {unnamed.Count} object(s) could not be read and may carry it too ({Ids(unnamed)}), "
                            + $"so it does not select what this action removes. Pass id '{display.DisplayId(o.Names[0].Id)}'";
-                case Failure.AmbiguousName when intent == ResolveIntent.Destructive && o.Names.All(e => e.IsDefaultNickName):
+                case Failure.AmbiguousName when OnlyDefaultNames(o, intent):
                     return scope == ResolveScope.Objects
                         ? $"'{text}' is the default nickname of {o.Names.Count} objects: {Candidates(display, o.Names)}. "
                           + "A default nickname never selects what this action removes; pass one of these ids"
@@ -401,7 +507,7 @@ namespace Cordyceps.Core.Canvas
                     return $"'{text}' names two objects: {nameWord} → {Candidate(display, o.Names[0])}; "
                            + $"GUID prefix → {Candidate(display, o.Prefixed[0])}. Use a longer GUID prefix";
                 default:
-                    return NotFound(index, display, text, scope, intent);
+                    return NotFound(display, text, scope, o.Near);
             }
         }
 
@@ -419,29 +525,16 @@ namespace Cordyceps.Core.Canvas
                   + $"Pass id '{id}', or name it first with gh_canvas(action='rename', id='{id}', nickname='NEW') and pass that name";
         }
 
-        private static string NotFound(IObjectIndex index, DisplayNames display, string text, ResolveScope scope, ResolveIntent intent)
+        private static string NotFound(DisplayNames display, string text, ResolveScope scope, NearMisses near)
         {
-            var visible = index.Entries.Where(e => !index.IsInfrastructure(e.Id)).ToList();
             var msg = scope == ResolveScope.Objects ? $"No object named '{text}'." : $"No group named '{text}'.";
 
-            // Under destructive intent a default name would only be refused, so it is never suggested.
-            var scopeNames = visible
-                .Where(e => e.IsGroup == (scope == ResolveScope.Groups) && e.NickName.Length > 0
-                            && !(intent == ResolveIntent.Destructive && e.IsDefaultNickName))
-                .Select(e => e.NickName);
-            var closest = NameSuggestions.Closest(text, scopeNames);
-            if (closest != null) msg += $" Did you mean '{closest}'?";
+            if (near.ClosestName != null) msg += $" Did you mean '{near.ClosestName}'?";
 
-            if (scope == ResolveScope.Objects)
-            {
-                var groups = visible.Where(e => e.IsGroup && string.Equals(e.NickName, text, StringComparison.Ordinal)).ToList();
-                if (groups.Count > 0)
-                    msg += $" '{text}' is a group; group actions take its name, and delete, move, rename, info, bounds and zoom take its id ({string.Join(", ", groups.Select(g => display.DisplayId(g.Id)))}).";
-            }
-            else if (visible.Any(e => !e.IsGroup && string.Equals(e.NickName, text, StringComparison.Ordinal)))
-            {
+            if (near.SameNameGroups.Count > 0)
+                msg += $" '{text}' is a group; group actions take its name, and delete, move, rename, info, bounds and zoom take its id ({string.Join(", ", near.SameNameGroups.Select(g => display.DisplayId(g.Id)))}).";
+            if (near.NamesAnObject)
                 msg += $" '{text}' is an object's nickname, not a group.";
-            }
 
             // Needs a decimal digit as well: "Add" and "beef" are all hex letters, and telling
             // someone who mistyped a nickname about GUID prefixes sends them the wrong way.
@@ -449,9 +542,8 @@ namespace Cordyceps.Core.Canvas
                 && text.Any(c => c >= '0' && c <= '9'))
                 msg += $" A GUID prefix needs at least {GuidPrefixIndex.MinimumLength} hex digits.";
 
-            var unnamed = scope == ResolveScope.Objects ? Unnamed(index) : new List<ObjectEntry>();
-            if (unnamed.Count > 0)
-                msg += $" {unnamed.Count} object(s) could not be read and may carry that name; pass the id if you mean one: {Ids(unnamed)}.";
+            if (near.Unnamed.Count > 0)
+                msg += $" {near.Unnamed.Count} object(s) could not be read and may carry that name; pass the id if you mean one: {Ids(near.Unnamed)}.";
 
             return msg;
         }

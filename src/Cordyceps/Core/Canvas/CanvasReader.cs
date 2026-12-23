@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -19,11 +20,13 @@ namespace Cordyceps.Core.Canvas
         /// <summary>
         /// Read <paramref name="doc"/>. <see cref="CanvasDetail.Names"/> fills ids, kinds, type names,
         /// nicknames, default-nickname flags, groups and infrastructure only, for per-call id lookups;
+        /// <see cref="CanvasDetail.Listing"/> what the listing actions print;
         /// <see cref="CanvasDetail.Full"/> fills everything. Must be called on the UI thread.
         /// <para>An object that throws while being read fails the whole read, naming it. With
         /// <paramref name="keepUnreadable"/> it becomes a node carrying
         /// <see cref="CanvasNode.ReadError"/> instead; pass it only to a consumer that reports those, or
-        /// that resolves names (<see cref="ObjectResolver"/> says when one could not be read).</para>
+        /// that resolves names (<see cref="ObjectResolver"/> says when one could not be read). At Listing
+        /// detail it makes no difference: each node says which of its parts threw.</para>
         /// </summary>
         public static CanvasSnapshot Read(GH_Document doc, CanvasDetail detail, bool keepUnreadable = false)
         {
@@ -33,26 +36,35 @@ namespace Cordyceps.Core.Canvas
             var infra = ToolHelpers.GetCordycepsInfrastructureIds(doc, failures);
             var objects = ToolHelpers.GetActiveObjects(doc, infra, failures).ToList();
             var defaults = ReadTypeDefaults();
+            var byName = detail == CanvasDetail.Listing ? ReadTypesByName() : null;
 
             var nodeIds = new HashSet<Guid>(objects.Where(o => !(o is GH_Group)).Select(o => o.InstanceGuid));
             var groupIds = new HashSet<Guid>(objects.OfType<GH_Group>().Select(g => g.InstanceGuid));
 
-            var dropped = new List<string>();
+            var dropped = new List<UnplacedWire>();
             var nodes = new List<CanvasNode>();
             var groups = new List<CanvasGroup>();
-            foreach (var obj in objects)
+            for (int i = 0; i < objects.Count; i++)
             {
+                var obj = objects[i];
                 if (obj is GH_Group g)
-                    groups.Add(ReadGroup(g, nodeIds, groupIds, failures));
+                    groups.Add(ReadGroup(doc, g, i, detail, nodeIds, groupIds, infra, failures));
                 else
-                    nodes.Add(detail == CanvasDetail.Full
-                        ? ReadFullNodeOrMark(obj, defaults, nodeIds, infra, dropped, failures, keepUnreadable)
-                        : ReadNamed(obj, defaults, () => ReadNameNode(obj, defaults), keepUnreadable, KeptBy(obj, failures)));
+                    nodes.Add(detail switch
+                    {
+                        CanvasDetail.Full => ReadFullNodeOrMark(obj, defaults, nodeIds, infra, dropped, failures, keepUnreadable),
+                        CanvasDetail.Listing => ReadListedNode(obj, i, defaults, byName, nodeIds, infra, dropped, failures),
+                        _ => ReadNamed(obj, defaults, () => ReadNameNode(obj, defaults), keepUnreadable, KeptBy(obj, failures))
+                    });
             }
+
+            var hiddenGroups = new List<Guid>();
+            if (detail == CanvasDetail.Listing)
+                ReadHidden(doc, nodeIds, groupIds, infra, dropped, hiddenGroups, failures);
 
             // One line per read, not per wire, so a bad document cannot flood the log.
             if (dropped.Count > 0)
-                DebugLog.Debug($"CanvasReader: skipped {dropped.Count} wire source(s) it could not place: {string.Join("; ", dropped.Take(10))}{(dropped.Count > 10 ? "; ..." : "")}");
+                DebugLog.Debug($"CanvasReader: skipped {dropped.Count} wire source(s) it could not place: {string.Join("; ", dropped.Take(10).Select(d => d.Reason))}{(dropped.Count > 10 ? "; ..." : "")}");
 
             // The read went on, so no caller will log these: a tool that fails logs its own exception.
             ToolHelpers.LogReadFailures(failures);
@@ -68,8 +80,53 @@ namespace Cordyceps.Core.Canvas
                 }
                 : new SolverFlags();
 
-            // The count travels with the snapshot so the views can tell the caller, not only the log.
-            return new CanvasSnapshot(doc.DisplayName, solver, detail, nodes, groups, infra, unreadWires: dropped.Count);
+            // They travel with the snapshot so the views can tell the caller, not only the log.
+            return new CanvasSnapshot(doc.DisplayName, solver, detail, nodes, groups, infra, unplacedWires: dropped, hiddenGroupIds: hiddenGroups);
+        }
+
+        /// <summary>
+        /// What <see cref="ToolHelpers.GetActiveObjects"/> passes over: an object the document holds
+        /// but does not show (no attributes, or it does not report itself as in the document), which an
+        /// undo can leave behind. It is not listed, so the wires into it and the groups are noted for
+        /// the listing to say what it left out.
+        /// </summary>
+        private static void ReadHidden(GH_Document doc, HashSet<Guid> nodeIds, HashSet<Guid> groupIds, HashSet<Guid> infra,
+            List<UnplacedWire> dropped, List<Guid> hiddenGroups, ReadFailures failures)
+        {
+            foreach (var obj in doc.Objects)
+            {
+                if (obj == null) continue;
+                var id = obj.InstanceGuid;
+                if (infra.Contains(id) || nodeIds.Contains(id) || groupIds.Contains(id)) continue;
+                if (obj is GH_Group)
+                {
+                    hiddenGroups.Add(id);
+                    continue;
+                }
+                NodeRead.Try(() =>
+                {
+                    IEnumerable<IGH_Param> inputs = obj is IGH_Component comp
+                        ? comp.Params.Input
+                        : obj is IGH_Param param ? new[] { param } : Array.Empty<IGH_Param>();
+                    foreach (var source in inputs.SelectMany(i => i.Sources))
+                    {
+                        // Infrastructure drops out silently, as it does everywhere.
+                        var owner = NodeRead.Try(() => source.Attributes?.GetTopLevel?.DocObject?.InstanceGuid, ex =>
+                        {
+                            failures.Add($"source {source.InstanceGuid} of object {id}", ex);
+                            return null;
+                        });
+                        if (owner.HasValue && infra.Contains(owner.Value)) continue;
+                        dropped.Add(new UnplacedWire(id, $"the document holds this object but does not show it on the canvas; the wire comes from {owner?.ToString() ?? "an unknown object"}"));
+                    }
+                    return true;
+                }, ex =>
+                {
+                    dropped.Add(new UnplacedWire(id, $"the document holds this object but does not show it on the canvas, and its wires could not all be read: {NodeRead.MessageOf(ex)}"));
+                    KeptBy(obj, failures)(ex);
+                    return false;
+                });
+            }
         }
 
         /// <summary>
@@ -171,19 +228,115 @@ namespace Cordyceps.Core.Canvas
             };
 
         private static CanvasNode ReadFullNodeOrMark(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
-            HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped, ReadFailures failures, bool keepUnreadable) =>
+            HashSet<Guid> nodeIds, HashSet<Guid> infra, List<UnplacedWire> dropped, ReadFailures failures, bool keepUnreadable) =>
             ReadNamed(obj, defaults,
                 read: () =>
                 {
                     // Kept apart until the read succeeds: an unreadable object reports itself, not
                     // the wires it got through before it threw.
-                    var ownDropped = new List<string>();
+                    var ownDropped = new List<UnplacedWire>();
                     var node = ReadFullNode(obj, defaults, nodeIds, infra, ownDropped, failures);
                     dropped.AddRange(ownDropped);
                     return node;
                 },
                 keepUnreadable,
                 onKept: KeptBy(obj, failures));
+
+        // Third-party code answers every one of these, so each is asked on its own.
+        private static CanvasNode ReadListedNode(IGH_DocumentObject obj, int documentIndex,
+            Dictionary<Guid, TypeDefaults> defaults, Dictionary<string, TypeDefaults> byName,
+            HashSet<Guid> nodeIds, HashSet<Guid> infra, List<UnplacedWire> dropped, ReadFailures failures)
+        {
+            var parts = new PartReads(KeptBy(obj, failures));
+            var nick = parts.Read(NodePart.NickName, () => obj.NickName, null) ?? string.Empty;
+
+            CanvasPort Listed(IGH_Param p, bool withSources) => new CanvasPort
+            {
+                Name = parts.Read(NodePart.PortNames, () => p.Name, null),
+                SourceCount = withSources ? parts.Read(NodePart.Ports, () => p.SourceCount, 0) : 0,
+                Sources = withSources
+                    ? parts.Read(NodePart.Wires, () => ReadSources(obj.InstanceGuid, p, nodeIds, infra, dropped, failures), new List<PortSource>())
+                    : new List<PortSource>()
+            };
+
+            var inputs = new List<CanvasPort>();
+            var outputs = new List<CanvasPort>();
+            var none = new List<IGH_Param>();
+            int recipients = 0;
+            var level = MessageLevel.None;
+            if (obj is IGH_Component comp)
+            {
+                level = parts.Read(NodePart.MessageLevel, () => ToLevel(comp.RuntimeMessageLevel), MessageLevel.None);
+                inputs.AddRange(parts.Read(NodePart.Ports, () => comp.Params.Input, none).Select(p => Listed(p, withSources: true)));
+                outputs.AddRange(parts.Read(NodePart.Ports, () => comp.Params.Output, none).Select(p => Listed(p, withSources: false)));
+            }
+            else if (obj is IGH_Param param)
+            {
+                // Its own port on both sides, whatever grips it draws: a listing shows wires, not grips.
+                var port = Listed(param, withSources: true);
+                inputs.Add(port);
+                outputs.Add(port);
+                recipients = parts.Read(NodePart.Ports, () => param.Recipients.Count, 0);
+            }
+
+            var pivot = parts.Read(NodePart.Position, () => obj.Attributes.Pivot, PointF.Empty);
+            return new CanvasNode
+            {
+                Id = obj.InstanceGuid,
+                Kind = KindOf(obj),
+                DocumentIndex = documentIndex,
+                ClassName = obj.GetType().Name,
+                Listed = obj is IGH_Component || obj is IGH_Param
+                    ? parts.Read(NodePart.Category, () => ListedTypeOf(obj,
+                        id => defaults.TryGetValue(id, out var type) ? type : null,
+                        name => byName.TryGetValue(name, out var type) ? type : null), null)
+                    : null,
+                X = pivot.X,
+                Y = pivot.Y,
+                MessageLevel = level,
+                RecipientCount = recipients,
+                TypeName = parts.Read(NodePart.Name, () => obj.Name, null) ?? string.Empty,
+                NickName = nick,
+                NickNameUnread = parts.Unread.ContainsKey(NodePart.NickName),
+                // No listing prints it. When it cannot be told, the answer is the one that never lets a
+                // nickname select what a call removes.
+                IsDefaultNickName = NodeRead.Try(() => IsDefaultNickName(obj, defaults), ex =>
+                {
+                    KeptBy(obj, failures)(ex);
+                    return true;
+                }),
+                Inputs = inputs,
+                Outputs = outputs,
+                Unread = parts.Unread,
+                Detail = CanvasDetail.Listing
+            };
+        }
+
+        /// <summary>
+        /// Where one live component or parameter sits on the ribbon, by the rule the listings use, for a
+        /// caller that already holds the object and needs no snapshot (<c>info</c>). Must be called on
+        /// the UI thread.
+        /// </summary>
+        public static ListedType ListedTypeOf(IGH_DocumentObject obj)
+        {
+            if (obj == null) throw new ArgumentNullException(nameof(obj));
+            TypeDefaults? First(Func<IGH_ObjectProxy, bool> match)
+            {
+                var proxy = Instances.ComponentServer.ObjectProxies.FirstOrDefault(p => p?.Desc != null && match(p));
+                return proxy == null ? null : new TypeDefaults(proxy.Desc);
+            }
+            return ListedTypeOf(obj, id => First(p => p.Guid == id), name => First(p => p.Desc.Name == name));
+        }
+
+        private static ListedType ListedTypeOf(IGH_DocumentObject obj, Func<Guid, TypeDefaults?> byId, Func<string, TypeDefaults?> byName)
+        {
+            (string, string)? Place(TypeDefaults? type) => type.HasValue ? (type.Value.Category, type.Value.SubCategory) : null;
+            return ListedType.Of(
+                isParameter: !(obj is IGH_Component),
+                byId: Place(byId(obj.ComponentGuid)),
+                byName: () => obj.Name is { } name ? Place(byName(name)) : null,
+                own: () => (obj.Category, obj.SubCategory));
+        }
 
         private static Action<Exception> KeptBy(IGH_DocumentObject obj, ReadFailures failures) =>
             ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex);
@@ -201,7 +354,7 @@ namespace Cordyceps.Core.Canvas
                 isDefaultNickName: () => IsDefaultNickName(obj, defaults));
 
         private static CanvasNode ReadFullNode(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
-            HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped, ReadFailures failures)
+            HashSet<Guid> nodeIds, HashSet<Guid> infra, List<UnplacedWire> dropped, ReadFailures failures)
         {
             var kind = KindOf(obj);
             var active = obj as IGH_ActiveObject;
@@ -239,14 +392,14 @@ namespace Cordyceps.Core.Canvas
             var outputs = new List<CanvasPort>();
             if (obj is IGH_Component comp)
             {
-                foreach (var p in comp.Params.Input) inputs.Add(ReadPort(p, nodeIds, infra, dropped, failures));
-                foreach (var p in comp.Params.Output) outputs.Add(ReadPort(p, nodeIds, infra, dropped, failures));
+                foreach (var p in comp.Params.Input) inputs.Add(ReadPort(obj.InstanceGuid, p, nodeIds, infra, dropped, failures));
+                foreach (var p in comp.Params.Output) outputs.Add(ReadPort(obj.InstanceGuid, p, nodeIds, infra, dropped, failures));
             }
             else if (obj is IGH_Param param)
             {
                 // A parameter object is its own port on both sides. Read once, or a wire into it
                 // that cannot be placed would be counted twice.
-                var port = ReadPort(param, nodeIds, infra, dropped, failures);
+                var port = ReadPort(obj.InstanceGuid, param, nodeIds, infra, dropped, failures);
                 if (CanvasNode.ParameterHasInput(param.Attributes?.HasInputGrip, param.SourceCount))
                     inputs.Add(port);
                 if (CanvasNode.ParameterHasOutput(param.Attributes?.HasOutputGrip, param.Recipients.Count, param is GH_ClusterOutputHook))
@@ -280,22 +433,31 @@ namespace Cordyceps.Core.Canvas
             };
         }
 
-        private static CanvasPort ReadPort(IGH_Param p, HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped, ReadFailures failures)
+        private static List<PortSource> ReadSources(Guid ownerId, IGH_Param p, HashSet<Guid> nodeIds, HashSet<Guid> infra,
+            List<UnplacedWire> dropped, ReadFailures failures)
         {
             var sources = new List<PortSource>();
             foreach (var s in p.Sources)
             {
                 // Placing a source asks the object at the other end. When that throws, the wire is
                 // lost, not this port's own object, which is healthy.
-                var source = NodeRead.Try(() => PlaceSource(p, s, nodeIds, infra, dropped), ex =>
+                var source = NodeRead.Try(() => PlaceSource(ownerId, p, s, nodeIds, infra, dropped), ex =>
                 {
-                    dropped.Add($"'{p.NickName}' has a source that could not be read: {NodeRead.MessageOf(ex)}");
-                    failures.Add($"a source of '{p.NickName}'", ex);
+                    dropped.Add(new UnplacedWire(ownerId, $"{LabelOf(p)} source {s.InstanceGuid} could not be read: {NodeRead.MessageOf(ex)}"));
+                    failures.Add($"source {s.InstanceGuid} of {LabelOf(p)}", ex);
                     return null;
                 });
                 if (source != null) sources.Add(source);
             }
+            return sources;
+        }
 
+        // For a message about something else that went wrong, so it must not throw itself.
+        private static string LabelOf(IGH_Param p) => NodeRead.Try(() => $"'{p.NickName}'", _ => $"port {p.InstanceGuid}");
+
+        private static CanvasPort ReadPort(Guid ownerId, IGH_Param p, HashSet<Guid> nodeIds, HashSet<Guid> infra, List<UnplacedWire> dropped, ReadFailures failures)
+        {
+            var sources = ReadSources(ownerId, p, nodeIds, infra, dropped, failures);
             return new CanvasPort
             {
                 Name = p.Name ?? string.Empty,
@@ -311,46 +473,48 @@ namespace Cordyceps.Core.Canvas
         }
 
         // Which node and output a source is; null, with a line in dropped, when it is none on the canvas.
-        private static PortSource PlaceSource(IGH_Param p, IGH_Param s, HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped)
+        private static PortSource PlaceSource(Guid ownerId, IGH_Param p, IGH_Param s, HashSet<Guid> nodeIds, HashSet<Guid> infra, List<UnplacedWire> dropped)
         {
             var owner = s.Attributes?.GetTopLevel?.DocObject;
             if (owner == null)
             {
-                dropped.Add($"'{p.NickName}' source {s.InstanceGuid} has no attributes or owner");
+                dropped.Add(new UnplacedWire(ownerId, $"{LabelOf(p)} source {s.InstanceGuid} has no attributes or owner"));
                 return null;
             }
             // Infrastructure is not a node and drops out silently, by design.
             if (infra.Contains(owner.InstanceGuid)) return null;
             if (!nodeIds.Contains(owner.InstanceGuid))
             {
-                dropped.Add($"'{p.NickName}' source owner {owner.InstanceGuid} is not a canvas node");
+                dropped.Add(new UnplacedWire(ownerId, $"{LabelOf(p)} source owner {owner.InstanceGuid} is not on the canvas"));
                 return null;
             }
             int index = owner is IGH_Component sc ? sc.Params.Output.IndexOf(s) : -1;
             if (owner is IGH_Component && index < 0)
             {
-                dropped.Add($"'{p.NickName}' source {s.InstanceGuid} is not an output of its owner {owner.InstanceGuid}");
+                dropped.Add(new UnplacedWire(ownerId, $"{LabelOf(p)} source {s.InstanceGuid} is not an output of its owner {owner.InstanceGuid}"));
                 return null;
             }
             return new PortSource(owner.InstanceGuid, index);
         }
 
-        private static CanvasGroup ReadGroup(GH_Group g, HashSet<Guid> nodeIds, HashSet<Guid> groupIds, ReadFailures failures)
+        private static CanvasGroup ReadGroup(GH_Document doc, GH_Group g, int documentIndex, CanvasDetail detail, HashSet<Guid> nodeIds, HashSet<Guid> groupIds,
+            HashSet<Guid> infra, ReadFailures failures)
         {
             var members = new List<Guid>();
             var children = new List<Guid>();
-            foreach (var id in g.ObjectIDs)
+            var ids = g.ObjectIDs ?? new List<Guid>();
+            foreach (var id in ids)
             {
                 if (nodeIds.Contains(id)) { if (!members.Contains(id)) members.Add(id); }
                 else if (groupIds.Contains(id) && id != g.InstanceGuid) { if (!children.Contains(id)) children.Add(id); }
             }
 
-            // Computed from the members' own bounds, so a member can throw here. It only orders the group.
-            var bounds = NodeRead.Try(() => g.Attributes?.Bounds ?? default, ex =>
-            {
-                failures.Add($"the bounds of group {g.InstanceGuid}", ex);
-                return default;
-            });
+            // Computed from the members' own bounds, so a member can throw here. Only a listing prints
+            // them; elsewhere they order the group.
+            var parts = new PartReads(ex => failures.Add($"the position of group {g.InstanceGuid}", ex));
+            var bounds = parts.Read(NodePart.Bounds, () => g.Attributes?.Bounds ?? RectangleF.Empty, RectangleF.Empty);
+            bool listing = detail == CanvasDetail.Listing;
+            var listed = listing ? ids.Where(id => !infra.Contains(id)).ToList() : new List<Guid>();
             return new CanvasGroup
             {
                 Id = g.InstanceGuid,
@@ -358,21 +522,34 @@ namespace Cordyceps.Core.Canvas
                 X = bounds.X,
                 Y = bounds.Y,
                 MemberIds = members,
-                ChildGroupIds = children
+                ChildGroupIds = children,
+                DocumentIndex = documentIndex,
+                ClassName = g.GetType().Name,
+                TypeName = g.Name ?? string.Empty,
+                Pivot = listing ? parts.Read(NodePart.Position, () => g.Attributes.Pivot, PointF.Empty) : PointF.Empty,
+                ListedIds = listed,
+                // Asked of the document, as group_remove does, and not of the snapshot: an object it holds
+                // but does not show is not one that is gone.
+                StaleIds = listed.Distinct().Where(id => !nodeIds.Contains(id) && !groupIds.Contains(id) && doc.FindObject(id, true) == null).ToList(),
+                Color = listing ? ColorTranslator.ToHtml(g.Colour) : string.Empty,
+                Bounds = bounds,
+                Unread = parts.Unread
             };
         }
 
         /// <summary>What the component server says about an installed type.</summary>
         private readonly struct TypeDefaults
         {
-            public TypeDefaults(string nickName, string category)
+            public TypeDefaults(IGH_InstanceDescription type)
             {
-                NickName = nickName;
-                Category = category;
+                NickName = type.NickName;
+                Category = type.Category;
+                SubCategory = type.SubCategory;
             }
 
             public string NickName { get; }
             public string Category { get; }
+            public string SubCategory { get; }
         }
 
         // By component id: the default nickname, so a renamed object can be told from an untouched
@@ -386,8 +563,17 @@ namespace Cordyceps.Core.Canvas
             {
                 // One bad proxy must not fail every read.
                 if (p?.Desc == null) continue;
-                if (!d.ContainsKey(p.Guid)) d[p.Guid] = new TypeDefaults(p.Desc.NickName, p.Desc.Category);
+                if (!d.ContainsKey(p.Guid)) d[p.Guid] = new TypeDefaults(p.Desc);
             }
+            return d;
+        }
+
+        // The first type of each name, for an object whose own type is not installed.
+        private static Dictionary<string, TypeDefaults> ReadTypesByName()
+        {
+            var d = new Dictionary<string, TypeDefaults>(StringComparer.Ordinal);
+            foreach (var p in Instances.ComponentServer.ObjectProxies)
+                if (p?.Desc?.Name != null && !d.ContainsKey(p.Desc.Name)) d[p.Desc.Name] = new TypeDefaults(p.Desc);
             return d;
         }
     }

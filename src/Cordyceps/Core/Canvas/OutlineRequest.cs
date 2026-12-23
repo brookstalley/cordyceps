@@ -141,7 +141,7 @@ namespace Cordyceps.Core.Canvas
         /// scope (a group's id selects the group view), <c>group</c> entries in the Groups scope.
         /// Every name is resolved before anything is rendered; one failure fails the call.
         /// </summary>
-        public bool TryResolve(IObjectIndex index, out OutlineTarget target, out string error)
+        public bool TryResolve(IObjectIndex index, out OutlineTarget target, out LookupError error)
         {
             if (index == null) throw new ArgumentNullException(nameof(index));
             target = null;
@@ -158,14 +158,14 @@ namespace Cordyceps.Core.Canvas
                     var r = ObjectResolver.Resolve(index, Id, ResolveScope.Objects);
                     if (!r.IsResolved)
                     {
-                        error = r.Error;
+                        error = r.Failure;
                         return false;
                     }
                     // depth counts wires around one object; a group has no "around", so a depth
                     // passed with a group's id is refused rather than quietly dropped.
                     if (r.Entry.IsGroup && DepthGiven)
                     {
-                        error = "depth only applies when id names an object; this id is a group, which is shown whole (omit depth)";
+                        error = LookupError.Plain("depth only applies when id names an object; this id is a group, which is shown whole (omit depth)");
                         return false;
                     }
                     target = r.Entry.IsGroup
@@ -181,8 +181,10 @@ namespace Cordyceps.Core.Canvas
                     if (failures.Count > 0)
                     {
                         error = GroupTexts.Count == 1
-                            ? failures[0].Resolution.Error
-                            : string.Join("; ", failures.Select(f => $"group[{I(f.Index)}]: {f.Resolution.Error}"));
+                            ? failures[0].Resolution.Failure
+                            : LookupError.Several(
+                                string.Join("; ", failures.Select(f => $"group[{I(f.Index)}]: {f.Resolution.Error}")),
+                                failures.Select(f => new UnresolvedId(f.Index, f.Text, f.Resolution.Failure)).ToList());
                         return false;
                     }
                     var ids = resolved.Where(e => !e.DuplicateOf.HasValue).Select(e => e.Resolution.Entry.Id).ToList();
