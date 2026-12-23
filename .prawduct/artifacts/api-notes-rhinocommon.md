@@ -32,6 +32,9 @@ Verified against `RhinoCommon 8.0.23304.9001` (net48 ref assembly) via
   `!InvokeRequired` ⇒ already on the UI thread ⇒ run the action inline (no re-marshal).
 - **`void RhinoApp.InvokeOnUiThread(Delegate method, object[] args)`** — fire-and-forget
   async post; no return, no wait. (Used elsewhere for `RefreshComponent`/`ScheduleRecompute`.)
+  Not guaranteed to run: `InvokeHelper.InvokeCallback` empties the queue and runs what was in it in one
+  `try`, so a callback that throws, anyone's, drops the ones queued behind it. `InvokeAndWait` goes
+  through the same queue and then waits without a limit. Read in decompiled 8.0.23304 and Rhino 8.
 - **`void RhinoApp.Wait()`** — parameterless message-pump; no timeout. Not useful for a
   bounded wait.
 

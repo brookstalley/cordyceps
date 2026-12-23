@@ -62,7 +62,7 @@ namespace Cordyceps.Core
     {
         /// <summary>
         /// How often the probe is read. Short against any budget a caller can ask for (a second at
-        /// least) and cheap: each reading is two dictionary lookups.
+        /// least) and cheap: each reading is one dictionary lookup.
         /// </summary>
         public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(25);
 

@@ -97,17 +97,22 @@ namespace Cordyceps.Core
         /// is not running. A document can reach the canvas without passing through the document
         /// server (any code that assigns <c>GH_Canvas.Document</c> directly), and a solve
         /// scheduled on an unwatched document never reports its end, so a waiter on it would
-        /// always run out its budget. Returns false when the watcher cannot run yet (no document
-        /// server), in which case the solve's end will not be seen.
+        /// always run out its budget. Returns false when the watcher is not running (no document
+        /// server yet, or <paramref name="start"/> is false), in which case the solve's end will not be seen.
         ///
         /// <para>A document the server does not know is "adopted". Each call releases every other
         /// adopted document that is no longer the active canvas document (<see cref="WatchAdoption"/>),
         /// so at most two are held: the one being scheduled and the one on the canvas.</para>
         /// </summary>
-        public static bool EnsureWatched(GH_Document document)
+        /// <param name="document">The document about to solve.</param>
+        /// <param name="start">
+        /// False for work that can outlive the last bridge component: starting the watcher then would
+        /// leave handlers that nothing removes.
+        /// </param>
+        public static bool EnsureWatched(GH_Document document, bool start = true)
         {
             if (document == null) return false;
-            Start();
+            if (start) Start();
             lock (_gate)
             {
                 if (!_started) return false;
