@@ -2,6 +2,8 @@
 
 Data tree mismatches are the most common source of Grasshopper errors. Follow this diagnostic workflow:
 
+Component to look at: {component_id}. If that names one, start at Step 2 with it.
+
 ## Step 1: Identify Problem Components
 ```
 gh_inspect(action='status')
@@ -60,11 +62,14 @@ the restructuring needs to be visible as a step in the definition.
 
 ### If data is in wrong order:
 - Use **Flip Matrix** to swap rows/columns
-- Or **Shift Path** to adjust depth
+- Or **Shift Paths** to adjust depth
 
 ## Step 6: Verify Fix
-After making changes:
+An edit replies before its solve has run, so solve first and read `solve.state`; `completed` means the
+rest is current:
 ```
+gh_document(action='recompute')
 gh_inspect(action='status')
 gh_inspect(action='tree', id=[component_id])
 ```
+The mismatch is fixed when the item count is the one you intended, not only when the warning is gone.

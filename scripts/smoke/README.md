@@ -70,6 +70,15 @@ about that step. One failure does not mark the check's other steps as failed.
 - `passed, part by hand`: the script's part passed; the text names the rest.
 - `by hand`: a step no check covers, with the reason.
 
+## Benchmark
+
+`python3 scripts/smoke/benchmark.py` replays a sequence of tool calls for each of a few small tasks (build,
+rewire, explore a parameter, recover from a refused name) and prints the calls, errors and characters it
+took, and whether the canvas ended as asked. It needs the same empty definition and removes what it made.
+It does not run an agent: `--list` prints the tasks to give one, and `--task NAME --calls FILE` replays the
+calls it made. The top of the file says what is counted. The self-test runs every task against the fake
+server; that proves the runner, and says nothing about real performance.
+
 ## Change it
 
 A check is a function with `@check(name, title, [steps it covers])` in a `checks_*.py` file. When it

@@ -1,13 +1,15 @@
 # Setting Up a {language} Script Component
 
+**Purpose:** {purpose}
+
 ## Step 1: Add Script Component
 ```
 gh_canvas(action='add', type='{language} Script', x=200, y=100)
 ```
 
-## Step 2: Configure Inputs and Outputs
+## Step 2: Configure Inputs, Outputs and Code
 
-Use gh_script with configure action and explicit type hints:
+One `configure` call sets the ports, with explicit type hints, and the code. Write the code first (Step 3):
 
 ```
 gh_script(
@@ -63,7 +65,8 @@ for pt in points:
     circles.append(rg.Circle(plane, radius))
 ```
 
-## Step 4: Set the Code
+## Step 4: Change the Code Later
+Step 2 already set it. To replace only the code:
 ```
 gh_script(action='set', id=[script_id], code='[your code]')
 ```

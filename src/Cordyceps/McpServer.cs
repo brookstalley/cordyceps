@@ -647,6 +647,7 @@ namespace Cordyceps
 READ FIRST: gh://docs/getting-started (use resources/read)
 ORIENT FIRST on an existing definition: gh_canvas(action='outline') - groups, data flow, controls,
 counts and problems in one call; then group='NAME' or id='NAME' for detail (gh://docs/canvas-outline)
+HOW TO WORK: gh://docs/best-practices - look, plan, change, verify, recover, stop: the call for each step and what to read in its reply
 
 UNIFIED TOOLS (use action='help' for details):
 - gh_canvas: batch (add, set, connect, move and group_create steps checked together, then done as one undo step or not at all; best for building several objects), add, delete, move, rename, find, search, list, outline, info, bounds, validate, constant, bake, zoom, view, get, set, config, preview, enable, group_create, group_delete, group_add, group_remove, group_list, group_rename, group_color, group_move, zoomable, modifier

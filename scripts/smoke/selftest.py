@@ -618,7 +618,8 @@ class Pieces(unittest.TestCase):
 
 
 def main():
-    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    import benchmark_selftest
+    suite = unittest.TestSuite(map(unittest.defaultTestLoader.loadTestsFromModule, (sys.modules[__name__], benchmark_selftest)))
     return 0 if unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful() else 1
 
 

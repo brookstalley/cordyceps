@@ -3,8 +3,13 @@
 ## Step 1: Get Current Status
 ```
 gh_canvas(action='outline')
+gh_document(action='recompute')
 gh_inspect(action='status')
 ```
+Keep `solve.solveMs` from the `recompute` reply: it is how long Grasshopper says the solve took, and the
+number to beat. (If `solve.state` is `over_budget`, the solve is still running: poll
+`gh_inspect(action='connection')` until `solving` is false, then repeat with a larger `timeout`, up to 300.)
+
 The outline's `summary` counts the objects; its group lines show item counts on the wires
 between groups, which point at the areas carrying large data. `status` lists every error, warning and disconnected input, on components and on parameter objects such as sliders and panels.
 
@@ -59,4 +64,6 @@ gh_document(action='recompute')
 gh_inspect(action='status')
 ```
 
-Compare component status before and after changes.
+Compare `solve.solveMs` with the first one, and check that `status` lists nothing new. If the time did not
+fall, the change did not help: say so, and put it back unless it is worth keeping for another reason.
+Solve times vary, so repeat `recompute` before you trust a small difference.
