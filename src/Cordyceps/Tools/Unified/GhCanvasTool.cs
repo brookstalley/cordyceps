@@ -297,7 +297,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "group_list",
                     Description = "List all groups on canvas",
                     Example = "action='group_list'",
-                    Tips = new[] { "memberIds is every id the group lists, and memberCount counts them. Grasshopper keeps a deleted object's id in its group, so undoing the delete restores the membership; such ids are also in the group's notOnCanvas (absent when there are none). group_remove takes one out by its full GUID", "bounds is null for a group with a member that threw when asked for its own; unread appears only then, and names those groups" }
+                    Tips = new[] { "memberIds is every id the group lists, and memberCount counts them. Grasshopper keeps a deleted object's id in its group, so undoing the delete restores the membership; such ids are also in the group's notOnCanvas (absent when there are none). group_remove takes one out by its full GUID", "bounds is null for a group with a member that threw when asked for its own, and unread names those groups. unread also names groups that are not listed because the document holds them but does not show them, which an undo can leave behind. It is absent when there are neither" }
                 },
                 ["group_rename"] = new ActionInfo
                 {

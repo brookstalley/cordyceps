@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 
@@ -11,7 +12,8 @@ namespace Cordyceps.Core.Canvas
         /// Every group, in document order. One whose bounds could not be read (a member threw when
         /// asked for its own) has null for them and is named in <c>unread</c>. One that lists the id of
         /// an object no longer there has it in <c>memberIds</c>, as the group does, and again in
-        /// <c>notOnCanvas</c>. Needs a Listing snapshot.
+        /// <c>notOnCanvas</c>. A group the document holds but does not show is not listed, and
+        /// <c>unread</c> names it. Needs a Listing snapshot.
         /// </summary>
         public static JObject Reply(CanvasSnapshot snapshot)
         {
@@ -38,9 +40,19 @@ namespace Cordyceps.Core.Canvas
             }
 
             var reply = new JObject { ["success"] = true, ["count"] = groups.Count, ["groups"] = groups };
-            var text = unread.Text("the bounds of these groups are null here (a member of each threw)");
-            if (text != null) reply["unread"] = text;
+            var threw = unread.Text("the bounds of these groups are null here (a member of each threw)");
+            var hidden = HiddenText(snapshot.HiddenGroupIds);
+            if (threw != null || hidden != null)
+                reply["unread"] = threw != null && hidden != null ? $"{hidden}. Also, {threw}" : hidden ?? threw;
             return reply;
+        }
+
+        private static string HiddenText(IReadOnlyList<Guid> ids)
+        {
+            if (ids.Count == 0) return null;
+            var named = ids.Take(NodeRead.NamedCap).Select(id => id.ToString()).ToList();
+            if (ids.Count > NodeRead.NamedCap) named.Add($"+{ids.Count - NodeRead.NamedCap} more");
+            return $"{ids.Count} group(s) are held by the document but not shown on the canvas, so they are not listed: {string.Join("; ", named)}";
         }
     }
 }

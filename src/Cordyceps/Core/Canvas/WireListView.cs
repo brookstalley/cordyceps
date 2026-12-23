@@ -53,14 +53,14 @@ namespace Cordyceps.Core.Canvas
             return reply;
         }
 
-        // Every one, whatever the filter: where such a wire starts is what is not known, so it may be
-        // the object the caller asked about.
+        // Every one, whatever the filter: an end of such a wire is what could not be placed, so it may
+        // be the object the caller asked about.
         private static string UnplacedText(IReadOnlyList<UnplacedWire> wires)
         {
             if (wires.Count == 0) return null;
             var named = wires.Take(NodeRead.NamedCap).Select(w => $"into {w.TargetId}: {w.Reason}").ToList();
             if (wires.Count > NodeRead.NamedCap) named.Add($"+{wires.Count - NodeRead.NamedCap} more");
-            return $"{wires.Count} wire(s) could not be traced to an output on the canvas, so they are not listed: {string.Join("; ", named)}";
+            return $"{wires.Count} wire(s) could not be placed between two objects on the canvas, so they are not listed: {string.Join("; ", named)}";
         }
 
         private static JObject End(CanvasNode node, CanvasPort port) => new JObject

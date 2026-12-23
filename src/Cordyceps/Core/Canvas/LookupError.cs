@@ -31,7 +31,11 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public const string UncertainNickname = "uncertain_nickname";
 
-        /// <summary>The text names a group where the action takes objects, or the reverse.</summary>
+        /// <summary>
+        /// The text names, by name or id, a group where the action takes only components and
+        /// parameters, or an object where it takes a group. Candidates, if any, are near misses of the
+        /// kind it takes.
+        /// </summary>
         public const string WrongKind = "wrong_kind";
 
         /// <summary>No text was given where an id belongs.</summary>
@@ -163,11 +167,16 @@ namespace Cordyceps.Core.Canvas
         /// <summary>The same failure, saying which argument held the name; the sentence starts with <paramref name="label"/>.</summary>
         public LookupError In(string argument, string label) => new LookupError($"{label}: {Message}", Code, Candidates, argument, _unresolved);
 
-        /// <summary>The same failure for an action that takes no groups, so none is offered.</summary>
-        public LookupError WithoutGroups() =>
-            Candidates.Any(c => c.IsGroup)
-                ? new LookupError(Message, Code, Candidates.Where(c => !c.IsGroup).ToList(), Argument, _unresolved)
-                : this;
+        /// <summary>
+        /// The same failure for an action that takes no groups, so none is offered. An unknown name
+        /// that offered a group is that group's name, which here is the wrong kind, as its id would be.
+        /// </summary>
+        public LookupError WithoutGroups()
+        {
+            if (!Candidates.Any(c => c.IsGroup)) return this;
+            var code = Code == LookupCode.UnknownObject ? LookupCode.WrongKind : Code;
+            return new LookupError(Message, code, Candidates.Where(c => !c.IsGroup).ToList(), Argument, _unresolved);
+        }
 
         /// <summary>
         /// Add <c>code</c>, <c>argument</c> (when there is one), <c>candidates</c> and, when the list

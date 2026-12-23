@@ -58,6 +58,10 @@ namespace Cordyceps.Core.Canvas
                     });
             }
 
+            var hiddenGroups = new List<Guid>();
+            if (detail == CanvasDetail.Listing)
+                ReadHidden(doc, nodeIds, groupIds, infra, dropped, hiddenGroups, failures);
+
             // One line per read, not per wire, so a bad document cannot flood the log.
             if (dropped.Count > 0)
                 DebugLog.Debug($"CanvasReader: skipped {dropped.Count} wire source(s) it could not place: {string.Join("; ", dropped.Take(10).Select(d => d.Reason))}{(dropped.Count > 10 ? "; ..." : "")}");
@@ -77,7 +81,52 @@ namespace Cordyceps.Core.Canvas
                 : new SolverFlags();
 
             // They travel with the snapshot so the views can tell the caller, not only the log.
-            return new CanvasSnapshot(doc.DisplayName, solver, detail, nodes, groups, infra, unplacedWires: dropped);
+            return new CanvasSnapshot(doc.DisplayName, solver, detail, nodes, groups, infra, unplacedWires: dropped, hiddenGroupIds: hiddenGroups);
+        }
+
+        /// <summary>
+        /// What <see cref="ToolHelpers.GetActiveObjects"/> passes over: an object the document holds
+        /// but does not show (no attributes, or it does not report itself as in the document), which an
+        /// undo can leave behind. It is not listed, so the wires into it and the groups are noted for
+        /// the listing to say what it left out.
+        /// </summary>
+        private static void ReadHidden(GH_Document doc, HashSet<Guid> nodeIds, HashSet<Guid> groupIds, HashSet<Guid> infra,
+            List<UnplacedWire> dropped, List<Guid> hiddenGroups, ReadFailures failures)
+        {
+            foreach (var obj in doc.Objects)
+            {
+                if (obj == null) continue;
+                var id = obj.InstanceGuid;
+                if (infra.Contains(id) || nodeIds.Contains(id) || groupIds.Contains(id)) continue;
+                if (obj is GH_Group)
+                {
+                    hiddenGroups.Add(id);
+                    continue;
+                }
+                NodeRead.Try(() =>
+                {
+                    IEnumerable<IGH_Param> inputs = obj is IGH_Component comp
+                        ? comp.Params.Input
+                        : obj is IGH_Param param ? new[] { param } : Array.Empty<IGH_Param>();
+                    foreach (var source in inputs.SelectMany(i => i.Sources))
+                    {
+                        // Infrastructure drops out silently, as it does everywhere.
+                        var owner = NodeRead.Try(() => source.Attributes?.GetTopLevel?.DocObject?.InstanceGuid, ex =>
+                        {
+                            failures.Add($"source {source.InstanceGuid} of object {id}", ex);
+                            return null;
+                        });
+                        if (owner.HasValue && infra.Contains(owner.Value)) continue;
+                        dropped.Add(new UnplacedWire(id, $"the document holds this object but does not show it on the canvas; the wire comes from {owner?.ToString() ?? "an unknown object"}"));
+                    }
+                    return true;
+                }, ex =>
+                {
+                    dropped.Add(new UnplacedWire(id, $"the document holds this object but does not show it on the canvas, and its wires could not all be read: {NodeRead.MessageOf(ex)}"));
+                    KeptBy(obj, failures)(ex);
+                    return false;
+                });
+            }
         }
 
         /// <summary>

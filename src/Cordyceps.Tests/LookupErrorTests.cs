@@ -101,21 +101,40 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
-        public void AGroupsName_InAnObjectAction_IsUnknown_AndOffersTheGroupUnlessTheActionTakesNone()
+        public void AGroupsName_InAnObjectAction_OffersTheGroup_AndIsTheWrongKindWhenTheActionTakesNone()
         {
             var error = Fail(Canvas(), "POSTS");
 
             Is(error, "unknown_object", Posts);
-            Is(error.WithoutGroups(), "unknown_object");
+            Is(error.WithoutGroups(), "wrong_kind");
             Assert.Equal(error.Message, error.WithoutGroups().Message);
         }
 
         [Fact]
-        public void AnObjectsNickname_InAGroupAction_IsUnknown_AndTheObjectIsNotOffered()
+        public void AGroupsNameNearAnObjects_WhenTheActionTakesNoGroups_IsTheWrongKind_AndOffersTheObject()
+        {
+            var snap = TestCanvas.Snap(new[] { TestCanvas.Node(A, "POST", "Series") }, new[] { TestCanvas.Group(Posts, "POSTS") });
+
+            Is(Fail(snap, "POSTS").WithoutGroups(), "wrong_kind", A);
+        }
+
+        [Fact]
+        public void LeavingOutGroups_ChangesNoOtherCode()
+        {
+            var node = Guid.Parse("abcdef01-0000-4000-8000-000000000001");
+            var group = Guid.Parse("abcdef01-0000-4000-8000-000000000002");
+            var snap = TestCanvas.Snap(new[] { TestCanvas.Node(node, "n") }, new[] { TestCanvas.Group(group, "g") });
+
+            Is(Fail(snap, "abcdef01").WithoutGroups(), "ambiguous_name", node);
+            Is(Fail(Canvas(), "COUNTS").WithoutGroups(), "unknown_object", A);
+        }
+
+        [Fact]
+        public void AnObjectsNickname_InAGroupAction_IsTheWrongKind_AndTheObjectIsNotOffered()
         {
             var error = Fail(Canvas(), "COUNT", ResolveScope.Groups);
 
-            Is(error, "unknown_object");
+            Is(error, "wrong_kind");
             Assert.Contains("is an object's nickname, not a group", error.Message);
         }
 
@@ -281,7 +300,7 @@ namespace Cordyceps.Tests
             Assert.Equal(ResponseHelpers.ErrorResponse(Fail(Canvas(), "Pt")), Trace("Pt").ToString(Formatting.None));
 
             var groupName = Trace("POSTS");
-            Assert.Equal("unknown_object", (string)groupName["code"]);
+            Assert.Equal("wrong_kind", (string)groupName["code"]);
             Assert.Empty(groupName["candidates"]);
 
             var groupId = Trace(Posts.ToString());

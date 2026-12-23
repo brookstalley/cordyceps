@@ -389,6 +389,7 @@ namespace Cordyceps.Core.Canvas
                 case Failure.AmbiguousName: return OnlyDefaultNames(o, intent) ? LookupCode.DefaultNickname : LookupCode.AmbiguousName;
                 case Failure.AmbiguousPrefix:
                 case Failure.TwoReadings: return LookupCode.AmbiguousName;
+                case Failure.NotFound when o.Near.NamesAnObject: return LookupCode.WrongKind;
                 default: return LookupCode.UnknownObject;
             }
         }

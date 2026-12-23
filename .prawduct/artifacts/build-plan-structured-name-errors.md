@@ -41,8 +41,9 @@ Critic mode: one `cumulative` review at the end; the last chunk built is `cumula
 - **Inferences made by the build delegate** under the same ruling, for the owner or the review to correct:
   3. Four more codes, because the resolver refuses for more reasons than three: `uncertain_nickname`
      (a call that removes something was given a nickname while another object's cannot be read),
-     `wrong_kind` (a group where the action takes objects, or the reverse), `id_required` (empty text,
-     after `type_required`), and `unresolved_ids` (Inference 7).
+     `wrong_kind` (a group where the action takes only components and parameters, or an object where it
+     takes a group, whether the text is a name or an id, because the next step is the same),
+     `id_required` (empty text, after `type_required`), and `unresolved_ids` (Inference 7).
   4. `ambiguous_name` also covers a shared GUID prefix, and text that is one object's nickname and
      another's prefix. Why: the caller's next step is the same, to pass one candidate's id. Several
      objects sharing a default nickname, in a call that removes something, are `default_nickname`,
@@ -149,7 +150,7 @@ Part of #99.
   does not list that object.
 
 Done when: the reply for components, parameter objects, a filter and an unreadable object is pinned as
-exact JSON, matching what the code it replaces wrote.
+exact JSON, matching what the code it replaces wrote; a wire into such an object is counted in `unread`.
 
 ### Chunk 05: gh_wire list says when it left out a wire
 
@@ -201,8 +202,13 @@ object that threw.
   land without it; it is part of Chunks 06 and 08, each with its own tests.
 - `list` compared its `category` filter with a different category than it prints, when an object's type
   is not installed. That is kept as it was (`ListedType.FilterCategory`) because #99 says the replies do not change.
-- A document can hold an object it does not show (no attributes, left by an undo). `list` already left
-  those out. `group_list` and `gh_wire list` now do too, because the snapshot does.
+- A document can hold an object it does not show (no attributes, or not reporting itself as in the
+  document; an undo can leave one). It can be a person's object, not only Cordyceps's own. `list` and
+  `find` already left those out. `group_list` and `gh_wire list` showed them and now do not, because the
+  snapshot does not, so both say so in `unread`: the wires into each, and each group, by id.
+- `preview` and `enable`, given neither `id` nor `ids`, answer `id_required` as `delete` does. An
+  argument an action always needs, left out altogether, is refused before any lookup with `required` and
+  no code: that is an argument error, the same for every parameter.
 - `gh_wire list` named a source that threw by the source port's id. It now counts it with the wires it
   could not trace and gives the object the wire goes into, because that is the one a caller can look at.
 - `group_move`, given no id, and `delete`, given neither `id` nor `ids`, answer `id_required`. The
@@ -227,9 +233,11 @@ Changed:
 
 - **Breaking: `gh_canvas` `list`, `find` and `group_list` no longer fail when one object throws** - They answer for everything else and name the object in `unread`. In `list` and `find` its entry has null for what it did not give, and `list` keeps it under a filter it cannot be judged by; in `group_list` its group has null `bounds`. A caller that read every field as present must allow for null when `unread` is there ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
 
+- **Breaking: `gh_wire list` and `group_list` no longer list what is not on the canvas** - A wire from something that is no longer an output of its owner, a wire to or from an object the document holds but does not show, and a group it does not show (an undo can leave either) were listed as if they were sound. They are now left out, as `list` always left out such objects, and `unread` names each one ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
+
 Fixed:
 
-- **`gh_wire list` says when it leaves out a wire** - A wire whose source has no owner was skipped without a word. `unread` now counts such wires and gives the object each goes into and why. A wire from something that is no longer an output of its owner is counted there too, instead of being listed as if it were sound ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
+- **`gh_wire list` says when it leaves out a wire** - A wire whose source has no owner was skipped without a word. `unread` now counts such wires and gives the object each goes into and why ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
 
 ### For `.prawduct/operator-verification.md`
 
@@ -262,8 +270,9 @@ host code that has only been compiled.
    the fields on the second entry. `gh_canvas(action='group_create', ids='["COUNT","Pt"]')` creates nothing and has
    `code: unresolved_ids` with one `unresolved` entry, `index: 1`.
    `gh_inspect(action='tree', ids='["COUNT","Pt"]')` returns the slider's tree and `unresolved`.
-6. **A group's id where a component belongs:** `gh_canvas(action='get', id='<id of POSTS>')` has
-   `code: wrong_kind` and `candidates: []`.
+6. **A group where a component belongs:** `gh_canvas(action='get', id='POSTS')` and
+   `gh_canvas(action='get', id='<id of POSTS>')` both have `code: wrong_kind` and `candidates: []`.
+   `gh_canvas(action='info', id='POSTS')` has `code: unknown_object` and the group as its one candidate.
 7. **A stale member:** delete the Addition by its id, then `group_list`: `POSTS` has the id in both
    `memberIds` and `notOnCanvas`. Undo in Grasshopper, and `notOnCanvas` is gone.
 8. If a component that throws is at hand (a broken third-party plugin), put it in `POSTS`: `list`,

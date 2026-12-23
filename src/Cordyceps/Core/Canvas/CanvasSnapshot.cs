@@ -468,12 +468,14 @@ namespace Cordyceps.Core.Canvas
             IEnumerable<CanvasGroup> groups,
             IEnumerable<Guid> infrastructure,
             int unreadWires = 0,
-            IReadOnlyList<UnplacedWire> unplacedWires = null)
+            IReadOnlyList<UnplacedWire> unplacedWires = null,
+            IReadOnlyList<Guid> hiddenGroupIds = null)
         {
             if (unreadWires < 0) throw new ArgumentOutOfRangeException(nameof(unreadWires), "cannot be negative");
             DocumentName = documentName ?? string.Empty;
             UnplacedWires = unplacedWires ?? Array.Empty<UnplacedWire>();
             UnreadWires = unplacedWires?.Count ?? unreadWires;
+            HiddenGroupIds = hiddenGroupIds ?? Array.Empty<Guid>();
             _solver = solver ?? new SolverFlags();
             Detail = detail;
             _infrastructure = new HashSet<Guid>(infrastructure ?? Enumerable.Empty<Guid>());
@@ -532,6 +534,12 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>The wires <see cref="UnreadWires"/> counts, one by one, when the reader gave them.</summary>
         public IReadOnlyList<UnplacedWire> UnplacedWires { get; }
+
+        /// <summary>
+        /// Listing detail: groups the document holds but does not show on the canvas, which are not in
+        /// <see cref="Groups"/>.
+        /// </summary>
+        public IReadOnlyList<Guid> HiddenGroupIds { get; }
 
         /// <summary>The solver switches. Full detail only: a Names snapshot never read them.</summary>
         public SolverFlags Solver

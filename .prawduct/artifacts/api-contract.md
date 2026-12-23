@@ -129,11 +129,11 @@ on: a value never changes meaning. This table is every code a tool reply can car
 | `code` | Means | Beside it |
 |---|---|---|
 | `ambiguous_name` | The text fits several objects, groups or component types. For an object: a shared nickname, a shared GUID prefix, or one object's nickname that is another's prefix | object or group: `candidates`; type: `matches`, `matchCount` |
-| `unknown_object` | No object or group has that name or id | `candidates`: near misses, a group of that exact name where the action takes groups, and objects whose nickname could not be read |
+| `unknown_object` | No object has that name or id, or no group where the action takes a group | `candidates`: near misses, a group of that exact name where the action takes groups, and objects whose nickname could not be read |
 | `default_nickname` | A call that removes something was given a name every new object gets | `candidates`: every object carrying it |
 | `uncertain_nickname` | A call that removes something was given a nickname while another object's cannot be read, so it may not be the only one | `candidates`: the object known to carry it, then those that may |
-| `wrong_kind` | A group's id where the action takes components and parameters, or the reverse | `candidates`, empty |
-| `id_required` | No text where an id belongs | `candidates`, empty |
+| `wrong_kind` | The name or id is a group's where the action takes only components and parameters, or an object's where it takes a group | `candidates`: near misses of the kind it takes, often none |
+| `id_required` | Empty text where an id belongs, or neither of `id` and `ids`. A required argument left out altogether is an argument error: no `code`, and `required` lists what the action needs | `candidates`, empty |
 | `unresolved_ids` | Ids of a list that must resolve whole did not, and the call did nothing | `unresolved`: `[{index, id, error, code, candidates}]` |
 | `unknown_type` | No component type has that name | `suggestions`, when there are any |
 | `unknown_category` | The category part of a type name is not installed | `suggestions`, when there are any |

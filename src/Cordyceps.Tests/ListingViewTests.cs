@@ -136,7 +136,7 @@ namespace Cordyceps.Tests
         // ---- gh_wire list: a wire it cannot place -------------------------------------------------
 
         private const string Unplaced =
-            "1 wire(s) could not be traced to an output on the canvas, so they are not listed: into {0}: 'A' source x has no attributes or owner";
+            "1 wire(s) could not be placed between two objects on the canvas, so they are not listed: into {0}: 'A' source x has no attributes or owner";
 
         [Fact]
         public void Wires_OneWithNoOwner_IsCountedAndExplained_WhateverTheFilter()
@@ -237,6 +237,27 @@ namespace Cordyceps.Tests
             Assert.Equal(new[] { D.ToString() }, stale["notOnCanvas"].Values<string>());
             Assert.Null(reply["groups"][1]["notOnCanvas"]);
             Assert.Null(reply["unread"]); // nothing went unread: the object is gone, not silent
+        }
+
+        [Fact]
+        public void Groups_TheDocumentHoldsButDoesNotShow_AreNamedAsLeftOut_BesideAnyThatThrew()
+        {
+            CanvasSnapshot With(int hidden, params CanvasGroup[] groups) => new CanvasSnapshot("t.gh", null, CanvasDetail.Listing,
+                new[] { TestCanvas.Node(A, "a") }, groups, new[] { Bridge },
+                hiddenGroupIds: Enumerable.Range(1, hidden).Select(i => TestCanvas.Id(0x100 + i)).ToList());
+
+            var one = GroupListView.Reply(With(1, ListedGroup(D, "GOOD", A)));
+            Assert.Equal(1, (int)one["count"]);
+            Assert.Equal(
+                $"1 group(s) are held by the document but not shown on the canvas, so they are not listed: {TestCanvas.Id(0x101)}",
+                (string)one["unread"]);
+
+            Assert.EndsWith("; +2 more", (string)GroupListView.Reply(With(NodeRead.NamedCap + 2))["unread"]);
+
+            var threw = new CanvasGroup { Id = C, NickName = "BAD", Unread = Threw(NodePart.Bounds) };
+            var both = (string)GroupListView.Reply(With(1, threw))["unread"];
+            Assert.StartsWith("1 group(s) are held by the document", both);
+            Assert.Contains(". Also, 1 object(s) threw while being read", both);
         }
 
         // ---- gh_canvas list and find --------------------------------------------------------------

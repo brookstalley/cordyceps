@@ -29,8 +29,11 @@ section say what they left out.
 The snapshot gains a `Listing` detail that reads each part of an object on its own.
 
 ### Chunk 05: gh_wire list says when it left out a wire
+A wire that cannot be placed between two objects on the canvas is counted in `unread`, with the object
+it goes into and why.
 
 ### Chunk 06: group_list reads the snapshot
+A group the document holds but does not show is named in `unread` instead of being listed.
 
 ### Chunk 07: group_list names stale members
 
@@ -50,8 +53,9 @@ Breaking (inferred by the build delegate under the owner's 2026-12-22 ruling; re
 - `gh_canvas` `list`, `find` and `group_list` succeed where one object that throws used to fail them.
   Read `unread`: an entry it names can have null for `name`, `nickname`, `x`, `y`, `category`,
   `subcategory`, `role`, the counts, `runtimeMessageLevel`, or a group's `bounds`.
-- `gh_wire list` no longer lists a wire whose source is not an output of its owner, or a wire into an
-  object the document holds but does not show. The first is counted in `unread`.
+- `gh_wire list` no longer lists a wire whose source is not an output of its owner, or a wire to or from
+  an object the document holds but does not show; `group_list` no longer lists a group it does not
+  show. `unread` counts the wires, with the object each goes into, and names the groups.
 
 New, on a failure: `code`, `candidates`, `candidatesOmitted`, `argument`, `unresolved`. The reader is
 the agent that sent the name, and `batch` once it exists. New, on a success and only when it applies:
