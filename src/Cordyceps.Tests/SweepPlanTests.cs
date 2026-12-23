@@ -37,6 +37,7 @@ namespace Cordyceps.Tests
 
             /// <summary>Called before each write, which it can fail.</summary>
             public Action<ControlState> OnWrite { get; set; }
+            public Action Written { get; set; } = () => { };
 
             public ControlState Read() => _state;
 
@@ -48,6 +49,7 @@ namespace Cordyceps.Tests
             {
                 OnWrite?.Invoke(state);
                 _state = Fit(state);
+                Written();
             }
         }
 
@@ -60,7 +62,16 @@ namespace Cordyceps.Tests
             private bool _onUi;
             private bool _expired;
 
-            public FakeHost(FakeControl control) => Slider = control;
+            public FakeHost(FakeControl control)
+            {
+                Slider = control;
+                control.Written = ControlExpired;
+            }
+
+            // Grasshopper says so for the sweep's own changes too, which must not stop it.
+            private void ControlExpired() => Watch.Expired("Width", swept: true);
+
+            public SweepWatch Watch { get; } = new SweepWatch();
 
             public FakeControl Slider { get; }
             public IControl Control => Slider;
@@ -124,6 +135,7 @@ namespace Cordyceps.Tests
             {
                 Assert.True(_onUi);
                 OnExpire();
+                ControlExpired();
                 _expired = true;
             }
 
@@ -208,6 +220,23 @@ namespace Cordyceps.Tests
         {
             Assert.True(SweepPlan.TryParseValues("[1, 2.5, \"High\", true, false, \"2026-01-01T00:00:00\"]", out var values, out var error), error);
             Assert.Equal(new[] { "1", "2.5", "High", "true", "false", "2026-01-01T00:00:00" }, values);
+        }
+
+        [Fact]
+        public void ANumber_KeepsTheCallersSpelling()
+        {
+            var json = "[1.0,2.50 , -3,\n  1e2,\r\n4.0\t,\"6.0\", 7.10]";
+            Assert.True(SweepPlan.TryParseValues(json, out var values, out var error), error);
+            Assert.Equal(new[] { "1.0", "2.50", "-3", "1e2", "4.0", "6.0", "7.10" }, values);
+        }
+
+        [Fact]
+        public void ANumber_FindsTheValueListItemItSpells()
+        {
+            var control = new FakeControl(ControlKind.ValueList, ControlState.OfSelection(new int[0])) { Items = new[] { ("1", "a"), ("1.0", "b") } };
+            Assert.True(SweepPlan.TryParseValues("[1.0, 1]", out var values, out _));
+            Assert.True(SweepPlan.TryPlan(control, values, out var steps, out var error), error);
+            Assert.Equal(new[] { 1, 0 }, steps.Select(s => Assert.Single(s.Change.Target.Selected)));
         }
 
         [Theory]
@@ -484,6 +513,33 @@ namespace Cordyceps.Tests
             Assert.Contains("about 4 at a time with timeout=300", (string)sweep.Reply["stopped"]["message"]);
         }
 
+        [Fact]
+        public void AStepThatWaitedForItsTurnPastTheBudget_IsOutOfTime_AndSetsNothing()
+        {
+            // The second step's UI call is held up behind other work for the rest of the time.
+            var host = new FakeHost(Slider(3m));
+            int calls = 0;
+            host.BeforeUiCall = () => { if (++calls == 3) host.Clock += TimeSpan.FromSeconds(60); };
+            var sweep = new Sweep(host, 30, null, "1", "2");
+            Assert.Equal("out_of_time", sweep.Stopped);
+            Assert.Equal(new[] { "2" }, sweep.NotRun);
+            Assert.StartsWith("Rhino was busy", (string)sweep.Reply["stopped"]["message"]);
+            Assert.DoesNotContain("solve 2", host.Trace);
+            AssertBackAt(3m, host, sweep);
+        }
+
+        [Fact]
+        public void AFirstStepThatWaitedPastTheBudget_IsOutOfTime_AndTouchesNothing()
+        {
+            var host = new FakeHost(Slider(3m));
+            host.Slider.OnWrite = _ => Assert.Fail("nothing may be written");
+            host.BeforeUiCall = () => host.Clock += TimeSpan.FromSeconds(29.9);
+            var sweep = new Sweep(host, 30, null, "1");
+            Assert.Equal("out_of_time", sweep.Stopped);
+            Assert.Equal("not_needed", sweep.Restore);
+            Assert.Contains("before the first value", (string)sweep.Reply["stopped"]["message"]);
+        }
+
         #endregion
 
         #region Every other way to end puts the control back
@@ -631,6 +687,56 @@ namespace Cordyceps.Tests
             Assert.NotNull(sweep.Reply["steps"][1]["unread"]);
             Assert.Equal(new[] { "4" }, sweep.NotRun);
             AssertBackAt(3m, host, sweep);
+        }
+
+        [Fact]
+        public void AnInputChangedWithoutAnUndoStep_StopsTheSweep_AndItsRowIsNotRead()
+        {
+            // Another slider's drag already under way, the Remote Control Panel, a Button.
+            var host = new FakeHost(Slider(3m));
+            host.DuringSolve = n => { if (n == 2) host.Watch.Expired("Depth", swept: false); };
+            var sweep = Run(host, "1", "2", "4");
+            Assert.Equal("canvas_changed", sweep.Stopped);
+            Assert.StartsWith("'Depth' feeds what is being read", (string)sweep.Reply["stopped"]["message"]);
+            Assert.NotNull(sweep.Reply["steps"][0]["read"]);
+            Assert.Null(sweep.Reply["steps"][1]["read"]);
+            Assert.NotNull(sweep.Reply["steps"][1]["unread"]);
+            Assert.Equal(new[] { "4" }, sweep.NotRun);
+            AssertBackAt(3m, host, sweep);
+        }
+
+        [Fact]
+        public void SomethingThatRecomputesAfterItsSolve_StopsTheSweep()
+        {
+            // A trigger, a loop, or a solver that works on over several solves.
+            var host = new FakeHost(Slider(3m));
+            host.DuringSolve = n => { if (n == 1) host.Watch.Expired("Solver", swept: true); };
+            var sweep = Run(host, "1", "2");
+            Assert.Equal("recomputed", sweep.Stopped);
+            Assert.Null(sweep.Reply["steps"][0]["read"]);
+            AssertBackAt(3m, host, sweep);
+        }
+
+        [Fact]
+        public void SomethingThatRecomputesAfterTheLastRow_IsStillSaid()
+        {
+            // Every value was read, so only the look before the restore can notice it.
+            var host = new FakeHost(Slider(3m));
+            host.Poster = work => { host.Watch.Expired("Solver", swept: true); work(); };
+            var sweep = Run(host, "1", "2");
+            Assert.Equal("recomputed", sweep.Stopped);
+            Assert.False(sweep.Result.Success);
+            Assert.Contains("the last one with results included", (string)sweep.Reply["error"]);
+            Assert.Null(sweep.NotRun);
+            AssertBackAt(3m, host, sweep);
+        }
+
+        [Fact]
+        public void AnInputChangedAfterTheLastRow_SpoilsNoRow()
+        {
+            var host = new FakeHost(Slider(3m));
+            host.Poster = work => { host.Watch.Expired("Depth", swept: false); work(); };
+            Assert.True(Run(host, "1", "2").Result.Success);
         }
 
         [Fact]

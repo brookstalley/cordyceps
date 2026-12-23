@@ -6,6 +6,7 @@ using Cordyceps.Core.Canvas;
 using Cordyceps.Core.DataTrees;
 using Grasshopper;
 using Grasshopper.Kernel;
+using Grasshopper.Kernel.Components;
 using Grasshopper.Kernel.Special;
 using Newtonsoft.Json.Linq;
 using Rhino;
@@ -15,7 +16,8 @@ namespace Cordyceps.Tools.Unified
     /// <summary>
     /// gh_document(action='sweep'): try several values of one control and read the results of each.
     /// Glue only: the arguments, the side-effect rule, the order of a step, the budget, the restore
-    /// and the reply are in <c>Core/SweepPlan.cs</c>, where they are unit-tested.
+    /// and the reply are in <c>Core/SweepPlan.cs</c>, and what would make a row untrue is in
+    /// <c>Core/SweepWatch.cs</c>. Both are unit-tested.
     ///
     /// <para>The control is set outside <c>_context.Edit</c>, as the solver switch and <c>revert</c>
     /// are. An edit runs inside one UI call, and one UI call for a whole sweep would hold Rhino and
@@ -73,8 +75,13 @@ namespace Cordyceps.Tools.Unified
                 // Grasshopper's own walk, not the one behind trace: that one stops at a depth limit and
                 // leaves out the Cordyceps component, and here either would be a silent miss.
                 var solved = doc.FindAllDownstreamObjects(active).Prepend(active).Distinct().ToList();
+                var feeds = SweepHeld.Upstream(reads.Select(r => r.Object), SourcesOf);
+                var refusal = SweepHeld.Refusal(solved.Where(feeds.Contains).Select(Facts));
+                if (refusal != null)
+                    return refusal;
+
                 var facts = solved.Select(Facts).ToList();
-                var refusal = SweepEffects.Refusal(facts, allowed, steps.Count);
+                refusal = SweepEffects.Refusal(facts, allowed, steps.Count);
                 if (refusal != null)
                     return refusal;
                 sideEffects = SweepEffects.Find(facts);
@@ -89,22 +96,34 @@ namespace Cordyceps.Tools.Unified
                 // read, because an earlier sweep may still be about to put its own back.
                 if (!SweepGate.Shared.TryEnter(obj.NickName, out problem))
                     return ToolHelpers.ErrorResponse(problem);
+                bool ready = false;
                 try
                 {
                     original = ControlChange.ToCurrent(swept);
                     lastEdit = LastEdit(doc).Id;
                     host = new SweepHost(this, doc, active, swept, reads);
+                    host.StartWatching(feeds.Append(active).Distinct(), solved.Contains);
+                    ready = true;
                 }
                 finally
                 {
-                    if (host == null) SweepGate.Shared.Leave();
+                    if (!ready)
+                    {
+                        SweepGate.Shared.Leave();
+                        host?.StopWatching();
+                    }
                 }
                 return null;
             });
             if (refused != null)
                 return refused;
 
-            return new SweepRun(host, original, lastEdit, steps, TimeSpan.FromSeconds(timeoutSeconds), SweepGate.Shared.Leave)
+            void Settled()
+            {
+                SweepGate.Shared.Leave();
+                host.StopWatching();
+            }
+            return new SweepRun(host, original, lastEdit, steps, TimeSpan.FromSeconds(timeoutSeconds), Settled)
                 .Run()
                 .Reply(host.ControlId.ToString(), host.ControlType, sideEffects, note);
         }
@@ -164,6 +183,17 @@ namespace Cordyceps.Tools.Unified
             return error == null;
         }
 
+        /// <summary>The objects wired into <paramref name="obj"/>.</summary>
+        private static IEnumerable<IGH_ActiveObject> SourcesOf(IGH_ActiveObject obj)
+        {
+            var inputs = obj is IGH_Component component ? component.Params.Input
+                : obj is IGH_Param param ? new List<IGH_Param> { param }
+                : new List<IGH_Param>();
+            return inputs.SelectMany(input => input.Sources)
+                .Select(source => (source.Attributes?.GetTopLevel?.DocObject ?? source) as IGH_ActiveObject)
+                .Where(source => source != null);
+        }
+
         private static (Guid Id, string Name) LastEdit(GH_Document doc) =>
             doc.UndoServer.UndoCount == 0 ? (Guid.Empty, null) : (doc.UndoServer.UndoGuids[0], doc.UndoServer.FirstUndoName);
 
@@ -178,7 +208,9 @@ namespace Cordyceps.Tools.Unified
             IsCluster = obj is IGH_DocumentOwner,
             IsOwnLibrary = Instances.ComponentServer.FindAssemblyByObject(obj)?.IsCoreLibrary == true,
             StreamsToFile = obj is GH_Panel panel && panel.Properties.StreamContents,
-            Records = obj is GH_DataRecorder recorder && recorder.RecordData
+            IsRecorder = obj is GH_DataRecorder,
+            Records = obj is GH_DataRecorder recorder && recorder.RecordData,
+            DamHolds = obj is GH_DataDamComponent dam && dam.Mode != GH_DataDamComponent.BufferMode.Always
         };
 
         /// <summary>The live document and control for <see cref="SweepRun"/>. Decides nothing.</summary>
@@ -188,6 +220,8 @@ namespace Cordyceps.Tools.Unified
             private readonly GH_Document _doc;
             private readonly IGH_ActiveObject _object;
             private readonly IReadOnlyList<SweepRead> _reads;
+            private readonly List<(IGH_ActiveObject Object, IGH_DocumentObject.SolutionExpiredEventHandler Handler)> _watched =
+                new List<(IGH_ActiveObject, IGH_DocumentObject.SolutionExpiredEventHandler)>();
 
             public SweepHost(GhDocumentTool tool, GH_Document doc, IGH_ActiveObject obj, IControl control, IReadOnlyList<SweepRead> reads)
             {
@@ -203,6 +237,34 @@ namespace Cordyceps.Tools.Unified
             public IControl Control { get; private set; }
             public Guid ControlId { get; }
             public string ControlType { get; }
+
+            public SweepWatch Watch { get; } = new SweepWatch();
+
+            /// <summary>
+            /// Report the expiries of <paramref name="objects"/> to <see cref="Watch"/>. UI thread only.
+            /// Grasshopper's own handler was added first and may solve before ours runs, but in the same
+            /// UI message, so ours has run by the time the sweep looks again.
+            /// </summary>
+            public void StartWatching(IEnumerable<IGH_ActiveObject> objects, Func<IGH_ActiveObject, bool> swept)
+            {
+                foreach (var obj in objects)
+                {
+                    var id = obj.InstanceGuid;
+                    var name = NodeRead.Try(() => obj.NickName, _ => null) ?? id.ToString();
+                    var isSwept = swept(obj);
+                    IGH_DocumentObject.SolutionExpiredEventHandler handler = (sender, e) => Watch.Expired(name, isSwept);
+                    obj.SolutionExpired += handler;
+                    _watched.Add((obj, handler));
+                }
+            }
+
+            /// <summary>From any thread: a sweep that set nothing ends on the request's own.</summary>
+            public void StopWatching() => RhinoApp.InvokeOnUiThread(new Action(() =>
+            {
+                foreach (var (obj, handler) in _watched)
+                    obj.SolutionExpired -= handler;
+                _watched.Clear();
+            }));
 
             public void OnUiThread(Action work) => _tool._context.ExecuteOnUiThread(work);
 

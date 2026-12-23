@@ -68,15 +68,18 @@ namespace Cordyceps.Core
                 return false;
             }
 
+            var lines = json.Replace("\r\n", "\n").Split('\n', '\r');
             var texts = new List<string>(array.Count);
             for (int i = 0; i < array.Count; i++)
             {
                 switch (array[i].Type)
                 {
                     case JTokenType.String:
+                        texts.Add((string)array[i]);
+                        break;
                     case JTokenType.Integer:
                     case JTokenType.Float:
-                        texts.Add(ParseHelpers.TextOf(array[i]));
+                        texts.Add(Written(array[i], lines));
                         break;
                     case JTokenType.Boolean:
                         // JSON's own spelling, which is what the caller wrote.
@@ -89,6 +92,18 @@ namespace Cordyceps.Core
             }
             values = texts;
             return true;
+        }
+
+        // A number as the caller wrote it. Its value alone would turn 1.0 into "1", which names another
+        // item of a value list, or none. The parser keeps where the number ends, not its text.
+        private static string Written(JToken number, string[] lines)
+        {
+            var at = (IJsonLineInfo)number;
+            var line = lines[at.LineNumber - 1];
+            int start = at.LinePosition;
+            while (start > 0 && (char.IsLetterOrDigit(line[start - 1]) || line[start - 1] is '.' or '+' or '-'))
+                start--;
+            return line.Substring(start, at.LinePosition - start);
         }
 
         /// <summary>
@@ -228,8 +243,13 @@ namespace Cordyceps.Core
         /// <summary>A panel set to stream its contents to a file.</summary>
         public bool StreamsToFile { get; init; }
 
+        public bool IsRecorder { get; init; }
+
         /// <summary>A Data Recorder that is recording.</summary>
         public bool Records { get; init; }
+
+        /// <summary>A Data Dam in any mode but Always.</summary>
+        public bool DamHolds { get; init; }
     }
 
     /// <summary>
@@ -270,8 +290,11 @@ namespace Cordyceps.Core
         /// The objects among <paramref name="solved"/> with a <see cref="Why"/>, as the reply's
         /// <c>sideEffects</c>, in the order given.
         /// </summary>
-        public static JArray Find(IEnumerable<SweepObject> solved) =>
-            new JArray(solved.Select(o => (Object: o, Why: Why(o))).Where(x => x.Why != null).Select(x => new JObject
+        public static JArray Find(IEnumerable<SweepObject> solved) => Name(solved, Why);
+
+        /// <summary>The objects <paramref name="why"/> has a reason for, as a reply names them.</summary>
+        internal static JArray Name(IEnumerable<SweepObject> objects, Func<SweepObject, string> why) =>
+            new JArray(objects.Select(o => (Object: o, Why: why(o))).Where(x => x.Why != null).Select(x => new JObject
             {
                 ["id"] = x.Object.Id.ToString(),
                 ["name"] = x.Object.Name,
@@ -370,8 +393,9 @@ namespace Cordyceps.Core
         public bool Solving { get; init; }
 
         /// <summary>
-        /// The newest undo record's id; empty when there is none. Every canvas edit, a person's or a
-        /// call's, adds one, and undoing one uncovers another, so a different id means the canvas was edited.
+        /// The newest undo record's id; empty when there is none. A canvas edit, a person's or a
+        /// call's, adds one, and undoing one uncovers another, so a different id means the canvas was
+        /// edited. Some edits add none; <see cref="ISweepHost.Watch"/> sees those.
         /// </summary>
         public Guid LastEdit { get; init; }
 
@@ -387,6 +411,12 @@ namespace Cordyceps.Core
     {
         /// <summary>The control as the latest <see cref="Look"/> found it, a value list's items included.</summary>
         IControl Control { get; }
+
+        /// <summary>
+        /// What has recomputed since the sweep was planned, among the control and everything that feeds
+        /// what is read.
+        /// </summary>
+        SweepWatch Watch { get; }
 
         /// <summary>Run <paramref name="work"/> on the UI thread under the document lock, and wait for it.</summary>
         void OnUiThread(Action work);
@@ -437,6 +467,7 @@ namespace Cordyceps.Core
         public const string ControlChanged = "control_changed";
         public const string ControlRemoved = "control_removed";
         public const string CanvasChanged = "canvas_changed";
+        public const string Recomputed = "recomputed";
         public const string Busy = "busy";
         public const string Failed = "failed";
     }
@@ -559,6 +590,12 @@ namespace Cordyceps.Core
         /// </summary>
         public static readonly TimeSpan RestorePatience = TimeSpan.FromSeconds(2);
 
+        /// <summary>
+        /// The least time a value is started with. Its solve is scheduled a moment ahead and must then
+        /// get its turn; with less, it would be reported as a solve that never started.
+        /// </summary>
+        public static readonly TimeSpan LeastStep = TimeSpan.FromMilliseconds(250);
+
         private readonly ISweepHost _host;
         private readonly ControlChange _original;
         private readonly IReadOnlyList<SweepStep> _steps;
@@ -587,6 +624,9 @@ namespace Cordyceps.Core
 
         // The canvas shows _held, solved.
         private bool _solved;
+
+        // Something the control feeds recomputed after the last results were read.
+        private SweepStop _unsettled;
 
         /// <param name="host">Grasshopper.</param>
         /// <param name="original">The control as it was, taken in the UI call that planned <paramref name="steps"/>.</param>
@@ -640,6 +680,8 @@ namespace Cordyceps.Core
 
             var restore = Restore();
             stop = Explain(stop, restore.View);
+            // A pending restore has not looked yet.
+            if (restore.View != null) stop ??= _unsettled;
             if (stop != null || restore.State != SweepRestoreState.Restored)
                 _host.Log($"Sweep ended after {_rows.Count} of {_steps.Count} values ({stop?.Reason ?? "all ran"}); control {SweepRestore.Name(restore.State)}, original value '{_originalText}'");
             return new SweepResult(_originalText, _steps, _rows, stop, restore);
@@ -649,10 +691,8 @@ namespace Cordyceps.Core
         {
             foreach (var step in _steps)
             {
-                // Room for one more step and for the solve that follows the restore, each as long as
-                // the longest so far. The first step has nothing to go by, so it always starts.
-                if (_rows.Count > 0 && Remaining < _longest + _longest)
-                    return OutOfTimeStop();
+                if (!TimeForAStep)
+                    return OutOfTimeStop(waited: false);
 
                 var began = _elapsed();
                 SweepStop blocked = null;
@@ -661,21 +701,26 @@ namespace Cordyceps.Core
                 {
                     var now = _host.Look();
                     blocked = Blocked(now) ?? SwitchedOff(now, step);
+                    // Asked again, because this call may have waited for its turn behind other work.
+                    if (blocked == null && !TimeForAStep) blocked = OutOfTimeStop(waited: true);
                     if (blocked != null) return;
                     _touched = true;
                     _solved = false;
-                    try
+                    _host.Watch.Own(() =>
                     {
-                        _held = step.Change.Apply(() => { });
-                    }
-                    catch
-                    {
-                        _held = NodeRead.Try(() => _host.Control.Read(), _ => null);
-                        throw;
-                    }
-                    // Every step solves, even one that asks for the value already held, so that no
-                    // row reports results left by some earlier solve.
-                    _host.Expire();
+                        try
+                        {
+                            _held = step.Change.Apply(() => { });
+                        }
+                        catch
+                        {
+                            _held = NodeRead.Try(() => _host.Control.Read(), _ => null);
+                            throw;
+                        }
+                        // Every step solves, even one that asks for the value already held, so that no
+                        // row reports results left by some earlier solve.
+                        _host.Expire();
+                    });
                     solve = _host.Solve();
                 });
                 if (blocked != null) return blocked;
@@ -712,6 +757,10 @@ namespace Cordyceps.Core
             return null;
         }
 
+        // Room for one more step and for the solve that follows the restore, each as long as the
+        // longest so far. The first step has nothing to go by, so any useful time will do.
+        private bool TimeForAStep => Remaining >= LeastStep && Remaining >= _longest + _longest;
+
         // A document switched off meanwhile still ends its solves, having computed nothing, and
         // Grasshopper then times none.
         private static bool SolvedNothing(SweepRow row, SweepView view) => !view.SolverOn && row.Solve?.SolveMs == null;
@@ -740,8 +789,15 @@ namespace Cordyceps.Core
                 return new SweepStop(SweepStop.CanvasChanged, "someone edited the canvas while the sweep was running"
                     + (string.IsNullOrEmpty(view.LastEditName) ? "" : $" (the newest step in the undo list is now '{view.LastEditName}')")
                     + ", so rows from before and after it could not be compared.");
-            return null;
+            if (_host.Watch.Input is { } input)
+                return new SweepStop(SweepStop.CanvasChanged, $"'{input}' feeds what is being read, and something other than the sweep changed or recomputed it, so rows from before and after that could not be compared.");
+            return Unsettled();
         }
+
+        private SweepStop Unsettled() => _host.Watch.Swept is { } name
+            ? new SweepStop(SweepStop.Recomputed, $"'{name}' recomputed after a solve had ended, without the sweep asking. A trigger, a loop or a solver that works on over several solves does that, and so can a person. "
+                + "A row can then hold a passing result, the last one with results included, so do not rely on these rows. Read something that does not depend on it, or have it switched off first.")
+            : null;
 
         private static SweepStop Gone(SweepView view)
         {
@@ -757,8 +813,13 @@ namespace Cordyceps.Core
             return new SweepStop(name, $"the solve for '{row.Step.Requested}' did not complete ({name}); its solve.remedy says what to do.");
         }
 
-        private SweepStop OutOfTimeStop()
+        /// <param name="waited">The time went while the sweep waited for its turn on Rhino's UI thread.</param>
+        private SweepStop OutOfTimeStop(bool waited)
         {
+            var busy = waited ? "Rhino was busy with other work, and " : "";
+            if (_rows.Count == 0)
+                return new SweepStop(SweepStop.OutOfTime, busy + "the time was used up before the first value could be set. Call again when Rhino is free (gh_inspect(action='connection')), or pass a larger timeout.");
+
             var left = _steps.Count - _rows.Count;
             var each = Math.Max(_longest.TotalSeconds, 0.001);
             var needed = Math.Ceiling(each * (left + 1)) + 1;
@@ -766,7 +827,7 @@ namespace Cordyceps.Core
                 ? $"pass timeout={needed.ToString("0", CultureInfo.InvariantCulture)} or more"
                 : $"pass about {Math.Max(1, Math.Floor(SolvePolicy.MaxTimeoutSeconds / each) - 1).ToString("0", CultureInfo.InvariantCulture)} at a time with timeout={SweepPlan.Text(SolvePolicy.MaxTimeoutSeconds)}";
             return new SweepStop(SweepStop.OutOfTime,
-                $"the time left did not cover another value and putting the control back (a value took up to {each.ToString("0.0##", CultureInfo.InvariantCulture)} s). To run the values in notRun, {advice}.");
+                $"{busy}the time left did not cover another value and putting the control back (a value took up to {each.ToString("0.0##", CultureInfo.InvariantCulture)} s). To run the values in notRun, {advice}.");
         }
 
         /// <summary>
@@ -889,13 +950,17 @@ namespace Cordyceps.Core
             if (original == null)
                 return NotRestored($"someone changed the value list's items during the sweep, and what it held is not among them exactly once. '{SweepPlan.ValueText(control, now)}' is only what the sweep was trying. {SetBack}", view, now);
 
+            if (_rows.Count > 0 && _rows[_rows.Count - 1].Read != null)
+                _unsettled = Unsettled();
+
             // The last value was the original one and is solved: the canvas is as it was.
             if (!away && _solved)
                 return new SweepRestore(SweepRestoreState.Restored, view: view);
 
             // Compared with the original itself, not with what the control would make of it: a range
             // changed meanwhile clamps the original to another value, which is not "restored".
-            var held = ControlChange.To(control, original).Apply(() => { });
+            ControlState held = null;
+            _host.Watch.Own(() => held = ControlChange.To(control, original).Apply(() => { }));
             var state = held.Equals(original) ? SweepRestoreState.Restored : SweepRestoreState.NotRestored;
             var note = state == SweepRestoreState.Restored
                 ? null
@@ -904,7 +969,7 @@ namespace Cordyceps.Core
             SweepSolve solve = null;
             try
             {
-                _host.Expire();
+                _host.Watch.Own(_host.Expire);
                 if (view.FocusError == null)
                     solve = _host.Solve();
                 else
