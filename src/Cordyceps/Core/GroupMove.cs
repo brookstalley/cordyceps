@@ -27,10 +27,11 @@ namespace Cordyceps.Core
     public sealed class GroupMoveSplit<T>
     {
         public GroupMoveSplit(IReadOnlyList<T> movable, IReadOnlyList<(Guid Id, T Group)> nestedGroups,
-            IReadOnlyList<UnmovedMember> notMoved, int failedCount)
+            IReadOnlyList<T> hiddenGroups, IReadOnlyList<UnmovedMember> notMoved, int failedCount)
         {
             Movable = movable;
             NestedGroups = nestedGroups;
+            HiddenGroups = hiddenGroups;
             NotMoved = notMoved;
             FailedCount = failedCount;
         }
@@ -40,6 +41,12 @@ namespace Cordyceps.Core
 
         /// <summary>The groups inside the group, at any depth, each once. They follow what they hold.</summary>
         public IReadOnlyList<(Guid Id, T Group)> NestedGroups { get; }
+
+        /// <summary>
+        /// Nested groups that are hidden because they also hold one of Cordyceps's own objects. What
+        /// else they hold moves with the rest; the groups themselves are not named in the reply.
+        /// </summary>
+        public IReadOnlyList<T> HiddenGroups { get; }
 
         /// <summary>Every other id a walked group lists, with the reason.</summary>
         public IReadOnlyList<UnmovedMember> NotMoved { get; }
@@ -54,7 +61,9 @@ namespace Cordyceps.Core
     ///
     /// <para>A group is drawn around its members and has no position of its own, so a nested group
     /// moves by moving what it holds. An object two of the groups hold moves once. Cordyceps's own
-    /// objects are left alone and not mentioned: every other action treats them as absent.</para>
+    /// objects are left alone and not mentioned: every other action treats them as absent. A group is
+    /// hidden with them as soon as it holds one, but the person's own objects in it are not, so those
+    /// move.</para>
     ///
     /// <para>An id with no object is reported but does not fail the call. Grasshopper leaves a deleted
     /// object's id in its groups, so that undoing the delete restores the membership; a failure for it
@@ -72,19 +81,30 @@ namespace Cordyceps.Core
         {
             var movable = new List<T>();
             var nested = new List<(Guid, T)>();
+            var hidden = new List<T>();
             var notMoved = new List<UnmovedMember>();
             int failed = 0;
             // Groups can share members, and a file can hold groups that contain each other.
             var seen = new HashSet<Guid> { groupId };
 
+            // listedBy names the group in notMoved; null for a hidden one.
             void Walk(IEnumerable<Guid> ids, string listedBy)
             {
                 foreach (var id in ids)
                 {
-                    if (isInfrastructure(id)) continue;
                     var member = find(id);
+                    if (isInfrastructure(id))
+                    {
+                        var held = member == null ? null : membersOf(member);
+                        if (held == null || !seen.Add(id)) continue;
+                        hidden.Add(member);
+                        Walk(held, null);
+                        continue;
+                    }
                     if (member == null)
                     {
+                        // No action reaches a hidden group, so an id only it lists cannot be cleaned.
+                        if (listedBy == null) continue;
                         // Named for every group that lists it, since each one has to be cleaned on its own.
                         notMoved.Add(new UnmovedMember(id.ToString(), $"No longer on the canvas, though {listedBy} still lists it"));
                         continue;
@@ -110,7 +130,7 @@ namespace Cordyceps.Core
             }
 
             Walk(memberIds, "the group");
-            return new GroupMoveSplit<T>(movable, nested, notMoved, failed);
+            return new GroupMoveSplit<T>(movable, nested, hidden, notMoved, failed);
         }
 
         /// <summary>

@@ -314,8 +314,8 @@ namespace Cordyceps.Core
         /// <summary>
         /// For a call that resolved <paramref name="id"/> ordinarily and then learned, before
         /// changing anything, that it removes ports: re-resolve the id with
-        /// <see cref="ResolveIntent.Destructive"/> so a default nickname never selects the component
-        /// whose wires are cut. An empty <paramref name="removal"/> passes without resolving again,
+        /// <see cref="ResolveIntent.Destructive"/> so a default or doubtful nickname never selects the
+        /// component whose wires are cut. An empty <paramref name="removal"/> passes without resolving again,
         /// because a call that removes nothing is not destructive. On refusal the error says which
         /// ports the call would have removed, then the resolver's teaching error. Must be called on
         /// the UI thread, before the first mutation.
@@ -334,7 +334,7 @@ namespace Cordyceps.Core
             }
             if (obj.InstanceGuid != resolved.InstanceGuid)
             {
-                // Intent changes only whether a default nickname may select; a different object
+                // Intent changes only whether a nickname may select; a different object
                 // here means the document changed between the two lookups, so act on neither.
                 error = $"'{id}' resolved to two different objects; nothing was changed. Pass the id {resolved.InstanceGuid}.";
                 return false;

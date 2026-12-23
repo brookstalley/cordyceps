@@ -412,6 +412,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     // A group's bounds are drawn from its members', so the inner ones are renewed too.
                     foreach (var (_, nested) in split.NestedGroups) ((GH_Group)nested).ExpireCaches();
+                    foreach (var nested in split.HiddenGroups) ((GH_Group)nested).ExpireCaches();
                     targetGroup.ExpireCaches();
                     var bounds = targetGroup.Attributes?.Bounds ?? RectangleF.Empty;
                     return GroupMove.Reply(targetGroup.InstanceGuid, split, dx, dy, bounds);

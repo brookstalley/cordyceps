@@ -312,7 +312,9 @@ namespace Cordyceps.Tools.Unified
                         {
                             // Null-safe like ToolHelpers.GetActiveObjects: phantom params (left
                             // over from undo/teardown) can have no attributes/owner — skip them.
-                            var sourceObj = source.Attributes?.GetTopLevel?.DocObject;
+                            // One that throws here loses its own wire and is named itself: the object
+                            // it feeds is healthy, and so are that object's other wires.
+                            var sourceObj = unread.Read(source.InstanceGuid, () => source.Attributes?.GetTopLevel?.DocObject, null);
                             if (sourceObj == null) continue;
                             if (ToolHelpers.IsCordycepsInfrastructure(sourceObj, infraIds)) continue;
 

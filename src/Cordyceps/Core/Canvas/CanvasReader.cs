@@ -43,7 +43,7 @@ namespace Cordyceps.Core.Canvas
             foreach (var obj in objects)
             {
                 if (obj is GH_Group g)
-                    groups.Add(ReadGroup(g, nodeIds, groupIds));
+                    groups.Add(ReadGroup(g, nodeIds, groupIds, failures));
                 else
                     nodes.Add(detail == CanvasDetail.Full
                         ? ReadFullNodeOrMark(obj, defaults, nodeIds, infra, dropped, failures, keepUnreadable)
@@ -249,7 +249,7 @@ namespace Cordyceps.Core.Canvas
                 var port = ReadPort(param, nodeIds, infra, dropped, failures);
                 if (CanvasNode.ParameterHasInput(param.Attributes?.HasInputGrip, param.SourceCount))
                     inputs.Add(port);
-                if (CanvasNode.ParameterHasOutput(param.Attributes?.HasOutputGrip, param.Recipients.Count))
+                if (CanvasNode.ParameterHasOutput(param.Attributes?.HasOutputGrip, param.Recipients.Count, param is GH_ClusterOutputHook))
                     outputs.Add(port);
             }
 
@@ -335,7 +335,7 @@ namespace Cordyceps.Core.Canvas
             return new PortSource(owner.InstanceGuid, index);
         }
 
-        private static CanvasGroup ReadGroup(GH_Group g, HashSet<Guid> nodeIds, HashSet<Guid> groupIds)
+        private static CanvasGroup ReadGroup(GH_Group g, HashSet<Guid> nodeIds, HashSet<Guid> groupIds, ReadFailures failures)
         {
             var members = new List<Guid>();
             var children = new List<Guid>();
@@ -345,7 +345,12 @@ namespace Cordyceps.Core.Canvas
                 else if (groupIds.Contains(id) && id != g.InstanceGuid) { if (!children.Contains(id)) children.Add(id); }
             }
 
-            var bounds = g.Attributes?.Bounds ?? default;
+            // Computed from the members' own bounds, so a member can throw here. It only orders the group.
+            var bounds = NodeRead.Try(() => g.Attributes?.Bounds ?? default, ex =>
+            {
+                failures.Add($"the bounds of group {g.InstanceGuid}", ex);
+                return default;
+            });
             return new CanvasGroup
             {
                 Id = g.InstanceGuid,

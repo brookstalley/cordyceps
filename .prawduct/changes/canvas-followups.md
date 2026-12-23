@@ -38,10 +38,12 @@ whose object is gone.
 Grasshopper's marker interface is internal, so it is recognised by name (`Core/Canvas/WireRules`).
 
 ### Chunk 09: an object with no output has none in the snapshot
-Decided by the output grip, as the input side already was.
+Decided by the output grip, as the input side already was. A cluster output hook keeps its output,
+because it stands for what the cluster gives out.
 
 ### Chunk 10: group_move moves what nested groups hold
-A nested group has no position of its own, so its contents move, each object once.
+A nested group has no position of its own, so its contents move, each object once. A nested group
+hidden because it holds one of Cordyceps's own objects is not named, but the person's objects in it move.
 
 ### Chunk 11: one guarded infrastructure scan, and solve counts that survive a bad object
 `ToolHelpers.GetCordycepsInfrastructureIds` is the guarded scan and the only one. The solve counts come
@@ -51,10 +53,11 @@ from the snapshot `status` reads.
 
 ### Chunk 13: the live reads and name lookups survive a bad object
 `tree`, `disconnected`, `reports` and `gh_wire list` guard each object. `gh_canvas` `find`, `list` and
-`validate` and `gh_document` `info` still read each object unguarded; they are outside this branch.
+`validate` still read each object unguarded; they are outside this branch.
 
 ### Verification
-Every rule and reply shape is unit-tested host-free. The Grasshopper side was checked by reading and
+The rules and the host-free reply shapes are unit-tested. The Grasshopper side, with the replies built
+in the tool classes (`disconnected`, `reports`, `gh_wire list`, `tree`'s per-target error), was checked by reading and
 against the decompiled package only; the live check is in the build plan's "Held for the wave records
 commit". The help for `group_remove` and `group_move` is in a file another branch owns; its new text is
 in the plan's "Held for integration".

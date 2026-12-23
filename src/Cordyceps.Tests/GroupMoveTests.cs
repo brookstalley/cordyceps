@@ -36,7 +36,7 @@ namespace Cordyceps.Tests
             [C] = new Member { Name = "C" },
             [GroupId] = new Member { Name = "OUTER", Lists = new[] { Inner } },
             [Bridge] = new Member { Name = "Cordyceps" },
-            [BridgeGroup] = new Member { Name = "Bridge parts", Lists = new[] { Bridge, C } },
+            [BridgeGroup] = new Member { Name = "Bridge parts", Lists = new[] { Bridge, Stale, C } },
             [Empty] = new Member { Name = "EMPTY", Lists = Array.Empty<Guid>() }
         };
 
@@ -103,9 +103,21 @@ namespace Cordyceps.Tests
         [Fact]
         public void CordycepsOwnObjects_AreNeitherMovedNorCountedNorNamed()
         {
-            var split = Split(A, BridgeGroup, Bridge);
+            var split = Split(A, Bridge);
 
             Assert.Equal(new[] { Document[A] }, split.Movable);
+            Assert.Empty(split.NestedGroups);
+            Assert.Empty(split.NotMoved);
+        }
+
+        [Fact]
+        public void AGroupHoldingACordycepsObject_StillMovesThePersonsOwnObjectsInIt()
+        {
+            var split = Split(A, BridgeGroup);
+
+            Assert.Equal(new[] { Document[A], Document[C] }, split.Movable); // C is the person's; Bridge stays
+            Assert.Equal(new[] { Document[BridgeGroup] }, split.HiddenGroups);
+            // No action can reach that group, so neither it nor a stale id only it lists is named.
             Assert.Empty(split.NestedGroups);
             Assert.Empty(split.NotMoved);
         }

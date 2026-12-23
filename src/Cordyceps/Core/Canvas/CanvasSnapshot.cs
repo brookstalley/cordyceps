@@ -231,10 +231,11 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>
         /// The output half of <see cref="ParameterHasInput"/>. A viewer such as Quick Graph draws no
-        /// output grip, so nothing can be wired from it on the canvas.
+        /// output grip, so nothing can be wired from it on the canvas. A cluster output hook draws none
+        /// either, but what it receives is what the cluster gives out, so it has an output.
         /// </summary>
-        public static bool ParameterHasOutput(bool? hasOutputGrip, int recipientCount) =>
-            hasOutputGrip != false || recipientCount > 0;
+        public static bool ParameterHasOutput(bool? hasOutputGrip, int recipientCount, bool isClusterOutput) =>
+            hasOutputGrip != false || recipientCount > 0 || isClusterOutput;
 
         /// <summary>The output a <see cref="PortSource"/> on another node names; null when out of range.</summary>
         public CanvasPort OutputFor(int outputIndex)
