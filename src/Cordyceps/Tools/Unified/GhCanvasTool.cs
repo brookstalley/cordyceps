@@ -167,7 +167,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "id" },
                     Optional = new[] { "layer", "name" },
                     Example = "action='bake', id='abc-123', layer='Baked'",
-                    Tips = new[] { "Creates permanent Rhino objects from component output", "Specify layer to organize baked geometry", "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake" }
+                    Tips = new[] { "Creates permanent Rhino objects from component output", "Specify layer to organize baked geometry; it is created if it does not exist. Without it, objects go on the document's current layer. The reply's layer is the full path of the one used", "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake" }
                 },
                 ["zoom"] = new ActionInfo
                 {
@@ -400,7 +400,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Result limit for search")] int limit = 50,
             [Description("Exact match for find")] bool exact = false,
             [Description("Value to set (for an Expression component, its formula)")] string value = null,
-            [Description("Layer name for bake")] string layer = null,
+            [Description("Layer for bake (default: the current layer)")] string layer = null,
             [Description("Object name for bake/group")] string name = null,
             [Description("Padding for zoom (default 50)")] int padding = 50,
             [Description("Center X for view")] double centerX = double.NaN,
@@ -980,14 +980,16 @@ namespace Cordyceps.Tools.Unified
                 if (rhinoDoc == null)
                     return ToolHelpers.ErrorResponse("No active Rhino document");
 
-                // Find or create layer
-                int layerIndex = 0;
+                // Find or create the layer; with none named, the current one, where Rhino puts any new object.
+                int layerIndex = rhinoDoc.Layers.CurrentLayerIndex;
                 if (!string.IsNullOrEmpty(layer))
                 {
                     layerIndex = rhinoDoc.Layers.FindByFullPath(layer, -1);
                     if (layerIndex < 0)
                     {
                         layerIndex = rhinoDoc.Layers.Add(layer, System.Drawing.Color.Black);
+                        if (layerIndex < 0)
+                            return ToolHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create'), then bake again.");
                     }
                 }
 
@@ -1048,7 +1050,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     success = true,
                     bakedCount = bakedIds.Count,
-                    layer = layer ?? "Default",
+                    layer = rhinoDoc.Layers[layerIndex].FullPath,
                     objectIds = bakedIds
                 });
             }));
