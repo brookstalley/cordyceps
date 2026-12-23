@@ -91,7 +91,7 @@ it before you send it again: the same call gets the same answer, unless the host
 | `unknown_type`, `unknown_category` | Pass a `use` from `suggestions`, else `gh_canvas(action='search')` |
 | `guid_not_installed`, `not_instantiated` | Do not retry. The plugin is missing or failed: use another type, or tell the person |
 | `id_required`, `type_required` | Send the argument that was missing |
-| `unused_argument` | Nothing was run. `error` says why for each name in `unused`. If the action does not take it, `error` lists what it does take: drop it, or use the action that takes it. If two arguments exclude each other, or are two names for one, send the one you mean. If the object is the wrong kind for it, use the action made for that kind |
+| `unused_argument` | Nothing was run, and `error` says why for each name in `unused`. If you meant another argument (`error` lists what the action takes when it takes no such name), correct the name. If two arguments exclude each other, or are two names for one, send the one you mean. Otherwise drop it, or do what `error` says instead: a panel, toggle or value list is added first and then given its value with `set` |
 | `unresolved_ids` | Correct every entry in `unresolved` and resend the whole list |
 | `pin_mismatch` | Do not resend it: the answer stays the same until the focus or the pin changes. If you set the pin and the focused definition is the one to work on, pin that one. If you set it and it is not, ask the person to focus the pinned one. If you did not set the pin, ask before you move it |
 | `no_document` | Ask the person to open a Grasshopper definition |
