@@ -103,7 +103,9 @@ Patterns). Exceptions become `{success:false, error: <message>}` with the messag
 trace goes to the debug log, never the reply.
 
 Structured failure fields that clients can rely on: `rolledBack` (boolean) and `rollbackFailures`
-(`[{step, kind, id, error}]`) on a failed edit; `notFound` (array) on bulk Rhino id actions;
+(`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for
+`select`) arrays on bulk Rhino actions given ids; `notSelectable` or `skipped`, with a `note` and
+`success: true`, on those given a filter or a class (at most 50 ids listed);
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
 that id is no longer on the canvas; `solve.state` and `solve.remedy`.
