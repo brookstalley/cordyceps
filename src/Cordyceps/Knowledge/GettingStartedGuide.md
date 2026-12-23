@@ -9,7 +9,7 @@ Use `action='help'` on any tool for parameters.
 **Grasshopper:**
 - `gh_canvas` — components, values, groups, outline, bake, zoomable params, data modifiers, expressions
 - `gh_wire` — connect, disconnect, list, clear, validate
-- `gh_document` — save, clear, solver, snapshots, capture
+- `gh_document` — save, clear, solver, snapshots, capture, pin to one document (`target`)
 - `gh_script` — get/set script code, configure params
 - `gh_inspect` — status, outputs, tree, trace, disconnected
 
@@ -125,7 +125,8 @@ after writing one.
 Names that select one thing are never guessed. A near miss is an error that tells you how to fix
 the call, and nothing is created or wired.
 
-**Canvas objects** (`id`, `ids`, `sourceId`, `targetId`, `moves`, `connections`, on every tool):
+**Canvas objects** (`id`, `ids`, `sourceId`, `targetId`, `moves`, `connections`, on every tool; the
+one exception is `gh_document`, whose `id` is a document's full id):
 
 - The full GUID, as returned by `add`
 - An 8+ hex-digit GUID prefix: `id='3f2a91c0'` (the short ids `outline` prints)
@@ -181,6 +182,35 @@ running, rather than queueing silently. Otherwise it waits for the solve (up to 
 default 30) and reports how it ended in `solve.state` (`completed`, `aborted`, `over_budget`, ...).
 `solver` with `enabled=true` and `revert` wait and report the same way; `clear` only schedules its
 solve. See `gh://docs/common-errors`.
+
+## Staying on one document
+
+Tools work on whichever canvas tab the human has focused. If they switch tabs, your next call can land
+on another definition; only `status.document` in the reply shows it. When several definitions are open,
+or you will work unattended, pin yours first:
+
+1. `gh_document(action='target')` lists the open documents with their ids and says which is focused.
+2. `gh_document(action='target', id='<document id>')` pins one. While another document is focused,
+   every call that would read or change a Grasshopper document is refused, and the error names both
+   documents and says what to do.
+3. `gh_document(action='target', id='none')` clears the pin. Do this when you finish, if you set it.
+
+Every client in this Rhino shares the one pin. If you did not set it, another client may be relying on it:
+ask the human before you move or clear it.
+
+The pin refuses; it never sends a call to a tab that is not focused, because Grasshopper does not solve
+those. It survives `revert` and a reconnect, and closing the document does not clear it. It is the
+document's id and file: after a human's Save As, or with a copy opened in its place, calls are refused
+until you pin the same id again. The one gap: a document
+pinned before it was ever saved has no file to compare. Have the
+human save it in Grasshopper first, then pin it; your own `gh_document(action='save')` writes a copy and
+does not give the open document a file. The `rhino_*`
+tools are not refused, since they act on the Rhino document; a Rhino picture still shows the preview of
+whichever definition is focused. `gh_inspect(action='connection')` always answers, and shows the pin as
+`grasshopper.target`.
+
+If the connection drops instead, the human probably switched to a tab with no Cordyceps component: the
+component stops serving when its tab loses focus.
 
 ## Undo and failed calls
 

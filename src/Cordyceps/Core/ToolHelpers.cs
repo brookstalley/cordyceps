@@ -22,7 +22,8 @@ namespace Cordyceps.Core
         #region Document Validation
 
         /// <summary>
-        /// Try to get the active Grasshopper document.
+        /// Try to get the active Grasshopper document. Fails while the agent's work is pinned to a
+        /// different one (see <see cref="GrasshopperContext.TryGetActiveDocument"/>).
         /// </summary>
         /// <param name="context">The GrasshopperContext to use</param>
         /// <param name="doc">Output: the active document if successful</param>
@@ -30,14 +31,11 @@ namespace Cordyceps.Core
         /// <returns>True if document exists, false otherwise</returns>
         public static bool TryGetActiveDocument(GrasshopperContext context, out GH_Document doc, out string error)
         {
-            doc = context?.GetActiveDocument();
-            if (doc == null)
-            {
-                error = "No active Grasshopper document";
-                return false;
-            }
-            error = null;
-            return true;
+            if (context != null)
+                return context.TryGetActiveDocument(out doc, out error);
+            doc = null;
+            error = "No active Grasshopper document";
+            return false;
         }
 
         #endregion

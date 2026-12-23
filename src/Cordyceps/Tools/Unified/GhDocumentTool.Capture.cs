@@ -24,9 +24,8 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                var canvas = Instances.ActiveCanvas;
-                if (canvas == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper canvas");
+                if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
+                    return ToolHelpers.ErrorResponse(canvasError);
 
                 var doc = canvas.Document;
                 if (doc == null)
@@ -64,6 +63,9 @@ namespace Cordyceps.Tools.Unified
                     // catch turns that into an error response).
                     try
                     {
+                        if (!_context.TryCheckPin(out var movedError))
+                            return ToolHelpers.ErrorResponse(movedError);
+
                         bitmap.Save(actualPath, format);
                         var result = new { success = true, filePath = actualPath, width = bitmap.Width, height = bitmap.Height, hint = "Use Read tool to view image" };
                         return JsonConvert.SerializeObject(result);
@@ -84,6 +86,11 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
+                // The viewport is Rhino's, but what an agent reads in the picture is the focused
+                // definition's preview, so a pin to another definition refuses it.
+                if (!_context.TryCheckPin(out var pinError))
+                    return ToolHelpers.ErrorResponse(pinError);
+
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
                     return ToolHelpers.ErrorResponse("No active Rhino document");
@@ -170,9 +177,8 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                var canvas = Instances.ActiveCanvas;
-                if (canvas == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper canvas");
+                if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
+                    return ToolHelpers.ErrorResponse(canvasError);
 
                 if (xMax <= xMin || yMax <= yMin)
                     return ToolHelpers.ErrorResponse("Invalid region: xMax > xMin and yMax > yMin required");
@@ -196,6 +202,9 @@ namespace Cordyceps.Tools.Unified
                     // catch turns that into an error response).
                     try
                     {
+                        if (!_context.TryCheckPin(out var movedError))
+                            return ToolHelpers.ErrorResponse(movedError);
+
                         bitmap.Save(actualPath, format);
                         var result = new
                         {
@@ -267,6 +276,8 @@ namespace Cordyceps.Tools.Unified
             return new RectangleF(minX - padding, minY - padding, (maxX - minX) + padding * 2, (maxY - minY) + padding * 2);
         }
 
+        // Pumps window messages while the canvas repaints, so a tab click can change the focused
+        // document in here: callers ask the pin again before using the image.
         private Bitmap CaptureCanvasRegion(GH_Canvas canvas, RectangleF canvasBounds)
         {
             int canvasW = canvas.Width;

@@ -219,7 +219,7 @@ namespace Cordyceps
                         // Read on the UI thread and cache it, so the off-thread status path never
                         // has to touch a Grasshopper object to name the document it describes.
                         var doc = Grasshopper.Instances.ActiveCanvas?.Document;
-                        SolverState.Shared.Heartbeat(doc?.DocumentID, doc?.DisplayName);
+                        SolverState.Shared.Heartbeat(doc?.DocumentID, doc?.DisplayName, doc?.FilePath);
                     }
                     finally
                     {

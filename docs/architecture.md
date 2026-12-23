@@ -28,6 +28,9 @@ the solver switch (`gh_document solver`, a switch like Grasshopper's own Lock So
 `Document.Enabled` and restores it at commit, so a toggle made inside an edit would be silently
 undone) and document replacement (`revert`, which installs a new document whose undo stack starts
 empty).
+It is also the only way a tool gets the focused document or the canvas: `TryGetActiveDocument` and
+`TryGetActiveCanvas` first ask the document pin (`Core/DocumentPin.cs`, set by `gh_document target`),
+and `DocumentGateGuardTests` fails on a direct read.
 
 **Core/Edits/** - The edit layer: every Cordyceps call that changes a Grasshopper document's canvas
 content runs as one `EditTransaction`, so it is one Grasshopper undo step a human can Ctrl+Z, and a call that
@@ -108,7 +111,7 @@ Grasshopper tools:
   expressions, Expression component formulas
 - **GhWireTool** (`gh_wire`) - Connect/disconnect components, bulk wiring, validate connections
 - **GhDocumentTool** (`gh_document`) - Save, clear documents; snapshots; solver control; capture
-  canvas/viewport
+  canvas/viewport; pin work to one document (`target`)
 - **GhScriptTool** (`gh_script`) - Configure C#/Python script components
 - **GhInspectTool** (`gh_inspect`) - Non-blocking connection/liveness probe, component status,
   data-tree shape (`tree`), trace data flow, retrieve debug output
