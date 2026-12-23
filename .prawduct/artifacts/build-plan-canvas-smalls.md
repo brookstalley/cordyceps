@@ -72,17 +72,17 @@ Critic mode: one `cumulative` review at the end; the last chunk built is `cumula
 
 ## Status
 
-- [ ] Chunk 01: validate, zoom and capture survive one bad object
-- [ ] Chunk 02: a failing object is logged in full once
-- [ ] Chunk 03: the document gate's refusals say what happened, as data
-- [ ] Chunk 04: nothing focused is reported as nothing focused
-- [ ] Chunk 05: a group is hidden by what it lists, not by its place
-- [ ] Chunk 06: a slider's own expression
-- [ ] Chunk 07: a bound that rounds to the one held changes nothing
-- [ ] Chunk 08: bake uses the current layer, and says which
-- [ ] Chunk 09: list and find say what they leave out
-- [ ] Chunk 10: a malformed moves entry answers for itself
-- [ ] Chunk 11: what saving does to the document's path
+- [x] Chunk 01: validate, zoom and capture survive one bad object
+- [x] Chunk 02: a failing object is logged in full once
+- [x] Chunk 03: the document gate's refusals say what happened, as data
+- [x] Chunk 04: nothing focused is reported as nothing focused
+- [x] Chunk 05: a group is hidden by what it lists, not by its place
+- [x] Chunk 06: a slider's own expression
+- [x] Chunk 07: a bound that rounds to the one held changes nothing
+- [x] Chunk 08: bake uses the current layer, and says which
+- [x] Chunk 09: list and find say what they leave out
+- [x] Chunk 10: a malformed moves entry answers for itself
+- [x] Chunk 11: what saving does to the document's path
 
 ### Chunk 01: validate, zoom and capture survive one bad object
 
@@ -175,70 +175,12 @@ Done when: they say what the decompiled `GH_Archive.WriteToFile` does.
 
 ## Held for the wave records commit
 
-The coordinator decided on 2026-12-22 that a wave's plans hold their `CHANGELOG.md` and
-`.prawduct/operator-verification.md` text here instead of writing it, because several pull requests
-appending to those two files collide at every merge; one records commit adds them after the wave.
-
-### CHANGELOG, under Added
-
-- **A call refused because of the document has a `code`** - A refusal by the document pin replies `code: "pin_mismatch"`, and a call made with no Grasshopper document or canvas open `code: "no_document"`, beside the same `error` sentence as before. Neither has `candidates`. Both are in the common errors guide ([#173](https://github.com/brookstalley/cordyceps/issues/173)).
-- **`gh_canvas(action='modifier')` reads, sets and clears a Number Slider's own expression** - It used to answer that a slider does not support one, while `get` returned the expression's result. `info` shows it among the slider's `modifiers`, and `get` and `config` add `expression` and `sliderValue` (the number the slider is set to) when there is one; `value` is still the result ([#168](https://github.com/brookstalley/cordyceps/issues/168)).
-- **`gh_canvas` `list` and `find` say what they leave out** - An object the document holds but does not show on the canvas, which an undo can leave behind, is named in `unread`. The help now says that Cordyceps's own component, what is wired to it and the groups listing them are never listed.
-
-### CHANGELOG, under Changed
-
-- **Breaking: `bake` without `layer` uses the current layer** - It used the first layer in the Rhino document and answered `layer: "Default"` whatever that layer was called. `layer` in the reply is now the full path of the layer used, and a named layer that Rhino cannot create is an error with nothing baked ([#164](https://github.com/brookstalley/cordyceps/issues/164)).
-- **Breaking: `validate`'s `isClean` can be null** - It is null when no overlap was found but some object's bounds could not be read. Null means not known, which is not the same as clean. A `name` in `overlaps` is null when the object threw when asked for it ([#170](https://github.com/brookstalley/cordyceps/issues/170)).
-- **Breaking: a `moves` entry that is not an object has no `code`** - It answered `id_required`, which is about a missing id. It now answers `Invalid entry: moves[i] must be an object …` alone, as a malformed `connections` entry does.
-- **Breaking: `list category=` compares the `category` it prints** - An object whose own type is not installed is printed under the tab of an installed type with the same name, but was compared by the tab it gives itself (`Params` for a parameter). It is now found by the tab it is printed under, and no longer by the other.
-- **Breaking: `modifier` with `expression=''` on a Number Slider clears its expression** - It did nothing there, because sliders were taken to have none ([#168](https://github.com/brookstalley/cordyceps/issues/168)).
-
-### CHANGELOG, under Fixed
-
-- **One object that throws no longer fails `validate`, `zoom` or `capture_canvas`** - The others are processed and the object is named in `unread` with its error. `zoom` also no longer fails on an object that has no place on the canvas ([#170](https://github.com/brookstalley/cordyceps/issues/170)).
-- **The log holds a failing object's exception once** - Every lookup by name wrote it again, stack and all, and pushed other entries out. It is written again once its entry has left the log ([#172](https://github.com/brookstalley/cordyceps/issues/172)).
-- **A pin refusal no longer says a never-saved document may be the pinned one saved under a new name** - It is most likely a new document made from the same template, and the refusal says so ([#165](https://github.com/brookstalley/cordyceps/issues/165)).
-- **With no document focused, the status no longer names the solving document as focused** ([#166](https://github.com/brookstalley/cordyceps/issues/166)).
-- **A group around the group that holds Cordyceps's component is always listed** - Whether it was depended on the order of the groups in the document ([#171](https://github.com/brookstalley/cordyceps/issues/171)).
-- **`config` with a bound that rounds to the one the slider has records no undo step** ([#169](https://github.com/brookstalley/cordyceps/issues/169)).
-- **`gh_document(action='save')`'s help says it writes a copy** - The open document keeps its own file ([#167](https://github.com/brookstalley/cordyceps/issues/167)).
-
-### Operator verification
-
-## VRF-NNN — canvas-smalls Chunks 01–11 — bake's layer, a slider's expression, and what a reply says about odd states
-
-**Status:** pending
-**Added:** 2026-12-22 (canvas-smalls)
-**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a throwaway definition saved
-to disk, holding a Circle, a Number Slider (0 to 10, one decimal) and the Cordyceps component.
-
-**Why this needs a human:** the rules and reply shapes are tested without Rhino. What Rhino's layer table,
-Grasshopper's slider and its undo do was read in the decompiled SDK and not run.
-
-**Verify:**
-
-1. **Bake, no layer (#164):** in Rhino, make `Walls::Inner` and set it current.
-   `gh_canvas(action='bake', id='<circle>')` replies `layer: "Walls::Inner"`, and the circle is on it.
-   With `layer='Baked'` (not there yet) it creates that layer and replies `Baked`. The current layer is unchanged.
-2. **Slider expression (#168):** set the slider to 5.
-   `gh_canvas(action='modifier', id='<slider>', expression='x*2')` succeeds with one `undo`. The slider
-   shows the expression in its right-click menu and outputs 10. `get` and `config` with `decimals=1`
-   reply `value` 10, `expression: "x*2"`, `sliderValue` 5; `info` has it under `modifiers`. Ctrl+Z removes
-   it and the output is 5 again. Set it again, then `expression=''` clears it.
-3. **A bound that rounds (#169):** `config` with `max=10.04` replies `max: 10` and no `undo`, and Ctrl+Z
-   undoes the step before it. `max=12` has an `undo`, and Ctrl+Z restores 10. On a slider of type Even
-   from 2 to 4, `max=2` has no `undo`, and nor has it on one of type Integer from 2 to 3.
-4. **Nested groups (#171):** group the Cordyceps component alone, then group that group with the Circle.
-   `group_list` shows the outer group and not the inner. Remake them in the other order, the outer group
-   first: the same.
-5. **Pin (#165, #173):** with a Grasshopper template file set, save and pin a document made from it, close it
-   and make a new one. Any `gh_canvas` call answers `code: "pin_mismatch"`, and `error` says it was never
-   saved and is most likely a new document from the same template. Clear the pin, close every document:
-   if a client still answers, `gh_canvas(action='list')` has `code: "no_document"`.
-6. **Save (#167):** `gh_document(action='save')` to a new path; `info` still shows the document's own
-   `filePath`, and Ctrl+S writes to that file.
-7. **A throwing object (#170, #172), if a plugin that throws is at hand; otherwise record it as not run:**
-   `validate`, `zoom` and `capture_canvas` succeed and name it in `unread`. Run `find` three times: the
-   log has its exception once. Clear the log and run `find` again: it is there again.
-8. **Nothing focused (#166), if it can be arranged:** start a long solve, close every tab but keep the
-   client connected. `gh_inspect(action='connection')` names no focused document.
+Applied on 2026-12-22 in the records commit `records-sweep-2`: the bullets are in `CHANGELOG.md`
+under `[Unreleased]`, and the live check is VRF-044 in `.prawduct/operator-verification.md`.
+Corrected against the merged code: "with nothing focused, the status names no document" is marked
+Breaking, under Changed; the slider-expression, rounding-bound, `list`/`find` `unread`,
+document-code and throwing-object bullets are merged with the tracks that describe the same
+behaviour; `zoom` survives a throwing object only without an `id` (bullet and step 7); `bake`
+creates a missing top-level layer and refuses a nested path it cannot create. Left out, because no
+release had what they changed: the `moves` entry's `code`, `expression=''` on a slider, and the
+pin's never-saved wording. Do not apply it again.
