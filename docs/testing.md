@@ -13,6 +13,14 @@ The governance gates read test evidence, not a `testament run` result: before en
 the suite with `prawduct-hook test-evidence record`, which runs the local `test_command` in
 `.prawduct/project-state.yaml` (the same `dotnet test`, with the JUnit logger).
 
+What only a running Rhino can confirm is queued in `.prawduct/operator-verification.md`. To work
+through that queue, open an empty Grasshopper definition with the Cordyceps component and run
+`python3 scripts/smoke/run.py`: see [`scripts/smoke/README.md`](../scripts/smoke/README.md). It is
+not part of the xUnit suite. After changing it, a tool's arguments or actions, or the queue, run
+`python3 scripts/smoke/run.py --self-test`, which needs no Rhino; CI runs it too. A new queue entry
+must also be added to `STEPS` in `scripts/smoke/vrf_map.py`, or the self-test fails and prints the
+line to add.
+
 ## testament's agent block
 
 Verbatim from `testament guide agent-block`; keep it identical so it can be refreshed from there.
