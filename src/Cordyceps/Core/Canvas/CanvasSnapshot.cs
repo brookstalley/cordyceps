@@ -179,6 +179,9 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public string ReadError { get; init; }
 
+        /// <summary>True when the nickname is empty because asking for it threw.</summary>
+        public bool NickNameUnread { get; init; }
+
         public NodePhase Phase { get; init; } = NodePhase.NotComputed;
         public MessageLevel MessageLevel { get; init; }
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
@@ -347,7 +350,7 @@ namespace Cordyceps.Core.Canvas
 
             foreach (var n in nodeList)
             {
-                var e = new ObjectEntry(n.Id, n.NickName, n.IsDefaultNickName, n.TypeName, isGroup: false);
+                var e = new ObjectEntry(n.Id, n.NickName, n.IsDefaultNickName, n.TypeName, isGroup: false, nickNameUnread: n.NickNameUnread);
                 AddEntry(e);
                 if (!string.IsNullOrEmpty(n.NickName)) Bucket(_byNickname, n.NickName).Add(e);
             }

@@ -237,7 +237,7 @@ Second part of #136.
   the summary, and named in `unread` because the wires into it are unknown. It is never called
   unconnected, solved or an end.
 - `src/Cordyceps/Core/Canvas/OutlineView.cs`, `src/Cordyceps/Core/Canvas/NodeRead.cs`,
-  `src/Cordyceps/Core/Canvas/OutlineRequest.cs`, `src/Cordyceps/Tools/Unified/GhCanvasTool.Outline.cs`,
+  `src/Cordyceps/Core/Canvas/ObjectResolver.cs`, `src/Cordyceps/Tools/Unified/GhCanvasTool.Outline.cs`,
   `src/Cordyceps/Knowledge/CanvasOutlineGuide.md`.
 
 Done when: all three views are tested over a snapshot with such a node, and every golden reply is unchanged.

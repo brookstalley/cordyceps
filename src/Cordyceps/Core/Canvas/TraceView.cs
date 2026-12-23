@@ -47,23 +47,13 @@ namespace Cordyceps.Core.Canvas
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
 
             var r = ObjectResolver.Resolve(snapshot, id, ResolveScope.Objects);
-            if (!r.IsResolved) return Failure(r.Error + UnnamedText(snapshot, id));
+            if (!r.IsResolved) return Failure(r.Error);
             if (r.Entry.IsGroup)
             {
                 var who = r.Entry.NickName.Length == 0 ? $"{r.Entry.Id}" : $"'{r.Entry.NickName}' ({r.Entry.Id})";
                 return Failure($"{who} is a group; {worksOn}");
             }
             return Reply(snapshot, r.Entry.Id, direction);
-        }
-
-        // An unreadable object may have no nickname here only because asking for it threw, so a name
-        // that matched nothing may still be its name.
-        private static string UnnamedText(CanvasSnapshot snapshot, string id)
-        {
-            if (string.IsNullOrWhiteSpace(id) || Guid.TryParse(id, out _)) return string.Empty;
-            var unnamed = snapshot.Nodes.Where(n => n.ReadError != null && n.NickName.Length == 0).ToList();
-            return unnamed.Count == 0 ? string.Empty
-                : $" {unnamed.Count} object(s) could not be read and may carry that name; pass the id if you mean one: {Listed(unnamed.Select(n => n.Id).ToList())}.";
         }
 
         private static string Listed(IReadOnlyList<Guid> ids) =>
@@ -104,21 +94,10 @@ namespace Cordyceps.Core.Canvas
             };
             if (stopped.Count > 0)
                 reply["depthLimit"] = $"the list is not complete: a trace goes no further than {MaxDepth + 1} wires from its start, and {stopped.Count} object(s) at that limit have more beyond them; trace from there to go on: {Listed(stopped)}";
-            var unread = UnreadText(snapshot);
+            // Any of it may have been part of this path, so the list may be short.
+            var unread = NodeRead.UnreadText(snapshot);
             if (unread != null) reply["unread"] = unread;
             return reply;
-        }
-
-        /// <summary>
-        /// What the reader could not see anywhere on the canvas, or null. Any of it may have been part
-        /// of this path, so the list may be short.
-        /// </summary>
-        private static string UnreadText(CanvasSnapshot snapshot)
-        {
-            var wires = OutlineView.UnreadText(snapshot.UnreadWires);
-            var objects = NodeRead.UnreadableText(snapshot);
-            if (objects != null) objects = "wires into these objects are missing because they threw while being read: " + objects;
-            return wires != null && objects != null ? $"{wires}. Also, {objects}" : wires ?? objects;
         }
 
         /// <param name="stopped">The objects at the depth limit that lead to something the rows do not list.</param>

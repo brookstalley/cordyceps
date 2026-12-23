@@ -23,13 +23,14 @@ namespace Cordyceps.Core.Canvas
         /// <summary>True when a group's name is the one every new group starts with.</summary>
         public static bool IsDefaultGroupName(string name) => string.Equals(name, DefaultGroupName, StringComparison.Ordinal);
 
-        public ObjectEntry(Guid id, string nickName, bool isDefaultNickName, string typeName, bool isGroup)
+        public ObjectEntry(Guid id, string nickName, bool isDefaultNickName, string typeName, bool isGroup, bool nickNameUnread = false)
         {
             Id = id;
             NickName = nickName ?? string.Empty;
             IsDefaultNickName = isDefaultNickName;
             TypeName = typeName ?? string.Empty;
             IsGroup = isGroup;
+            NickNameUnread = nickNameUnread;
         }
 
         public Guid Id { get; }
@@ -45,6 +46,9 @@ namespace Cordyceps.Core.Canvas
         public bool IsDefaultNickName { get; }
         public string TypeName { get; }
         public bool IsGroup { get; }
+
+        /// <summary>True when asking the object its nickname threw, so any name may be its own.</summary>
+        public bool NickNameUnread { get; }
     }
 
     /// <summary>
@@ -434,8 +438,21 @@ namespace Cordyceps.Core.Canvas
                 && text.Any(c => c >= '0' && c <= '9'))
                 msg += $" A GUID prefix needs at least {GuidPrefixIndex.MinimumLength} hex digits.";
 
+            var unnamed = scope == ResolveScope.Objects ? Unnamed(index) : new List<ObjectEntry>();
+            if (unnamed.Count > 0)
+                msg += $" {unnamed.Count} object(s) could not be read and may carry that name; pass the id if you mean one: {Ids(unnamed)}.";
+
             return msg;
         }
+
+        // Objects that threw when asked their nickname. A name that fits none, or only one, of the
+        // others may still be theirs.
+        private static List<ObjectEntry> Unnamed(IObjectIndex index) =>
+            index.Entries.Where(e => e.NickNameUnread && !index.IsInfrastructure(e.Id)).ToList();
+
+        private static string Ids(IReadOnlyList<ObjectEntry> entries) =>
+            string.Join(", ", entries.Take(MaxCandidatesListed).Select(e => e.Id))
+            + (entries.Count > MaxCandidatesListed ? $", and {entries.Count - MaxCandidatesListed} more" : "");
 
         private static string Candidate(DisplayNames display, ObjectEntry e) => $"{display.DisplayId(e.Id)} {e.TypeName}";
 

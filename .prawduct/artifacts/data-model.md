@@ -113,8 +113,8 @@ definition can hold a lot of memory. A byte cap was considered and deferred (pro
 
 Canvas reads (`outline`, `gh_inspect` `status` and `trace`) and lookups by name read the whole
 document once per call into a `CanvasSnapshot` (`Core/Canvas/CanvasReader.cs`) and work from that.
-A node whose read threw holds only its identity and `ReadError`; `status` and `trace` keep such nodes
-and report them, and `outline` refuses the read.
+A node whose read threw holds only its identity and `ReadError`; all three keep such nodes and report
+them.
 The other listing actions (`list`, `group_list` and `gh_wire list`, which #99 will move, and `find`,
 `gh_inspect` `disconnected` and `reports`) walk the document themselves.
 

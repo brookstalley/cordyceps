@@ -23,10 +23,11 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public static CanvasNode Read(Guid id, NodeKind kind, bool hasSolveState,
             Func<CanvasNode> read, Func<string> nickName, Func<string> typeName, Func<string> category,
-            bool keepUnreadable, Action<Exception> onKept = null) =>
+            bool keepUnreadable, Action<Exception> onKept = null, Func<bool> isDefaultNickName = null) =>
             Try(read, ex =>
             {
-                var nick = OrEmpty(nickName);
+                bool nickNameUnread = false;
+                var nick = Try(nickName, _ => { nickNameUnread = true; return string.Empty; }) ?? string.Empty;
                 var error = MessageOf(ex);
                 if (!keepUnreadable)
                     throw new InvalidOperationException($"Could not read canvas object '{nick}' ({id}): {error}", ex);
@@ -38,6 +39,10 @@ namespace Cordyceps.Core.Canvas
                     Kind = kind,
                     TypeName = OrEmpty(typeName),
                     NickName = nick,
+                    NickNameUnread = nickNameUnread,
+                    // When it cannot be told, nobody can say the name was chosen, so it is treated as
+                    // the default: such a name never selects what a call removes.
+                    IsDefaultNickName = isDefaultNickName != null && Try(isDefaultNickName, _ => true),
                     Category = OrEmpty(category),
                     HasSolveState = hasSolveState,
                     ReadError = error
@@ -78,6 +83,19 @@ namespace Cordyceps.Core.Canvas
             if (failed.Count > NamedCap)
                 named.Add($"+{failed.Count - NamedCap} more, which gh_inspect(action='status') lists");
             return string.Join("; ", named);
+        }
+
+        /// <summary>
+        /// The <c>unread</c> statement of a view that prints wiring: the wires the reader could not
+        /// place, and the objects that threw, whose own wires are unknown. Null when the canvas was
+        /// read whole.
+        /// </summary>
+        public static string UnreadText(CanvasSnapshot snapshot)
+        {
+            var wires = OutlineView.UnreadText(snapshot.UnreadWires);
+            var objects = UnreadableText(snapshot);
+            if (objects != null) objects = "wires into these objects are missing because they threw while being read: " + objects;
+            return wires != null && objects != null ? $"{wires}. Also, {objects}" : wires ?? objects;
         }
 
         // The object is already being reported as unreadable, and its id still names it.

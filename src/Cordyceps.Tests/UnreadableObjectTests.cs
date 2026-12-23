@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Cordyceps.Tests
@@ -225,6 +226,83 @@ namespace Cordyceps.Tests
             var unread = (string)TraceView.Reply(snap, A, "upstream")["unread"];
             Assert.StartsWith(OutlineView.UnreadText(2) + ". Also, wires into these objects", unread);
             Assert.Contains("'BAD'", unread);
+        }
+
+        // a -> BAD -> c, and d on its own. The wire into BAD is lost with it.
+        private static CanvasSnapshot BrokenMiddle(params CanvasGroup[] groups) =>
+            TestCanvas.Snap(new[] { Good(A, "a"), Bad(B), Good(C, "c", In("X", B)), Good(D, "d") }, groups);
+
+        [Fact]
+        public void Outline_Overview_ReportsEverythingElse_AndNamesTheUnreadableObject()
+        {
+            var o = OutlineView.Overview(BrokenMiddle());
+
+            Assert.True((bool)o["success"]);
+            // The three healthy ones have not solved in this fixture; BAD is not said to be one of them.
+            Assert.EndsWith(" · 0 disconnected · 0 disabled · 3 not solved · 0 preview off · 1 unreadable", (string)o["summary"]);
+            Assert.Equal(new[] { "BAD · Widget · unreadable: boom" }, o["problems"].Values<string>());
+            Assert.Equal(new[] { "network · 2 objects · named: BAD · ends: c (0 stale)" }, o["networks"].Values<string>());
+            // 'a' feeds BAD, which cannot be known; BAD itself is never called unconnected.
+            Assert.Equal("2 objects: a, d", (string)o["unconnected"]);
+            Assert.Equal($"wires into these objects are missing because they threw while being read: 'BAD' ({B}): boom", (string)o["unread"]);
+        }
+
+        [Fact]
+        public void Outline_NeverCallsAnUnreadableObjectAloneOrUnsolved()
+        {
+            var o = OutlineView.Overview(TestCanvas.Snap(new[] { Bad(B) }));
+            Assert.Null(o["unconnected"]);
+            Assert.Null(o["networks"]);
+            Assert.Contains("0 not solved", (string)o["summary"]);
+        }
+
+        [Fact]
+        public void Outline_Group_CountsTheUnreadableMember_AndPrintsWhatItFeeds()
+        {
+            var snap = BrokenMiddle(
+                TestCanvas.Group(TestCanvas.Id(0x101), "LEFT", new[] { A, B }),
+                TestCanvas.Group(TestCanvas.Id(0x102), "RIGHT", new[] { C }));
+
+            var detail = (JObject)OutlineView.Groups(snap, new[] { TestCanvas.Id(0x101) });
+            var left = detail["groups"][0];
+            Assert.Equal("2 objects · 1 unreadable", (string)left["summary"]);
+            Assert.Equal(new[] { "a · Addition", "BAD · Widget · unreadable: boom" }, left["objects"].Values<string>());
+            Assert.Equal(new[] { "BAD (?) → RIGHT" }, left["out"].Values<string>());
+            Assert.Contains("'BAD'", (string)detail["unread"]);
+            Assert.Contains("LEFT · 2 objects · 1 unreadable · out: BAD (?) → RIGHT", OutlineView.Overview(snap)["groups"].Values<string>());
+        }
+
+        [Fact]
+        public void Outline_Around_PrintsTheUnreadableSource_WithoutClaimingItsOutput()
+        {
+            var o = OutlineView.Around(BrokenMiddle(), C, 1);
+            Assert.Equal(new[] { "BAD · Widget · unreadable: boom", "c · Addition · X ← BAD (?)" }, o["objects"].Values<string>());
+            Assert.Contains("'BAD'", (string)o["unread"]);
+        }
+
+        [Fact]
+        public void Outline_PrintsAQuestionMark_ForATypeThatCouldNotBeRead()
+        {
+            Func<string> fail = () => throw new Exception("no name");
+            var nameless = ReadThrowing(new Exception("no name"), keep: true, nick: fail, type: fail);
+            var o = OutlineView.Overview(TestCanvas.Snap(new[] { nameless }));
+            Assert.Equal(new[] { "00000002 · ? · unreadable: no name" }, o["problems"].Values<string>());
+            Assert.Null(o["labels"]);
+        }
+
+        [Fact]
+        public void Read_TellsWhetherAKeptNicknameWasRead_AndWhetherItIsTheDefault()
+        {
+            CanvasNode Go(Func<string> nick, Func<bool> isDefault) => NodeRead.Read(B, NodeKind.Component, true,
+                () => throw new Exception("x"), nick, () => "Widget", () => "", true, null, isDefault);
+
+            var chosen = Go(() => "BAD", () => false);
+            Assert.Equal((false, false), (chosen.NickNameUnread, chosen.IsDefaultNickName));
+            // An empty nickname that was read is known to be empty, so it may not carry a name.
+            Assert.False(Go(() => "", () => false).NickNameUnread);
+            Assert.True(Go(() => throw new Exception(), () => false).NickNameUnread);
+            // Unknown counts as the default: nobody can say that somebody chose it.
+            Assert.True(Go(() => "BAD", () => throw new Exception()).IsDefaultNickName);
         }
 
         [Fact]

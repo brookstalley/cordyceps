@@ -183,7 +183,8 @@ namespace Cordyceps.Core.Canvas
                 typeName: () => obj.Name,
                 category: () => CategoryOf(obj, defaults),
                 keepUnreadable: keepUnreadable,
-                onKept: onKept);
+                onKept: onKept,
+                isDefaultNickName: () => IsDefaultNickName(obj, defaults));
 
         private static CanvasNode ReadFullNode(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
             HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped, ReadFailures failures)
