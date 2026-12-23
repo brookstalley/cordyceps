@@ -75,7 +75,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Save document to file",
                     Required = new[] { "path" },
                     Example = "action='save', path='/path/to/file.gh'",
-                    Tips = new[] { "Use .gh for binary, .ghx for XML format" }
+                    Tips = new[] { "Use .gh for binary, .ghx for XML format", "Writes a copy: the open document keeps its own file, so it still counts as unsaved in Grasshopper, and the human's next Save goes where it did before" }
                 },
                 ["clear"] = new ActionInfo
                 {
