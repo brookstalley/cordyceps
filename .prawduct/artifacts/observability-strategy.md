@@ -115,7 +115,12 @@ user that the log may hold script source before they paste it into a public issu
 - A new reply surface carries the status block. `StatusEnvelope` is total: it must never break the
   payload it decorates.
 - A new liveness input is recorded at the marshaling choke point, not at a call site. A probe path
-  never enters the UI thread.
+  never enters the UI thread, and neither does the path every call takes before its tool runs: a
+  probe that answers from cache is still late if the server waited for the UI thread before
+  calling it. Work for the UI thread from a thread that must not wait is requested through
+  `Core/CoalescingPoster`, never by calling `RhinoApp.InvokeOnUiThread` directly, because on macOS
+  that call returns only once the main thread has run the work
+  (`api-notes-rhinocommon.md`).
 - A buffer that grows with use has a cap (the log ring buffer is 500 entries).
 
 ## Gaps
@@ -134,7 +139,8 @@ The owner ruled on these on 2026-12-23; what binds is the `## Direction` section
 
 1. Every tool reply carries the host status block, on failures too. — Ratified (§ Direction).
 2. The liveness probe and health endpoint answer from cached state only, and never touch the UI
-   thread or the document lock. — Ratified, in transition (#214) (§ Direction).
+   thread or the document lock, and nothing on the path a request takes to reach them does either.
+   — Ratified, in transition (#214) (§ Direction).
 3. Errors are always logged with type and stack locally, and returned to the client as a message
    only. — The client half is ratified as the reply contract in `api-contract.md` § Direction.
 4. Nothing observed leaves the machine except through the MCP client the user connected.

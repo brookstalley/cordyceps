@@ -129,10 +129,33 @@ namespace Cordyceps.Tests
             /// <summary>Something else that runs on Rhino's UI thread, such as the start of another sweep.</summary>
             public void OnUi(Action work) => RunOnUi(work);
 
-            public void Post(Action work)
+            /// <summary>
+            /// Like <see cref="Poster"/>, and also handed the refusal callback, for a host that refuses
+            /// the work later, from another thread, as the real one does.
+            /// </summary>
+            public Action<Action, Action<Exception>> RefusingPoster { get; set; }
+
+            /// <summary>Every work posted, in order.</summary>
+            public List<Action> Posted { get; } = new List<Action>();
+
+            // The real host refuses through the callback, never by throwing out of Post; a Poster
+            // that throws stands for that.
+            public void Post(Action work, Action<Exception> refused)
             {
-                if (Poster != null) Poster(() => RunOnUi(work));
-                else RunOnUi(work);
+                Posted.Add(work);
+                if (RefusingPoster != null) RefusingPoster(() => RunOnUi(work), refused);
+                else if (Poster == null) RunOnUi(work);
+                else
+                {
+                    try
+                    {
+                        Poster(() => RunOnUi(work));
+                    }
+                    catch (Exception ex) when (!(ex is Xunit.Sdk.XunitException))
+                    {
+                        refused(ex);
+                    }
+                }
             }
 
             private void RunOnUi(Action work)
@@ -1127,6 +1150,75 @@ namespace Cordyceps.Tests
             Assert.Equal(new[] { 1d, 2, 4, 8, 16, 30, 30, 30 }, gaps);
             Assert.Equal(8, tries);
             Assert.Contains(host.Errors, m => m.Contains("could not be queued again"));
+        }
+
+        [Fact]
+        public void ARefusalThatArrivesFromAnotherThread_AnswersNotRestoredAtOnce_AndOpensTheGate()
+        {
+            var gate = new SweepGate();
+            var host = new FakeHost(Slider(3m));
+            // Rhino refuses the work later, on the poster's thread, as the real host does when closing.
+            host.RefusingPoster = (_, refused) => Task.Run(() =>
+            {
+                Thread.Sleep(50);
+                refused(new InvalidOperationException("closing"));
+            });
+
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var sweep = new Sweep(host, 1, TimeSpan.FromSeconds(30), gate, new[] { "1" });
+            clock.Stop();
+
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"the refusal was answered after {clock.Elapsed}, not at once");
+            Assert.Equal("not_restored", sweep.Restore);
+            var note = (string)sweep.Reply["restore"]["note"];
+            Assert.Contains("Rhino did not accept the work of putting it back: closing", note);
+            Assert.Contains("gh_canvas(action='set') with original", note);
+            Assert.Equal(1m, host.Slider.Read().Number);
+            Assert.Equal(1, sweep.Settled);
+            Assert.Contains(host.Errors, m => m.Contains("could not be queued"));
+            // This reply names no log line, having said what happened; the log says it too.
+            Assert.Contains(host.Logged, m => System.Text.RegularExpressions.Regex.IsMatch(m, "^Sweep restore [0-9a-f]{8}: not_restored"));
+            host.OnUi(() => Assert.True(gate.TryEnter("Height", out var error), error));
+
+            // The retry chain ends at its first try, posting nothing more.
+            int posted = host.Posted.Count;
+            host.Later.Dequeue().Work();
+            Assert.Empty(host.Later);
+            Assert.Equal(posted, host.Posted.Count);
+            Assert.Equal(1, sweep.Settled);
+        }
+
+        [Fact]
+        public void ARefusalThatArrivesAfterThePendingReply_StillSettlesAndSaysSoInTheLog()
+        {
+            var gate = new SweepGate();
+            var host = new FakeHost(Slider(3m));
+            Action<Exception> refuse = null;
+            host.RefusingPoster = (_, refused) => refuse = refused;
+            var sweep = new Sweep(host, 1, TimeSpan.FromMilliseconds(20), gate, new[] { "1" });
+            Assert.Equal("pending", sweep.Restore);
+            Assert.Equal(0, sweep.Settled);
+
+            var late = Task.Run(() => refuse(new InvalidOperationException("closing")));
+            Assert.True(late.Wait(TimeSpan.FromSeconds(5)));
+
+            Assert.Equal(1, sweep.Settled);
+            Assert.Contains(host.Logged, m => m.StartsWith($"Sweep restore {Token(sweep)}: not_restored"));
+            host.OnUi(() => Assert.True(gate.TryEnter("Height", out var error), error));
+            host.Later.Dequeue().Work();
+            Assert.Empty(host.Later);
+        }
+
+        [Fact]
+        public void TheRunPostsOnlyItsRestoreAttempt_SoAHostThatKeepsOnlyTheLatestPostLosesNothing()
+        {
+            var (host, _) = LostRestore();
+            host.Poster = _ => { };
+            for (int i = 0; i < 3; i++)
+                host.Later.Dequeue().Work();
+
+            Assert.True(host.Posted.Count >= 4);
+            Assert.All(host.Posted, work => Assert.Equal(host.Posted[0], work));
         }
 
         [Fact]

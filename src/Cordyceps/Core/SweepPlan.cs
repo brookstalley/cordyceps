@@ -445,11 +445,17 @@ namespace Cordyceps.Core
         void OnUiThread(Action work);
 
         /// <summary>
-        /// Queue <paramref name="work"/> for the UI thread and return without waiting. Rhino can drop
-        /// it: it runs what is queued as one batch, and a callback that throws, anyone's, loses the
-        /// ones behind it.
+        /// Ask for <paramref name="work"/> to run on the UI thread, and return without waiting; never
+        /// throws. Rhino can drop it: it runs what is queued as one batch, and a callback that throws,
+        /// anyone's, loses the ones behind it. If Rhino refuses it (it is closing),
+        /// <paramref name="refused"/> is told instead, on any thread, possibly before this returns.
+        ///
+        /// <para>Not a queue: while one post is in flight (on macOS, until the UI thread has run it),
+        /// only the most recent work and its <paramref name="refused"/> are kept for the post after
+        /// it. That loses nothing only because the run posts one work, its restore attempt, which
+        /// is safe to run again; a second kind of work posted here could replace the first.</para>
         /// </summary>
-        void Post(Action work);
+        void Post(Action work, Action<Exception> refused);
 
         /// <summary>Run <paramref name="work"/> once <paramref name="delay"/> has passed, off the UI thread.</summary>
         void After(TimeSpan delay, Action work);
@@ -678,7 +684,13 @@ namespace Cordyceps.Core
         private bool _solved;
 
         // The restore has run, or never will. Set on the UI thread, except when it could not be queued.
-        private volatile bool _restoreRan;
+        // 1 once the restore is decided: put back, failed, or refused. Claimed once, by whichever
+        // of the UI-thread attempt and a refusal from Rhino's queue comes first.
+        private int _restoreClaim;
+
+        private bool _restoreRan => Volatile.Read(ref _restoreClaim) != 0;
+
+        private bool ClaimRestore() => Interlocked.CompareExchange(ref _restoreClaim, 1, 0) == 0;
 
         // Something the control feeds recomputed after results were read, as the restore found it.
         private SweepStop _unsettled;
@@ -960,7 +972,9 @@ namespace Cordyceps.Core
         /// is queued, so a value set meanwhile is kept and no other document is touched.
         ///
         /// <para>Rhino can drop queued work, so it is asked for again until it has run, and a later
-        /// sweep tries it too. Whoever comes first does it; the others then find it done.</para>
+        /// sweep tries it too. Whoever comes first does it; the others then find it done. Rhino
+        /// refusing the first post (it is closing) also decides it: the answer is not restored, at
+        /// once rather than after the patience, and the gate opens.</para>
         /// </summary>
         private SweepRestore Restore()
         {
@@ -972,10 +986,18 @@ namespace Cordyceps.Core
 
             var done = new TaskCompletionSource<SweepRestore>(TaskCreationOptions.RunContinuationsAsynchronously);
             bool waitsForIdle = false;
+            void Finish(SweepRestore result)
+            {
+                _settled();
+                _host.Log($"Sweep restore {_token}: {SweepRestore.Name(result.State)} ('{_originalText}'){(result.Note == null ? "" : $", {result.Note}")}");
+                done.TrySetResult(result);
+            }
+
             void Attempt()
             {
                 if (_restoreRan) return;
                 SweepRestore result;
+                bool claimed = false;
                 try
                 {
                     // Reached through a dialog in the middle of a solve: look again later. Asked
@@ -992,30 +1014,42 @@ namespace Cordyceps.Core
                         });
                         return;
                     }
-                    _restoreRan = true;
+                    if (!(claimed = ClaimRestore())) return;
                     result = PutBack();
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- runs from Rhino's message queue, where a throw would reach Rhino itself; the failure is logged and answered instead
                 {
-                    _restoreRan = true;
+                    if (!claimed && !ClaimRestore()) return;
                     _host.LogError($"Sweep restore failed: {ex}");
                     result = NotRestored($"putting it back failed: {ex.Message} {SetBack}", holds: NodeRead.Try(() => _host.Control.Read(), _ => null));
                 }
-                _settled();
-                _host.Log($"Sweep restore {_token}: {SweepRestore.Name(result.State)} ('{_originalText}'){(result.Note == null ? "" : $", {result.Note}")}");
-                done.TrySetResult(result);
+                Finish(result);
             }
+
+            // Rhino refused the first post: nothing will put the control back, so the run answers
+            // now with what the agent must do, and the gate opens for the next sweep. Any thread:
+            // the reply reads only the control as the last look found it.
+            void Refused(Exception ex)
+            {
+                if (!ClaimRestore()) return;
+                _host.LogError($"Sweep restore could not be queued: {ex}");
+                Finish(NotRestored($"Rhino did not accept the work of putting it back: {ex.Message} {SetBack}"));
+            }
+
+            // A retry refused: the reply has usually gone already, saying the restore is pending, and
+            // the next try follows either way.
+            void RefusedAgain(Exception ex) => _host.LogError($"Sweep restore {_token} could not be queued again: {ex}");
 
             void TryAgainIn(TimeSpan gap) => _host.After(gap, () =>
             {
                 if (_restoreRan) return;
                 try
                 {
-                    _host.Post(Attempt);
+                    _host.Post(Attempt, RefusedAgain);
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- runs on a timer, where a throw would be lost; the next try follows either way
                 {
-                    _host.LogError($"Sweep restore {_token} could not be queued again: {ex}");
+                    RefusedAgain(ex);
                 }
                 TryAgainIn(gap + gap < LongestRetry ? gap + gap : LongestRetry);
             });
@@ -1023,16 +1057,14 @@ namespace Cordyceps.Core
             _restoring(Attempt);
             try
             {
-                _host.Post(Attempt);
+                _host.Post(Attempt, Refused);
             }
-            catch (Exception ex) // prawduct:allow prawduct/broad-except -- the queue refused the work (Rhino is closing), so nothing more can be done but say so
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- a host that refuses by throwing rather than through the callback is answered the same way
             {
-                _restoreRan = true;
-                _host.LogError($"Sweep restore could not be queued: {ex}");
-                _settled();
-                return NotRestored($"Rhino did not accept the work of putting it back: {ex.Message} {SetBack}");
+                Refused(ex);
             }
 
+            // A refusal claimed the restore already, so the first try ends the chain.
             TryAgainIn(FirstRetry);
             var patience = Remaining > _patience ? Remaining : _patience;
             if (!done.Task.Wait(patience))

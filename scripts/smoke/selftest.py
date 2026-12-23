@@ -62,8 +62,13 @@ class Harness(unittest.TestCase):
         fake = fake or new_fake()
         server = fake_server.start(fake)
         out, err = io.StringIO(), io.StringIO()
+        # The run reports on every entry the map knows, whatever the queue says today: an entry the
+        # owner marks verified leaves the real queue, and must not change what these tests see.
+        # Coverage holds the map to the real queue.
+        everything = {number: f"entry {number}" for number in vrf_map.STEPS}
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    unittest.mock.patch.object(vrf_map, "pending", lambda text=None: everything):
                 code = run.main(["--port", str(server.server_address[1]), *arguments],
                                 operator=Hands(fake, answer) if person else None, pace=PACE)
         finally:
@@ -93,6 +98,8 @@ class WholeRun(Harness):
         code, result, _, fake = self.go()
         self.assertEqual([], [(c["check"], c["detail"]) for c in result["checks"] if c["status"] not in (PASS, OBSERVED)])
         self.assertEqual((0, True, []), (code, result["ok"], result["leftovers"]))
+        # A picture's render material is made by Rhino, named in no reply, and still removed.
+        self.assertEqual({}, fake.materials)
         # A step a check claims and never makes an expectation about would read "not run" here.
         self.assertEqual({}, {k: v for c in result["checks"] for k, v in c["steps"].items()
                               if v["state"] not in (STEP_PASSED, STEP_OBSERVED)})
@@ -194,12 +201,22 @@ class Faults(Harness):
     def test_each_planted_fault_fails_its_check_and_only_that_one(self):
         for fault, name in (("slider-value", "slider-add"), ("partial-ports", "port-index"), ("silent-ids", "preview-ids"),
                             ("default-removes", "default-nicknames"), ("partial-resets", "modifiers"), ("no-rollback", "rollback"),
-                            ("drops-wires", "configure-wires"), ("stale-program", "script-set"), ("lost-count", "command-counter")):
+                            ("drops-wires", "configure-wires"), ("stale-program", "script-set"), ("lost-count", "command-counter"),
+                            ("bridge-moves", "bridge-hidden")):
             with self.subTest(fault):
                 code, result, _, fake = self.go("--only", name, "--only", "version", fake=new_fake(fault))
                 self.assertEqual((1, FAIL), (code, self.status(result, name)))
                 self.assertEqual(PASS, self.status(result, "version"))
                 self.assertEqual({}, fake.objects, "a failed check must still be cleaned up")
+
+    def test_a_probe_held_until_the_solve_ends_fails_and_leaves_what_needs_a_running_solve_undecided(self):
+        _, result, _, fake = self.go("--only", "solve-busy", fake=new_fake("held-probe"))
+        steps = self.steps(result, "solve-busy")
+        self.assertEqual(FAIL, self.status(result, "solve-busy"))
+        self.assertEqual((STEP_FAILED, STEP_FAILED), (steps["012.probe"], steps["023.5a"]))
+        self.assertEqual({STEP_OPEN}, {steps[k] for k in ("012.busy", "021.15", "023.3")})
+        self.assertFalse([a for t, a in fake.calls if a.get("action") == "outline"], "outline was sent with no solve to meet")
+        self.assertEqual({}, fake.objects)
 
     def test_a_scripted_undo_that_does_nothing_is_undecided_not_failed(self):
         _, result, _, fake = self.go("--only", "rhino-undo", fake=new_fake("no-rhino-undo"))

@@ -198,6 +198,23 @@ namespace Cordyceps
         }
 
         /// <summary>
+        /// Carries heartbeat stamps to the UI thread. On macOS <c>RhinoApp.InvokeOnUiThread</c> waits
+        /// until the main thread has run the stamp, so the timer thread would otherwise block for as
+        /// long as the UI thread is wedged, and every expiry of <see cref="HEARTBEAT_QUEUE_GATE"/>
+        /// would block another pool thread. The poster keeps that to one waiting thread and one
+        /// queued stamp. A stamp that cannot be queued releases the gate, so the next tick tries again.
+        /// </summary>
+        private static readonly CoalescingPoster _heartbeatPoster = new CoalescingPoster(
+            work => RhinoApp.InvokeOnUiThread(work),
+            ex => DebugLog.Debug($"Heartbeat stamp failed: {ex.Message}"));
+
+        private static void StampRefused(Exception ex)
+        {
+            Interlocked.Exchange(ref _heartbeatQueuedTicks, 0);
+            DebugLog.Debug($"Heartbeat stamp could not be queued: {ex.Message}");
+        }
+
+        /// <summary>
         /// Queue a heartbeat stamp onto the Rhino UI thread. The stamp <em>landing</em> is the
         /// evidence that the UI thread is draining its queue, which is why this queues and never
         /// waits: a wedged UI thread must leave the heartbeat stale, not block the timer.
@@ -210,27 +227,22 @@ namespace Cordyceps
             if (queuedAt != 0 && now - queuedAt < HEARTBEAT_QUEUE_GATE.Ticks) return;
             if (Interlocked.CompareExchange(ref _heartbeatQueuedTicks, now, queuedAt) != queuedAt) return;
 
+            _heartbeatPoster.Request(StampOnUiThread, StampRefused);
+        }
+
+        // UI thread.
+        private static void StampOnUiThread()
+        {
             try
             {
-                RhinoApp.InvokeOnUiThread(new Action(() =>
-                {
-                    try
-                    {
-                        // Read on the UI thread and cache it, so the off-thread status path never
-                        // has to touch a Grasshopper object to name the document it describes.
-                        var doc = Grasshopper.Instances.ActiveCanvas?.Document;
-                        SolverState.Shared.Heartbeat(doc?.DocumentID, doc?.DisplayName, doc?.FilePath);
-                    }
-                    finally
-                    {
-                        Interlocked.Exchange(ref _heartbeatQueuedTicks, 0);
-                    }
-                }));
+                // Read on the UI thread and cache it, so the off-thread status path never
+                // has to touch a Grasshopper object to name the document it describes.
+                var doc = Grasshopper.Instances.ActiveCanvas?.Document;
+                SolverState.Shared.Heartbeat(doc?.DocumentID, doc?.DisplayName, doc?.FilePath);
             }
-            catch (Exception ex) // prawduct:allow prawduct/broad-except -- timer-callback boundary: an escaping exception from a System.Threading.Timer callback terminates the Rhino process, and queueing can fail during host shutdown
+            finally
             {
                 Interlocked.Exchange(ref _heartbeatQueuedTicks, 0);
-                DebugLog.Debug($"Heartbeat stamp could not be queued: {ex.Message}");
             }
         }
 
@@ -383,9 +395,23 @@ namespace Cordyceps
         }
 
         /// <summary>
+        /// Carries the status refresh to the UI thread. <c>RhinoApp.InvokeOnUiThread</c> does not
+        /// return on macOS until the main thread has run the work (Rhino's native side posts it with
+        /// <c>performSelectorOnMainThread:…waitUntilDone:YES</c>), so a request thread calling it
+        /// directly waits out a whole solve. The poster makes that wait on one background thread
+        /// instead, and folds the refreshes asked for meanwhile into one: the refresh only repaints
+        /// a counter, so a later one covers an earlier one.
+        /// </summary>
+        private static readonly CoalescingPoster _refreshPoster = new CoalescingPoster(
+            work => RhinoApp.InvokeOnUiThread(work),
+            ex => DebugLog.Warn($"RefreshComponent failed or was refused: {ex.Message}"));
+
+        /// <summary>
         /// Expire the component to refresh outputs (refreshes all active instances).
-        /// Called from HTTP worker threads - uses fire-and-forget UI thread invocation
-        /// to avoid potential deadlock if UI thread is waiting on _lock.
+        /// Called from HTTP worker threads, before the tool runs, so it returns at once: the UI
+        /// work goes through <see cref="_refreshPoster"/>, which never makes the caller wait for
+        /// the UI thread. The instances are read on the UI thread when the refresh runs, so a
+        /// refresh coalesced with an earlier one still sees the current owners.
         ///
         /// <para>The expire is <em>scheduled</em>, never immediate. Grasshopper pumps messages
         /// during a solution, so a queued UI action can run while the document is mid-solve;
@@ -396,36 +422,34 @@ namespace Cordyceps
         /// ask for a recompute from outside the solver: it waits for the current solution to
         /// finish, and the callback's <c>ExpireSolution(false)</c> never kicks one of its own.</para>
         /// </summary>
-        public static void RefreshComponent()
+        public static void RefreshComponent() => _refreshPoster.Request(RefreshOnUiThread);
+
+        private static void RefreshOnUiThread()
         {
-            // Collect instances under lock, then invoke UI thread update outside lock
-            // to prevent deadlock if UI thread is waiting for _lock
+            // Copy the owners under the lock, then schedule outside it, so the lock is never held
+            // across a call into Grasshopper.
             List<CordycepsComponent> instances;
             lock (_lock)
             {
                 instances = new List<CordycepsComponent>(_portOwners.Values);
             }
 
-            // Fire-and-forget: queue UI thread work without blocking
-            RhinoApp.InvokeOnUiThread(new Action(() =>
+            foreach (var instance in instances)
             {
-                foreach (var instance in instances)
+                if (instance == null) continue;
+
+                try
                 {
-                    if (instance == null) continue;
+                    var document = instance.OnPingDocument();
+                    if (document == null) continue;
 
-                    try
-                    {
-                        var document = instance.OnPingDocument();
-                        if (document == null) continue;
-
-                        document.ScheduleSolution(REFRESH_SOLUTION_DELAY_MS, d => SafeExpire(instance));
-                    }
-                    catch (Exception ex) // prawduct:allow prawduct/broad-except -- fire-and-forget UI callback: an escaping exception here would surface as an unhandled exception on the Rhino UI thread, and a failed status refresh must never break the MCP call that triggered it
-                    {
-                        DebugLog.Warn($"RefreshComponent failed: {ex.Message}");
-                    }
+                    document.ScheduleSolution(REFRESH_SOLUTION_DELAY_MS, d => SafeExpire(instance));
                 }
-            }));
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- per-instance boundary on the UI thread: one instance that cannot be refreshed must not stop the others, and a failed status refresh must never reach Rhino
+                {
+                    DebugLog.Warn($"RefreshComponent failed: {ex.Message}");
+                }
+            }
         }
 
         /// <summary>

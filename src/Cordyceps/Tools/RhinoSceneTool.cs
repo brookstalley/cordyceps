@@ -172,7 +172,7 @@ namespace Cordyceps.Tools
                     Example = "action='place_image', path='/tmp/art.png', x=0, y=0, z=0, width=200, height=150",
                     Tips = new[]
                     {
-                        "path must be an absolute path to an existing image (png/jpg/...)",
+                        "path must be an absolute path to an existing image (png/jpg/...). A file whose first bytes are not those of an image format Cordyceps recognises (such as PNG, JPEG, TIFF, BMP, GIF, WebP, HDR, EXR, TGA or PCX) is refused before anything changes, so a replace keeps the old picture",
                         "width/height are model units along the plane's X/Y; both must be > 0",
                         "rotation is in-plane about Z in degrees (default 0); placement is flat on world-XY",
                         "layer auto-creates if missing; defaults to the current layer",

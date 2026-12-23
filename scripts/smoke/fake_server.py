@@ -4,8 +4,10 @@ It keeps a small canvas and answers in the shapes and words of the tool code und
 src/Cordyceps/Tools. It proves the harness, never the product: a check that passes here has
 only been shown to ask well-formed questions and to read the answers it expects.
 
-Two things come from the source instead of being copied: each tool's argument names and its action
-list are parsed from the C# signatures, so a check that sends an argument no tool declares fails.
+Three things come from the source instead of being copied: each tool's argument names and its action
+list are parsed from the C# signatures, so a check that sends an argument no tool declares fails; and
+each action's required and optional arguments are parsed from its ActionInfo, so a check that sends an
+argument the action does not take is refused with `unused_argument`, as the product refuses it.
 """
 
 import copy
@@ -35,10 +37,48 @@ def read_contract():
     return contract
 
 
+def read_takes():
+    """{(tool, action): (required, optional)} from each tool's ActionInfo table."""
+    takes = {}
+    for path in sorted(TOOLS.glob("*.cs")):
+        tool = re.sub(r"(?<!^)(?=[A-Z])", "_", path.name.split(".")[0].removesuffix("Tool")).lower()
+        parts = re.split(r'\["(\w+)"\]\s*=\s*new ActionInfo', path.read_text(encoding="utf-8"))
+        for action, block in zip(parts[1::2], parts[2::2]):
+            found = []
+            for key in ("Required", "Optional"):
+                listed = re.search(key + r"\s*=\s*new(?: string)?\[\]\s*\{([^}]*)\}", block)
+                found.append(re.findall(r'"(\w+)"', listed.group(1)) if listed else [])
+            takes[(tool, action)] = tuple(found)
+    return takes
+
+
+def taken(required, optional):
+    """What ActionArguments.Taken prints: `type, x, y, and optionally nickname`."""
+    if not required:
+        return f"optionally {', '.join(optional)}" if optional else "no arguments"
+    return ", ".join(required) + (f", and optionally {', '.join(optional)}" if optional else "")
+
+
+def quoted(names):
+    return ", ".join(f"'{n}'" for n in names)
+
+
+def unused(names, error):
+    return {"success": False, "error": error, "code": "unused_argument", "unused": list(names)}
+
+
 def ports(text):
     """'Plane/P Radius/R' -> [(name, nickname)]; '_' stands for a space."""
     return [tuple(p.replace("_", " ").split("/")) for p in text.split()]
 
+
+# Inputs that are required and have no default, so an unwired one is missing (ObjectHealth.IsMissing)
+# and Grasshopper warns that it failed to collect data. Every other input is optional or has a default:
+# Move's Geometry is optional and its Motion has a default.
+REQUIRED = {"Line": ("A", "B")}
+
+# SolverState.DefaultHeartbeatStaleAfter, in seconds of the product's clock.
+HEARTBEAT_STALE_AFTER = 5.0
 
 # name, category, subcategory, default nickname, inputs, outputs, deprecated
 CATALOGUE = [
@@ -244,7 +284,8 @@ class Fake:
 
     def __init__(self, faults=(), pace=0.05):
         self.faults, self.pace = set(faults), pace
-        self.contract = read_contract()
+        self.contract, self.takes = read_contract(), read_takes()
+        self.bridge = str(uuid.uuid4())  # the Cordyceps component's own id: no tool lists it or acts on it
         self.ui = threading.RLock()
         self.document = {"id": str(uuid.uuid4()), "name": "Untitled"}
         self.path, self.modified = None, False
@@ -286,6 +327,12 @@ class Fake:
         action = a.get("action")
         if action not in actions:
             return {"success": False, "error": f"Unknown action: '{action}'"}
+        if (tool, action) in self.takes:
+            required, optional = self.takes[(tool, action)]
+            extra = [k for k, v in a.items() if k != "action" and v not in (None, "") and k not in required + optional]
+            if extra:
+                return {**unused(extra, f"'{action}' has no argument{'s' if len(extra) > 1 else ''} {quoted(extra)}. "
+                                        f"It takes {taken(required, optional)}. Nothing was run."), "required": required}
         method = getattr(self, f"{tool}__{action}", None)
         if method is None:
             raise LookupError(f"the fake does not implement {tool} {action}")
@@ -345,25 +392,35 @@ class Fake:
                 return [one(obj.items[obj.selected]["value"])]
             return [one(obj.value)] if name == "Panel" and obj.value else [{}]
         if name == "Series":
+            # Item access: the one list a solve makes sits one level below its inputs' {0}.
             got = [next(iter(t.values()))[0] if t else d for t, d in zip(trees, (0.0, 1.0, 10.0))]
-            return [{(0,): [float(got[0]) + i * float(got[1]) for i in range(int(float(got[2])))]}]
+            return [{(0, 0): [float(got[0]) + i * float(got[1]) for i in range(int(float(got[2])))]}]
         if name == "Partition List" and all(trees):
             items = [i for v in trees[0].values() for i in v]
+            base = next(iter(trees[0]))
             sizes, out, at, k = [int(s) for v in trees[1].values() for s in v], {}, 0, 0
             while at < len(items):
-                out[(0, k)] = items[at:at + sizes[k % len(sizes)]]
+                out[base + (k,)] = items[at:at + sizes[k % len(sizes)]]
                 at += sizes[k % len(sizes)]
                 k += 1
             return [out]
         if name == "Addition" and all(trees):
             return [matched(trees[0], trees[1], lambda p, q: (number(p) or 0) + (number(q) or 0))]
+        if name == "Addition" and any(trees):
+            # One operand alone passes through.
+            return [{p: [number(i) for i in v] for p, v in next(t for t in trees if t).items()}]
         if name == "Construct Point":
             return [{p: [f"{{{show(i)}, 0, 0}}" for i in v] for p, v in (trees[0] or {(0,): [0.0]}).items()}]
         if name == "Unit X":
             return [{p: [f"{{{show(i)}, 0, 0}}" for i in v] for p, v in (trees[0] or {(0,): [1.0]}).items()}]
+        missing = [p["nick"] for p, t in zip(obj.inputs, trees) if p["nick"] in REQUIRED.get(name, ()) and not t]
+        if missing:
+            obj.level, obj.message = "Warning", f"Input parameter {missing[0]} failed to collect data"
+            return [{} for _ in obj.outputs]
+        if name == "Line":
+            return [matched(trees[0], trees[1], lambda p, q: f"Line({p}, {q})")]
         if name == "Move":
             if not trees[0]:
-                obj.level, obj.message = "Warning", "Input parameter G failed to collect data"
                 return [{}, {}]
             return [matched(trees[0], trees[1] or {(0,): ["z"]}, lambda p, q: f"{p}+{q}"), {}]
         if name == "Circle":
@@ -390,6 +447,14 @@ class Fake:
                 value = first.get(text)
             elif re.fullmatch(r"\w+( \+ \w+)+", text):
                 value = sum(float(first.get(n) or 0) for n in text.split(" + "))
+        if "CordycepsComponent" in obj.source:
+            return [{(0,): [self.bridge]} if p["name"] == "a" else {} for p in obj.outputs]
+        alone = re.fullmatch(r"a = (\w+);", obj.source.strip())
+        if obj.kind.name == "C# Script" and alone and not re.fullmatch(r"\d+", alone.group(1)) and alone.group(1) not in first:
+            # Body-only C# runs with the component's ports as its variables, so a name that is not a
+            # port does not compile.
+            obj.level, obj.message = "Error", f"The name '{alone.group(1)}' does not exist in the current context [1:5]"
+            return [{} for _ in obj.outputs]
         if "TryGetCode" in obj.source:
             return [{(0,): self.probe_lines()} if p["name"] == "a" else {} for p in obj.outputs]
         if "DOES_NOT_COMPILE" in obj.source:
@@ -569,6 +634,13 @@ class Fake:
     @edits
     def gh_canvas__add(self, a):
         kind = self.kind(a["type"])
+        settings = [k for k in ("min", "max", "value", "decimals") if k in a]
+        if settings and kind.name != "Number Slider":
+            # ControlArguments.RefuseOnAdd: refused before anything is added.
+            return unused(settings, f"{quoted(settings)} {'is' if len(settings) == 1 else 'are'} not used when adding "
+                                    f"'{kind.name}'; add takes min, max, value, decimals for a Number Slider only. Add it without them."
+                          + (" To give a panel, toggle or value list its value, use action='set' on it afterwards."
+                             if "value" in settings else ""))
         o = Obj(kind, a["x"], a["y"])
         o.nick = a.get("nickname") or o.nick
         self.objects[o.id] = o
@@ -640,20 +712,28 @@ class Fake:
         results, seen = [], {}
         for i, m in enumerate(moves):
             try:
+                if m["id"] == self.bridge and "bridge-moves" in self.faults:
+                    results.append({"success": True, "id": m["id"], "x": m["x"], "y": m["y"]})
+                    continue
                 thing = self.find(m["id"], groups=True)
-                id_ = thing["id"] if isinstance(thing, dict) else thing.id
-                if id_ in seen:
-                    raise Refusal(f"same object as entry {seen[id_]}: give one position per object")
-                seen[id_] = i
-                if not isinstance(thing, dict):
-                    thing.x, thing.y = m["x"], m["y"]
-                results.append({"id": id_, "success": True})
+                if isinstance(thing, dict):
+                    raise Refusal(f"'{thing['name']}' ({thing['id']}) is a group; Grasshopper draws it around its members, so it "
+                                  "has no position to set. Move the members with gh_canvas(action='group_move', id='...', dx=..., "
+                                  "dy=...)", code="wrong_kind")
+                if thing.id in seen:
+                    raise Refusal(f"same object as entry {seen[thing.id]}: give one position per object")
+                seen[thing.id] = i
+                thing.x, thing.y = m["x"], m["y"]
+                results.append({"success": True, "id": thing.id, "x": m["x"], "y": m["y"]})
             except Refusal as ex:
-                if not a.get("moves"):
-                    raise
-                results.append({"id": m["id"], "success": False, "error": str(ex)})
-        ok = all(r["success"] for r in results)
-        return {"success": ok, "results": results, "id": results[0]["id"], **({} if ok else {"error": "some entries failed"})}
+                results.append({"success": False, "id": m["id"], **ex.reply})
+        good = sum(r["success"] for r in results)
+        # As the product replies: a single move that worked is its one result; otherwise every entry is
+        # listed and a failure is only in its own entry, with no top-level error.
+        if len(results) == 1 and good == 1:
+            return results[0]
+        return {"success": good == len(results), "total": len(results), "succeeded": good, "failed": len(results) - good,
+                "results": results}
 
     @edits
     def gh_canvas__rename(self, a):
@@ -682,7 +762,7 @@ class Fake:
         if o.kind.is_param:
             return {**card, "dataCount": 0, "modifiers": self.mods(o.inputs[0])}
         card["inputs"] = [{"name": p["name"], "nickname": p["nick"], "type": p["type"], "sourceCount": len(p["sources"]),
-                           "optional": False, "modifiers": self.mods(p)} for p in o.inputs]
+                           "optional": p["nick"] not in REQUIRED.get(o.kind.name, ()), "modifiers": self.mods(p)} for p in o.inputs]
         card["outputs"] = [{"name": p["name"], "nickname": p["nick"], "type": p["type"], "recipientCount": self.recipients(o.id, i),
                             "modifiers": self.mods(p)} for i, p in enumerate(o.outputs)]
         return card
@@ -905,9 +985,14 @@ class Fake:
             return "ERROR"
         if o.level == "Warning":
             return "WARNING"
-        if not o.kind.is_param and o.inputs and not any(p["sources"] for p in o.inputs) and o.kind.name == "Move":
+        if self.missing(o):
             return "DISCONNECTED"
         return "OK"
+
+    @staticmethod
+    def missing(o):
+        """ObjectHealth.IsMissing: a required input with no source and no data."""
+        return [(i, p) for i, p in enumerate(o.inputs) if p["nick"] in REQUIRED.get(o.kind.name, ()) and not p["sources"]]
 
     def counts(self):
         found = [self.health(o) for o in self.objects.values()]
@@ -921,12 +1006,26 @@ class Fake:
             return "off: " + " and ".join(reasons)
         return "on; the last solution was aborted" if self.aborted else None
 
-    def busy(self):
-        if self.solving_since is not None:
-            raise Refusal("Grasshopper is solving; try again when it ends", solving=True, solving_since=self.solving_since, status={})
+    def heartbeat_age(self):
+        """Seconds since the simulated heartbeat last ticked, on the product's clock. The heartbeat runs
+        on the UI thread, which a solve holds, so it stops while one runs."""
+        return (time.time() - self.solving_since) / self.pace if self.solving_since is not None else 0.0
+
+    def ui_blocked(self):
+        """SolverState.Classify: blocked once the heartbeat is older than its stale-after time."""
+        return self.heartbeat_age() > HEARTBEAT_STALE_AFTER
+
+    def busy(self, read=False):
+        """StatusEnvelope.BusyResult, from cached state. A read (outline, tree, status) is refused only
+        once the UI reads as blocked; before that it waits on the UI thread and answers. recompute and
+        sweep refuse as soon as a solve runs."""
+        if (self.ui_blocked() if read else self.solving_since is not None):
+            raise Refusal("Grasshopper is solving a document and the UI thread is busy with it. Wait and retry — this is a "
+                          "busy bridge, not a dead one." if self.ui_blocked() else "Grasshopper is solving a document.",
+                          solving=True, solving_since=self.solving_since, status=self.host_view())
 
     def gh_canvas__outline(self, a):
-        self.busy()
+        self.busy(read=True)
         with self.ui:
             return self.labelled(self.outlined(a))
 
@@ -956,7 +1055,7 @@ class Fake:
                     **({"note": "counts are from the last solution and may be out of date"} if stale else {}),
                     "controls": [self.line(o) for o in things if o.kind.name == "Number Slider"],
                     "networks": self.networks(),
-                    "groups": [self.group_line(g) for g in self.groups.values()],
+                    "groups": [self.group_line(g) for g in self.top_groups()],
                     "disabled": [self.line(o) for o in things if not o.enabled],
                     "problems": [self.line(o) for o in things if o.message],
                     "ungrouped": [self.line(o) for o in things if o.enabled and o.kind.name != "Number Slider"], "next": "…"}
@@ -973,19 +1072,50 @@ class Fake:
         ends = [self.ref(o) for o in self.objects.values() if any(p["sources"] for p in o.inputs) and not self.fed_by(o)]
         return [f"{len(self.objects)} objects · ends: {', '.join(ends)}"] if ends and not self.groups else []
 
-    def group_line(self, g):
-        text = f"{self.label(g)} · group"
-        for o in (self.objects[m] for m in g["members"] if m in self.objects):
-            outside = [self.label(t) for t in self.fed_by(o) if t.id not in g["members"]]
-            text += f" · out: {self.ref(o)} → {', '.join(outside)}" if outside else ""
+    def top_groups(self):
+        """The groups no other group holds: the overview prints only these."""
+        return [g for g in self.groups.values() if not any(g["id"] in p["members"] for p in self.groups.values())]
+
+    def effective(self, g):
+        """A group's objects, its nested groups' objects included, each once."""
+        found = []
         for m in g["members"]:
-            if m in self.groups:
-                text += f" · contains: {self.groups[m]['name']} ({len(self.groups[m]['members'])} objects)"
-        for other in self.groups.values():
-            both = set(g["members"]) & set(other["members"])
-            if other is not g and both:
-                text += f" · shares {len(both)} objects with {other['name']}"
-        return text
+            for o in (self.effective(self.groups[m]) if m in self.groups else [m] if m in self.objects else []):
+                found += [o] if o not in found else []
+        return found
+
+    @staticmethod
+    def count(n, noun):
+        return f"{n} {noun}{'' if n == 1 else 's'}"
+
+    def group_line(self, g):
+        """OutlineView.GroupLine for a top-level group:
+        GROUP · N objects[ · problems][ · contains: …][ · shares K objects with …][ · in ← …][ · out: …]"""
+        members = self.effective(g)
+        parts = [self.label(g), self.count(len(members), "object")]
+        health = [self.health(self.objects[m]) for m in members]
+        parts += [self.count(health.count(k), w) for k, w in (("ERROR", "error"), ("WARNING", "warning")) if k in health]
+        parts += [f"{health.count('DISCONNECTED')} disconnected"] if "DISCONNECTED" in health else []
+        children = [self.groups[m] for m in g["members"] if m in self.groups]
+        if children:
+            parts.append("contains: " + ", ".join(f"{self.label(c)} ({self.count(len(self.effective(c)), 'object')})" for c in children))
+        shares = [f"{self.count(k, 'object')} with {self.label(other)}" for other in self.top_groups() if other is not g
+                  for k in [sum(m in self.effective(other) for m in members)] if k]
+        if shares:
+            parts.append("shares " + ", ".join(shares))
+        inbound = []
+        for m in members:
+            for p in self.objects[m].inputs:
+                for source, _ in p["sources"]:
+                    if source not in members and source in self.objects and self.label(self.objects[source]) not in inbound:
+                        inbound.append(self.label(self.objects[source]))
+        if inbound:
+            parts.append("in ← " + ", ".join(inbound))
+        out = [f"{self.ref(o)} → {', '.join(outside)}" for o in (self.objects[m] for m in members)
+               for outside in [[self.label(t) for t in self.fed_by(o) if t.id not in members]] if outside]
+        if out:
+            parts.append("out: " + "; ".join(out))
+        return " · ".join(parts)
 
     def group_detail(self, specs):
         out = []
@@ -1010,6 +1140,9 @@ class Fake:
         (s, si), (t, ti) = ends
         if (s.id, si) not in t.inputs[ti]["sources"]:
             t.inputs[ti]["sources"] = t.inputs[ti]["sources"] + [(s.id, si)]
+            # Grasshopper's own handler: a Merge whose last input gets a wire grows another input.
+            if t.kind.name == "Merge" and ti == len(t.inputs) - 1:
+                t.inputs.append(new_port(f"Data {len(t.inputs) + 1}", f"D{len(t.inputs) + 1}"))
         return {"success": True, "source": {"id": s.id}, "target": {"id": t.id}}
 
     @edits
@@ -1113,17 +1246,24 @@ class Fake:
     # ---- gh_inspect ----
 
     def gh_inspect__connection(self, a):
-        solving = self.solving_since is not None
+        if "held-probe" in self.faults:
+            with self.ui:  # every call waits for the UI thread before its tool runs, so the probe sees the solve end
+                pass
+        return self.host_view()
+
+    def host_view(self):
+        """The probe's reply, read from cached state only."""
+        solving, blocked = self.solving_since is not None, self.ui_blocked()
         document = {**self.document, "name": self.shown()}
         return {"success": True, "healthy": not solving, "hint": "solving" if solving else "ok",
-                "rhino": {"alive": True, "ui": "blocked" if solving else "responsive", "ui_responsive": not solving,
-                          "modal_inferred": self.modal, "last_heartbeat": "", "heartbeat_age_ms": 10},
+                "rhino": {"alive": True, "ui": "blocked" if blocked else "responsive", "ui_responsive": not blocked,
+                          "modal_inferred": self.modal, "last_heartbeat": "", "heartbeat_age_ms": int(self.heartbeat_age() * 1000)},
                 "grasshopper": {"solving": solving, "solving_since": self.solving_since, "document": document,
                                 "solving_document": document if solving else {"name": None, "id": None}},
                 "cordyceps": {"listening": True, "port": 0, "in_flight_requests": 1, "uptime_seconds": 1, "command_count": self.commands}}
 
     def gh_inspect__status(self, a):
-        self.busy()
+        self.busy(read=True)
         with self.ui:
             found = [o for o in self.objects.values() if a.get("category") in (None, o.kind.category)]
             return {"success": True, "summary": self.counts(), "components": [
@@ -1150,8 +1290,8 @@ class Fake:
 
     @reads
     def gh_inspect__disconnected(self, a):
-        found = [{"componentId": o.id, "componentName": o.kind.name, "inputName": o.inputs[0]["name"], "inputIndex": 0, "inputType": ""}
-                 for o in self.objects.values() if o.kind.name == "Move" and not o.inputs[0]["sources"]]
+        found = [{"componentId": o.id, "componentName": o.nick or o.kind.name, "inputName": p["name"], "inputIndex": i, "inputType": ""}
+                 for o in self.objects.values() if not o.kind.is_param for i, p in self.missing(o)]
         return {"success": True, "count": len(found), "disconnected": found}
 
     @reads
@@ -1159,7 +1299,7 @@ class Fake:
         return {"success": True, **self.kind(a["component"]).card()}
 
     def gh_inspect__tree(self, a):
-        self.busy()
+        self.busy(read=True)
         with self.ui:
             limit = a.get("limit", 0)
             if limit < 0:
@@ -1281,11 +1421,9 @@ class Fake:
     @reads
     def gh_script__get(self, a):
         o = self.script(a["id"])
-        reply = {"success": True, "id": o.id, "name": o.nick, "source": o.source, "sourceLength": len(o.source), "sourceDiverged": False}
-        if o.kind.name == "C# Script" and "RunScript" not in o.source:
-            takes = ", ".join(f"{p['type']} {p['nick']}" for p in o.inputs)
-            reply.update(sourceDiverged=True, runningSource=f"private void RunScript({takes}, ref object a)\n{{\n{o.source}\n}}")
-        return reply
+        # As a live run showed: body-only C# runs as written, so there is no divergence and no
+        # RunScript signature to read the ports from.
+        return {"success": True, "id": o.id, "name": o.nick, "source": o.source, "sourceLength": len(o.source), "sourceDiverged": False}
 
     # ---- rhino ----
 
@@ -1400,8 +1538,13 @@ class Fake:
     @reads
     def rhino_scene__place_image(self, a):
         if not pathlib.Path(a["path"]).read_bytes().startswith(b"\x89PNG"):
-            raise Refusal("The file is not a readable image")
+            raise Refusal(f"File is not a recognized image: {a['path']}. Its first bytes are not those of an image format "
+                          "Cordyceps recognises (such as PNG, JPEG, TIFF, BMP, GIF, WebP, HDR, EXR, TGA or PCX). Nothing was changed")
         self.make_layer(a["layer"])
+        # Rhino gives every picture frame a render material named after the file, and no reply names it.
+        stem = pathlib.Path(a["path"]).stem
+        name = stem if stem not in self.materials else f"{stem} (1)"
+        self.materials[name] = {"id": str(uuid.uuid4()), "name": name, "type": "RenderMaterial"}
         return {"success": True, "objectId": self.draw(a["layer"]), "layer": a["layer"].split("::")[-1], "replaced": False}
 
     @reads

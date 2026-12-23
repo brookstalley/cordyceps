@@ -134,7 +134,13 @@ def slider_add(ctx):
         ctx.expect(float(same[key]) == value, f"the added slider's {key} is {same[key]}, not {value}")
     teens = ctx.add("slider", min=10, max=20, value=15)
     ctx.expect(float(ctx.canvas("get", id=teens)["value"]) == 15, "value 15 was clamped to a stale range")
-    ctx.add("panel", **wanted)
+    # Slider settings on another kind are refused, not ignored, and nothing is added.
+    before = len(ctx.objects())
+    panel = ctx.canvas("add", type="panel", x=0, y=0, **wanted)
+    ctx.refused(panel, "are not used when adding 'Panel'", what="add a panel with slider settings")
+    ctx.expect(panel.get("code") == "unused_argument" and panel.get("unused") == list(wanted),
+               f"add a panel with slider settings: {panel.raw[:300]}")
+    ctx.expect(len(ctx.objects()) == before, "the refused add left a panel on the canvas")
     ctx.at("018.1")
     plain = ctx.add("Number Slider")
     ctx.expect(float(ctx.canvas("get", id=plain)["value"]) == 0.5, "a plain slider is not at 0.5")
@@ -165,6 +171,8 @@ def port_index(ctx):
     ctx.expect([p["sourceCount"] for p in ctx.ports(merge)][:2] == [0, 1], "index 1 did not reach the second port")
     ctx.refused(ctx.wire("disconnect", sourceId=merge, sourceParam="", targetId=slider, targetParam="0"),
                 "Source: 'sourceParam' is required for a component")
+    # Wiring Merge's last input makes Grasshopper add another, so the count is read again.
+    past = len(ctx.ports(merge))
     ctx.refused(ctx.canvas("modifier", id=merge, side="input", param=str(past)), "out of range")
 
     ctx.at("018.6")
@@ -215,8 +223,10 @@ def bulk_recompute(ctx):
     ctx.expect(all(ctx.outputs(i)["count"] == 1 for i in fed), "the second pair did not solve")
     ctx.ok(ctx.canvas("delete", ids=feeds), "bulk delete")
     ctx.settle()
+    # Addition passes a lone operand through, so B's 4 is right; data from the deleted 0.5 would make 4.5.
     for i in fed:
-        ctx.expect(ctx.outputs(i)["count"] == 0, f"{i} still shows data from a deleted source")
+        shown = [float(v) for v in ctx.outputs(i)["preview"]]
+        ctx.expect(shown == [4], f"{i} reads {shown} after its A source was deleted, not [4]: stale data, or no solve")
 
 
 @check("preview-ids", "preview and enable report an id that matches nothing", ["007.preview"])
@@ -446,8 +456,34 @@ def bridge_hidden(ctx):
     ctx.refused(reply, "No object named 'MCP'.")
     ctx.expect("Protected" not in reply.raw and "Did you mean 'MCP'" not in reply.error, "the refusal gives the bridge away")
     ctx.at("019.6")
-    unknown = str(uuid.uuid4())
-    ctx.refused(ctx.canvas("move", id=unknown, x=1, y=1), f"Component not found: {unknown}")
+    # A failed single move reports its error in its entry, not at the top.
+    bridge = bridge_id(ctx)
+    for spec, what in ((str(uuid.uuid4()), "a GUID that names nothing"), (bridge, "the bridge's own GUID")):
+        moved = ctx.canvas("move", id=spec, x=1, y=1)
+        ctx.refused(moved, what=f"move {what}")
+        entry = (moved.get("results") or [{}])[0]
+        ctx.expect(f"Component not found: {spec}" in (entry.get("error") or ""), f"move {what}: {moved.raw[:300]}")
+        ctx.expect("Protected" not in moved.raw, f"move {what} gives the bridge away: {moved.raw[:300]}")
+
+
+# Body-only C#: the running document's objects, read by type name, so no Cordyceps assembly is referenced.
+FIND_BRIDGE = """
+var ids = new System.Collections.Generic.List<string>();
+foreach (var o in Grasshopper.Instances.ActiveCanvas.Document.Objects)
+  if (o.GetType().Name == "CordycepsComponent") ids.Add(o.InstanceGuid.ToString());
+a = ids;
+"""
+
+
+def bridge_id(ctx):
+    """The Cordyceps component's GUID. No tool reports it, by design, so a script reads it."""
+    finder = ctx.add("C# Script")
+    ctx.ok(ctx.script("set", id=finder, code=FIND_BRIDGE), "set the bridge finder")
+    ctx.solve()
+    found = ctx.outputs(finder, "a")["preview"]
+    if len(found) != 1:
+        raise Unclear(f"a script looking for the Cordyceps component found {found}, not one, so its own id was not tried")
+    return found[0]
 
 
 @check("groups", "group actions are exact, all-or-nothing and refuse themselves",
@@ -487,7 +523,11 @@ def groups(ctx):
     ctx.at("019.22")
     for reply in (ctx.wire("list", id=group), ctx.inspect("outputs", id=group), ctx.canvas("get", id=group)):
         ctx.refused(reply, "is a group; this action works on components and parameters, not groups", what="a group's GUID")
-    ctx.ok(ctx.canvas("move", id=group, x=300, y=300), "move a group by GUID")
+    moved = ctx.canvas("move", id=group, x=300, y=300)
+    ctx.refused(moved, what="move a group by GUID")
+    entry = (moved.get("results") or [{}])[0]
+    ctx.expect(entry.get("code") == "wrong_kind" and "is a group; Grasshopper draws it around its members" in (entry.get("error") or ""),
+               f"move a group by GUID: {moved.raw[:300]}")
     tmp = ctx.ok(ctx.canvas("group_create", name=ctx.n("TMP"), ids=[pt]), "group_create")["id"]
     ctx.ok(ctx.canvas("delete", id=tmp), "delete a group by GUID")
     ctx.expect(tmp not in {g["id"] for g in ctx.canvas("group_list")["groups"]}, "the deleted group is still listed")
@@ -560,13 +600,14 @@ def default_nicknames(ctx):
 
 @check("disconnected", "disconnected lists a missing input on an object with a warning", ["019.25"])
 def disconnected(ctx):
-    move = ctx.add("Move")
+    # Line's A and B are required and have no default, so with nothing wired a solve warns.
+    line = ctx.add("Curve/Primitive/Line")
     ctx.solve()
-    entry = ctx.health_of(move)
-    listed = [d for d in ctx.ok(ctx.inspect("disconnected"), "disconnected")["disconnected"] if d["componentId"] == move]
-    ctx.expect(listed, f"Move with nothing wired (status {entry['status']}) is not listed as disconnected")
+    entry = ctx.health_of(line)
+    listed = {d["inputName"] for d in ctx.ok(ctx.inspect("disconnected"), "disconnected")["disconnected"] if d["componentId"] == line}
+    ctx.expect(len(listed) == 2, f"Line with nothing wired (status {entry['status']}) lists {sorted(listed)} as disconnected, not its two inputs")
     if entry["status"] != "WARNING":
-        ctx.unsure(f"Move with a missing input reads {entry['status']}, not WARNING, so an object with both was not tried")
+        ctx.unsure(f"Line with missing inputs reads {entry['status']}, not WARNING, so an object with both was not tried")
 
 
 # ---- modifiers and trees ----
@@ -633,7 +674,8 @@ def trees(ctx):
     ctx.ok(ctx.canvas("modifier", id=number, mapping="graft"), "graft")
     ctx.solve()
     got = tree(id=number)[0]
-    ctx.expect(got["paths"] == ["{0;0}..{0;9}: 1 each"], f"grafted paths: {got['paths']}")
+    # Series is item-access, so its list sits on {0;0}, and a graft puts each item a level below that.
+    ctx.expect(got["paths"] == ["{0;0;0}..{0;0;9}: 1 each"], f"grafted paths: {got['paths']}")
     ctx.expect(any("grafted shape" in n for n in got.get("notes", [])), f"no graft note: {got.get('notes')}")
     ctx.ok(ctx.canvas("modifier", id=number, mapping="flatten"), "flatten")
     ctx.solve()
@@ -668,7 +710,7 @@ def trees(ctx):
     ctx.ok(ctx.canvas("modifier", id=add, side="input", param="B", mapping="graft"), "graft input B")
     ctx.solve()
     b = tree(id=add, side="input", param="B")[0]
-    ctx.note(f"a grafted input's tree shows {b['paths']} (10 items arrive in one branch)")
+    ctx.note(f"input B's tree, read after its graft: {b['paths']} ({b['branches']} branches)")
     ctx.expect(b["branches"] == 10, "an input's tree is not the tree after its own modifier")
 
     ctx.at("020.4")
@@ -795,8 +837,9 @@ def outline(ctx):
     detail = ctx.ok(ctx.canvas("outline", group=child), "outline the child")["groups"][0]
     ctx.expect(detail["summary"].endswith(f"inside {parent}"), f"the child's summary: {detail['summary']!r}")
     ctx.at("021.9")
-    ctx.expect("shares " in group_lines[light] and "shares " in group_lines[child],
-               f"no 'shares … objects with': {group_lines[light]!r}, {group_lines[child]!r}")
+    # The overview prints top-level groups only: the nested child has no line of its own there.
+    ctx.expect(f"shares 2 objects with {light}" in group_lines[parent] and f"shares 2 objects with {parent}" in group_lines[light],
+               f"no 'shares … objects with': {group_lines[parent]!r}, {group_lines[light]!r}")
 
     ctx.at("021.12")
     around = lines_of(ctx.ok(ctx.canvas("outline", id=memo), "outline the note")) \

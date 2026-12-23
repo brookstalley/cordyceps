@@ -142,7 +142,8 @@ every other call is stuck.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| `ui: "responsive"` | The host is fine | Treat any error as a real tool error, not a host problem |
+| `ui: "responsive"`, `solving: true` | A solve is running and has held the UI thread for less than 5 s | A busy refusal of `recompute` or `sweep` is expected, not a tool error: poll `connection` until `solving` is false, then call again. Reads such as `outline`, `tree` and `status` wait for the solve until the UI thread has been held 5 s, and are refused as busy after that |
+| `ui: "responsive"`, `solving: false` | The host is fine | Treat any error as a real tool error, not a host problem |
 | `ui: "blocked"`, `solving: true` | Grasshopper is mid-solve and holding the UI thread | **Wait.** Heavy solves take minutes. Re-probe with `connection`; do not retry in a tight loop |
 | `modal_inferred: true` | The UI thread is stuck with nothing solving — a modal dialog is open in Rhino | **Only a human can clear it.** Stop retrying and tell the user to check Rhino for a dialog |
 | `ui: "blocked"`, `solving: false`, no `modal_inferred`, hint "A Cordyceps operation…" | A Cordyceps call holds the UI thread (a bake, capture or save), which also keeps `modal_inferred` from seeing a dialog | **Wait.** Once the thread has been silent for more than a minute the hint says a dialog may be open; then ask a human to check Rhino |
@@ -357,6 +358,8 @@ Numeric parameters (e.g., `x`, `y`, `lens`, `wait`, `timeout`, `azimuth`) accept
 | "Not every light was …: N of M match no light in the document (see notFound)" from `light_set` or `light_delete` | Those ids are deleted lights, or objects that are not lights. The other lights **were** changed | Take ids from `light_list` |
 | `note`: "N of M matching objects were skipped: they are locked or hidden" (`select` by `type`/`layer`), or "… selected objects …" / "… hidden objects were skipped …" (`hide selected=true`, `show all=true`) | Not an error: the call did everything Rhino allows. Up to 50 of the skipped ids are in `notSelectable` (`select`) or `skipped` | Nothing, unless you need those objects: unlock or show them, then repeat the call |
 | "No lights were modified: none of the requested properties apply to the matching lights' types (see failed)" | The properties given do not exist on that kind of light (`spotAngle` on a point or directional light). The light table was not asked | Use `light_list` for each light's `lightType` and pass properties it has |
+| "File is not a recognized image: <path>" or "Image file is empty: <path>" (`place_image`) | The file's first bytes are not those of an image format Cordyceps recognises (such as PNG, JPEG, TIFF, BMP, GIF, WebP, HDR, EXR, TGA or PCX), or the file is empty. A TGA is recognised only under a `.tga` name. Nothing was changed: no layer was created and, with `replace=true`, the old picture is kept | Pass a real image file |
+| "Image file could not be read: <path>" (`place_image`) | The file exists but could not be opened (permissions, in use). Nothing changed | Fix the file's permissions, then retry |
 | "Invalid layer path 'X': empty segment" (`set_layer`, `place_image`) | A path such as `New::` or `A::::B` has a blank part. No layer was created | Pass `Parent::Child` with every part named |
 | "Invalid layer path 'X': 'Y' is not a valid layer name" (`set_layer`, `place_image`) | Rhino does not accept that part as the name of a new layer. No layer was created | Use a plain name for that part, without leading brackets |
 | "Invalid color: X" from `layer_set` | The color does not parse. The layer was not changed, including by the other values in the call | Pass a color as hex, `R,G,B` or a name |
