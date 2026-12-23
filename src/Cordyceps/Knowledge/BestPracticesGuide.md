@@ -98,11 +98,13 @@ it before you send it again: the same call gets the same answer, unless the host
 
 **`unused_argument`**: `error` has a sentence for each name in `unused`.
 
-- **"has no argument 'Y'. It takes …"**: follow the hint in brackets after Y if there is one. If Y is a
-  misspelling of one it takes, correct it. Otherwise drop it, and if you meant Y for another action
+- **"has no argument 'Y'. It takes …"**: if `error` adds a hint, in brackets after Y or as a sentence
+  after "It takes …", do what it says first. If Y is a misspelling of one it takes, correct it. Otherwise drop it, and if you meant Y for another action
   (`action='help'` lists what each takes), make that call once this one has succeeded.
-- **"'Y' is not used when 'Z' is given"**, or `when Z='…'`: Y and Z do not go together. Send the one you
-  meant, not both. If you meant Y to name one more object, put it in Z's list (`ids`, `moves`) instead.
+- **"'Y' is not used when 'Z' is given"**: Y and Z do not go together. Send the one you meant, not both.
+  If you meant Y to name one more object, put it in Z's list (`ids`, `moves`) instead.
+- **"'Y' is not used when Z='…'"**: that value of Z rules Y out. Drop Y, or, if you meant Y, give Z a
+  value that uses it.
 - **"'Y' is not used without 'Z'"**, or `unless Z='…'`: Y needs Z. If you meant Y, send Z as the sentence
   names it; if not, drop Y.
 - **"'Y' is another name for 'Z'"**: send one of them.
