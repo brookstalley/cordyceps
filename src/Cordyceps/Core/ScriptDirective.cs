@@ -57,7 +57,7 @@ namespace Cordyceps.Core
         }
 
         /// <summary>The component type name of Rhino 8's unified "Script" component.</summary>
-        private const string UnifiedScriptComponentTypeName = "ScriptComponent";
+        internal const string UnifiedScriptComponentTypeName = "ScriptComponent";
 
         /// <summary>
         /// Returns a caller-facing warning when a <c>gh_script(set)</c> would leave a component

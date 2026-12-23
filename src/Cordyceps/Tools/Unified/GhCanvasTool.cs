@@ -44,11 +44,11 @@ namespace Cordyceps.Tools.Unified
                         "Many names exist as both a component and a parameter (e.g. 'Circle', 'Line'): plain 'Circle' is ambiguous, so write 'Curve/Circle' (component) or 'Params/Circle' (parameter).",
                         "A deprecated type is used only when it is the only one with that name; the response then carries deprecated=true and a warning naming any replacement.",
                         "Shorthands are exact whole-name aliases: python, c#, slider, plane (XY Plane), filter (Stream Filter), and pt, crv, ln, circ, rect, cube, num, int, bool, str, which create the parameter (ln = 'Params/Line', circ = 'Params/Circle', rect = 'Params/Rectangle'). 'Panel', 'Number Slider', 'C# Script' and 'Stream Filter' always mean the built-in Grasshopper type.",
-                        "'Python 3 Script' (and python, 'python script', ghpython) creates Rhino's unified 'Script' component (Maths/Script, GUID c9b2d725-6f87-4b07-af90-bd9aefef68eb), which has no language until its code starts with '#! python 3'. The dedicated Python 3 Script component is 'Maths/Python 3 Script'.",
+                        "'Python 3 Script' (and python, 'python script', ghpython) creates the dedicated Python 3 Script component (GUID 719467e6-7cf5-4848-99b0-c5dd57e5442c), which runs a plain Python body with no '#!' line. Rhino's unified 'Script' component, which has no language until its code starts with '#! python 3' or '// #! csharp', is 'Maths/Script'.",
                         "Nothing is created unless the name resolves. An ambiguous name returns code='ambiguous_name' with every match and a 'use' spelling for each; an unknown name returns code='unknown_type' with 'suggestions' (each with a 'use' spelling). Retry with one of those, or browse with action='search'.",
                         "A GUID is always exact.",
                         "Adding a slider: pass min/max/value/decimals to configure it in one call (e.g. type='slider', min=0, max=100, value=50, decimals=2). Non-slider components ignore these.",
-                        "Set min/max before value: value is clamped to the range. Same slider config as action='config'.",
+                        "value must lie within the range the call leaves the slider with: the min/max you pass, else the new slider's default 0-1. Outside it the call is refused ('Value V out of range [min, max]') and nothing is added. Same slider config as action='config'.",
                         "A slider value that doesn't parse as a number is an error — the component is NOT added (parity with action='config').",
                         "Also refused before anything is added: decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the new slider's default 0-1 range, so pass both to move the range; min equal to max is allowed.",
                         "Leave 'nickname' unset during normal building — renamed components are hard to find on the canvas. Annotate with labeled groups (group_create) instead and track the returned id.",
@@ -216,7 +216,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "For value lists, items is required: items='[{\"name\":\"A\",\"value\":\"0\"}]'. It must be a non-empty array of objects with only the keys name and value (a missing one defaults to 'Item' / '0'); one bad item refuses the whole list before the list is touched",
                         "A value list keeps its selection by item name where that item still exists; otherwise item 0 is selected",
-                        "Refused before anything is applied: a non-numeric 'value' (parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
+                        "Refused before anything is applied: a non-numeric 'value' or one outside the range the call leaves the slider with ('Value V out of range [min, max]', parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
                         "Settings equal to the current ones record nothing; a call that changes nothing returns no undo"
                     }
                 },
@@ -309,7 +309,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Move all components in a group by offset",
                     Required = new[] { "id", "dx", "dy" },
                     Example = "action='group_move', id='abc', dx=100, dy=50",
-                    Tips = new[] { GroupIdTip, "movedCount counts the members with a position on the canvas. dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, offset and bounds" }
+                    Tips = new[] { GroupIdTip, "movedCount counts the members with a position on the canvas. Any other id the group lists is named in notMoved [{id, error}]. One no longer on the canvas (Grasshopper keeps a deleted object's id in its group) leaves success true. One that is on the canvas but has no canvas attributes makes success false, with failedCount: the other members still move, as one undo step, so do not repeat the call", "dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, notMoved, offset and bounds" }
                 },
                 ["zoomable"] = new ActionInfo
                 {
@@ -573,17 +573,12 @@ namespace Cordyceps.Tools.Unified
                     tx.AddObject(component);
 
                     // Apply slider configuration when the caller passed min/max/value/decimals on add.
-                    // Non-slider components ignore these params. Shares Core.SliderConfig with the
-                    // 'config' action so add and config configure a slider identically. The slider
-                    // is new in this edit, so its range and value need no undo record of their own.
+                    // Non-slider components ignore these params. Shares the plan and the apply step
+                    // with the 'config' action so add and config configure a slider identically. The
+                    // slider is new in this edit, so its range and value need no undo record of
+                    // their own.
                     if (component is GH_NumberSlider addedSlider)
-                    {
-                        var plan = sliderPlan;
-                        if (plan.SetMinimum) addedSlider.Slider.Minimum = plan.Minimum;
-                        if (plan.SetMaximum) addedSlider.Slider.Maximum = plan.Maximum;
-                        if (plan.SetDecimals) addedSlider.Slider.DecimalPlaces = plan.Decimals;
-                        if (plan.SetValue) addedSlider.SetSliderValue(plan.Value);
-                    }
+                        ApplySliderPlan(addedSlider, sliderPlan);
 
                     var bounds = component.Attributes.Bounds;
                     int inputCount = 0, outputCount = 0;
@@ -669,54 +664,18 @@ namespace Cordyceps.Tools.Unified
                 var lookup = new ObjectLookup(doc);
                 var outcomes = ToolHelpers.ResolveIds(lookup, idList, acceptGroups: true, Core.Canvas.ResolveIntent.Destructive, out var resolved);
 
-                var results = new List<object>();
-                var deletedIds = new List<string>();
                 var toDelete = new List<IGH_DocumentObject>();
-                var deletedGuids = new HashSet<Guid>();
-                int succeeded = 0, failed = 0;
-
-                foreach (var outcome in outcomes)
+                var report = IdBatch.ReportChanges(outcomes, IdBatch.RepeatOfUndeleted, outcome =>
                 {
-                    if (!outcome.IsResolved)
-                    {
-                        results.Add(new { id = outcome.Text, success = false, error = outcome.Error });
-                        failed++;
-                        continue;
-                    }
-
-                    var resolvedId = outcome.Id.Value.ToString();
-                    if (!outcome.ActOn)
-                    {
-                        // A repeat of an earlier entry, which acts on the object; report its result.
-                        if (deletedGuids.Contains(outcome.Id.Value))
-                        {
-                            results.Add(new { id = resolvedId, success = true, note = outcome.Note });
-                            succeeded++;
-                        }
-                        else
-                        {
-                            results.Add(new { id = outcome.Text, success = false, error = $"{outcome.Note}, which was not deleted", note = outcome.Note });
-                            failed++;
-                        }
-                        continue;
-                    }
-
                     // An object that does not report itself as in this document cannot have its
                     // removal recorded; it is that id's error, and the rest still go.
                     var target = resolved[outcome.Id.Value];
                     if (!EditTransaction.CanRemove(doc, target))
-                    {
-                        results.Add(new { id = outcome.Text, success = false, error = EditTransaction.NotInDocumentError(target) });
-                        failed++;
-                        continue;
-                    }
-
+                        return EditTransaction.NotInDocumentError(target);
                     toDelete.Add(target);
-                    deletedGuids.Add(outcome.Id.Value);
-                    deletedIds.Add(resolvedId);
-                    results.Add(new { id = resolvedId, success = true });
-                    succeeded++;
-                }
+                    return null;
+                });
+                var deletedIds = report.Applied.Select(g => g.ToString()).ToList();
 
                 string Reply()
                 {
@@ -724,13 +683,13 @@ namespace Cordyceps.Tools.Unified
                     {
                         return JsonConvert.SerializeObject(new
                         {
-                            success = succeeded == 1,
+                            success = report.Succeeded == 1,
                             deleted = deletedIds.FirstOrDefault(),
-                            error = failed > 0 ? ((dynamic)results[0]).error : null
+                            error = report.FirstError
                         });
                     }
 
-                    return JsonConvert.SerializeObject(new { success = failed == 0, total = idList.Count, succeeded, failed, deletedIds, results });
+                    return JsonConvert.SerializeObject(new { success = report.Failed == 0, total = idList.Count, succeeded = report.Succeeded, failed = report.Failed, deletedIds, results = report.Results });
                 }
 
                 if (toDelete.Count == 0)
@@ -773,50 +732,34 @@ namespace Cordyceps.Tools.Unified
 
                 // Pass 1: resolve every entry's id against one lookup, before anything moves. Each
                 // entry carries its own position, so a second entry for one object is a failed
-                // entry, never a dropped position (IdBatch.RefuseRepeats). An object with no
+                // entry, never a dropped position (IdBatch.ReportMoves). An object with no
                 // attributes has no position to set, so it is refused here, not partway through.
                 // Pass 2 moves only the entries that passed, as one undo step.
                 var lookup = new ObjectLookup(doc);
-                var outcomes = IdBatch.RefuseRepeats(
-                    ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, Core.Canvas.ResolveIntent.Ordinary, out var resolved),
-                    "give one position per object");
+                var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, Core.Canvas.ResolveIntent.Ordinary, out var resolved);
 
-                var results = new List<object>();
                 var pending = new List<(IGH_DocumentObject Obj, PointF Pivot)>();
-                int successCount = 0, failCount = 0;
-                foreach (var outcome in outcomes)
+                var report = IdBatch.ReportMoves(outcomes, outcome =>
                 {
                     var entry = entries[outcome.Index];
-                    if (!outcome.ActOn || entry.Error != null)
-                    {
-                        results.Add(new { success = false, id = outcome.Text, error = outcome.Error ?? entry.Error });
-                        failCount++;
-                        continue;
-                    }
+                    if (entry.Error != null)
+                        return (0, 0, entry.Error);
 
-                    var guid = outcome.Id.Value;
-                    var component = resolved[guid];
+                    var component = resolved[outcome.Id.Value];
                     if (component.Attributes == null)
-                    {
-                        results.Add(new { success = false, id = outcome.Text, error = $"'{component.NickName}' ({guid}) has no canvas attributes, so it has no position to set" });
-                        failCount++;
-                        continue;
-                    }
+                        return (0, 0, IdBatch.NoPositionError(component.NickName, outcome.Id.Value));
 
                     pending.Add((component, new PointF((float)entry.X, (float)entry.Y)));
-                    results.Add(new { success = true, id = guid.ToString(), x = entry.X, y = entry.Y });
-                    successCount++;
-                }
+                    return (entry.X, entry.Y, null);
+                });
 
                 string Reply()
                 {
-                    if (entries.Count == 1 && successCount == 1)
-                    {
-                        var r = (dynamic)results[0];
-                        return JsonConvert.SerializeObject(new { success = true, id = r.id, x = r.x, y = r.y });
-                    }
+                    // A single move that worked replies with its one result, unwrapped.
+                    if (entries.Count == 1 && report.Succeeded == 1)
+                        return JsonConvert.SerializeObject(report.Results[0]);
 
-                    return JsonConvert.SerializeObject(new { success = failCount == 0, total = entries.Count, succeeded = successCount, failed = failCount, results });
+                    return JsonConvert.SerializeObject(new { success = report.Failed == 0, total = entries.Count, succeeded = report.Succeeded, failed = report.Failed, results = report.Results });
                 }
 
                 // An object already at its position is reported as moved but records nothing, so a

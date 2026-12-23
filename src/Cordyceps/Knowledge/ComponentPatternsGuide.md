@@ -68,7 +68,7 @@ the candidates or near names, each with a `use` spelling that works.
 
 ## Script Components
 
-Use `gh_script(action='info', id='...')` to inspect existing scripts.
+Use `gh_script(action='info', id='...')` to inspect existing scripts: source, messages, and each port with its `access`, `optional` (inputs) and `modifiers`.
 
 **C# template:**
 ```csharp
@@ -86,7 +86,7 @@ circles = [rg.Circle(rg.Plane(pt, rg.Vector3d.ZAxis), radius) for pt in points]
 a = circles  # Output
 ```
 
-> Language is preserved automatically on `gh_script(set/configure)` — plain bodies (no `#! python 3` / `// #! csharp` first line) keep the component's existing language.
+> `type='python'` and `type='c#'` create components with a fixed language, so a plain body (no `#! python 3` / `// #! csharp` first line) runs. The unified `Maths/Script` component has no language until its code starts with one of those lines; `gh_script(set/configure)` keeps that line when later code omits it.
 
 ## Performance
 

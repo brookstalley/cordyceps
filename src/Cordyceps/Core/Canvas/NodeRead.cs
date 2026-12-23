@@ -1,0 +1,109 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Cordyceps.Core.Canvas
+{
+    /// <summary>
+    /// What happens when reading one canvas object fails. Host-free: the reader passes in what to
+    /// read, and the rule here decides whether the failure ends the read or marks the one object.
+    /// Third-party components can throw from any member, their name included.
+    /// </summary>
+    public static class NodeRead
+    {
+        /// <summary>The most objects <see cref="UnreadableText"/> names.</summary>
+        public const int NamedCap = 10;
+
+        /// <summary>
+        /// The node <paramref name="read"/> returns. When it throws and <paramref name="keepUnreadable"/>
+        /// is set, a node that holds only the object's identity and <see cref="CanvasNode.ReadError"/>;
+        /// otherwise an exception naming the object. A name, type or category that throws too is left
+        /// empty, so one bad object can never hide the others. A kept failure goes to
+        /// <paramref name="onKept"/> whole, because the node holds only its message.
+        /// </summary>
+        public static CanvasNode Read(Guid id, NodeKind kind, bool hasSolveState,
+            Func<CanvasNode> read, Func<string> nickName, Func<string> typeName, Func<string> category,
+            bool keepUnreadable, Action<Exception> onKept = null) =>
+            Try(read, ex =>
+            {
+                var nick = OrEmpty(nickName);
+                var error = MessageOf(ex);
+                if (!keepUnreadable)
+                    throw new InvalidOperationException($"Could not read canvas object '{nick}' ({id}): {error}", ex);
+
+                onKept?.Invoke(ex);
+                return new CanvasNode
+                {
+                    Id = id,
+                    Kind = kind,
+                    TypeName = OrEmpty(typeName),
+                    NickName = nick,
+                    Category = OrEmpty(category),
+                    HasSolveState = hasSolveState,
+                    ReadError = error
+                };
+            });
+
+        /// <summary>
+        /// What <paramref name="read"/> returns, or what <paramref name="onFailure"/> makes of the
+        /// exception. The one catch around a read of a canvas object's own members.
+        /// </summary>
+        public static T Try<T>(Func<T> read, Func<Exception, T> onFailure)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- handed whole to the caller, which must answer for it; third-party components can throw anything
+            {
+                return onFailure(ex);
+            }
+        }
+
+        /// <summary>The exception's message, or its type name when it has none.</summary>
+        public static string MessageOf(Exception ex) =>
+            string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+
+        /// <summary>
+        /// The objects with solve state that could not be read, each named with its error; null when
+        /// there are none. Past <see cref="NamedCap"/> the rest are counted.
+        /// </summary>
+        public static string UnreadableText(CanvasSnapshot snapshot)
+        {
+            var failed = snapshot.Nodes.Where(n => n.ReadError != null && ObjectHealth.IsSubject(n)).ToList();
+            if (failed.Count == 0) return null;
+            var named = failed.Take(NamedCap)
+                .Select(n => $"'{ObjectHealth.LabelFor(n.NickName, n.TypeName)}' ({n.Id}): {n.ReadError}")
+                .ToList();
+            if (failed.Count > NamedCap)
+                named.Add($"+{failed.Count - NamedCap} more, which gh_inspect(action='status') lists");
+            return string.Join("; ", named);
+        }
+
+        // The object is already being reported as unreadable, and its id still names it.
+        private static string OrEmpty(Func<string> read) => Try(read, _ => string.Empty) ?? string.Empty;
+    }
+
+    /// <summary>
+    /// The exceptions one canvas read survived, for the log. The reply carries only messages, so
+    /// this is where the type and stack of a failing component are kept.
+    /// </summary>
+    public sealed class ReadFailures
+    {
+        /// <summary>The most exceptions <see cref="LogText"/> prints, so a bad document cannot flood the log.</summary>
+        public const int Cap = 10;
+
+        private readonly List<(string What, Exception Error)> _items = new List<(string, Exception)>();
+
+        public void Add(string what, Exception error) => _items.Add((what, error));
+
+        /// <summary>One log entry for the whole read, each exception with its type and stack; null when nothing failed.</summary>
+        public string LogText()
+        {
+            if (_items.Count == 0) return null;
+            var lines = _items.Take(Cap).Select(i => $"{i.What}: {i.Error}").ToList();
+            if (_items.Count > Cap) lines.Add($"+{_items.Count - Cap} more");
+            return $"{_items.Count} canvas read(s) failed: " + string.Join(Environment.NewLine, lines);
+        }
+    }
+}

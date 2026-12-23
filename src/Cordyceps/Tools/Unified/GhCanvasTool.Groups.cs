@@ -401,34 +401,25 @@ namespace Cordyceps.Tools.Unified
                     });
                 }
 
-                // The members a move shifts: every member found with attributes. A zero offset
-                // reports the same members and bounds as any other move, without opening an edit.
-                var movable = memberIds
-                    .Select(memberId => doc.FindObject(memberId, true))
-                    .Where(member => member?.Attributes != null)
-                    .ToList();
+                // Every member is looked up before the first one moves. A zero offset reports the
+                // same members and bounds as any other move, without opening an edit.
+                var split = GroupMove.Split(memberIds, memberId => doc.FindObject(memberId, true),
+                    member => member.Attributes != null, member => member.NickName);
 
                 string Reply()
                 {
                     targetGroup.ExpireCaches();
                     var bounds = targetGroup.Attributes?.Bounds ?? RectangleF.Empty;
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = true,
-                        groupId = targetGroup.InstanceGuid.ToString(),
-                        movedCount = movable.Count,
-                        offset = new { dx, dy },
-                        bounds = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
-                    });
+                    return GroupMove.Reply(targetGroup.InstanceGuid, split, dx, dy, bounds);
                 }
 
-                // A zero offset moves nothing, so it records no undo step.
-                if (dx == 0 && dy == 0)
+                // Moving nothing records no undo step.
+                if ((dx == 0 && dy == 0) || split.Movable.Count == 0)
                     return Reply();
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "group_move"), tx =>
                 {
-                    foreach (var member in movable)
+                    foreach (var member in split.Movable)
                     {
                         tx.RecordPivot(member);
                         var pivot = member.Attributes.Pivot;

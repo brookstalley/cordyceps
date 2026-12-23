@@ -31,7 +31,9 @@
     <Compile Include="..\Cordyceps\Core\ScriptSourceWriter.cs" Link="ScriptSourceWriter.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptProgram.cs" Link="ScriptProgram.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptConfigurePlan.cs" Link="ScriptConfigurePlan.cs" />
+    <Compile Include="..\Cordyceps\Core\ScriptPortPlan.cs" Link="ScriptPortPlan.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptSignature.cs" Link="ScriptSignature.cs" />
+    <Compile Include="..\Cordyceps\Core\RunScriptCheck.cs" Link="RunScriptCheck.cs" />
     <Compile Include="..\Cordyceps\Core\PortRemoval.cs" Link="PortRemoval.cs" />
     <Compile Include="..\Cordyceps\Core\NoChange.cs" Link="NoChange.cs" />
     <Compile Include="..\Cordyceps\Core\BuildVersion.cs" Link="BuildVersion.cs" />
@@ -45,6 +47,10 @@
     <Compile Include="..\Cordyceps\Core\Canvas\GuidPrefixIndex.cs" Link="Canvas\GuidPrefixIndex.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\ObjectResolver.cs" Link="Canvas\ObjectResolver.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\ObjectHealth.cs" Link="Canvas\ObjectHealth.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\NodeRead.cs" Link="Canvas\NodeRead.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\StatusView.cs" Link="Canvas\StatusView.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\TraceView.cs" Link="Canvas\TraceView.cs" />
+    <Compile Include="..\Cordyceps\Core\Canvas\WireRules.cs" Link="Canvas\WireRules.cs" />
     <Compile Include="..\Cordyceps\Core\ParamSpecLookup.cs" Link="ParamSpecLookup.cs" />
     <Compile Include="..\Cordyceps\Core\Naming\NameSuggestions.cs" Link="Naming\NameSuggestions.cs" />
     <Compile Include="..\Cordyceps\Core\Naming\TypeNameRule.cs" Link="Naming\TypeNameRule.cs" />
@@ -55,6 +61,7 @@
     <Compile Include="..\Cordyceps\Core\ParseHelpers.cs" Link="ParseHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\IdBatch.cs" Link="IdBatch.cs" />
     <Compile Include="..\Cordyceps\Core\BulkEntries.cs" Link="BulkEntries.cs" />
+    <Compile Include="..\Cordyceps\Core\GroupMove.cs" Link="GroupMove.cs" />
     <Compile Include="..\Cordyceps\Core\BulkOutcome.cs" Link="BulkOutcome.cs" />
     <Compile Include="..\Cordyceps\Core\MaterialColor.cs" Link="MaterialColor.cs" />
     <Compile Include="..\Cordyceps\Core\ResponseHelpers.cs" Link="ResponseHelpers.cs" />
@@ -62,12 +69,14 @@
     <Compile Include="..\Cordyceps\Core\PromptTemplate.cs" Link="PromptTemplate.cs" />
     <Compile Include="..\Cordyceps\Core\LogBuffer.cs" Link="LogBuffer.cs" />
     <Compile Include="..\Cordyceps\Core\JsonRpcEnvelope.cs" Link="JsonRpcEnvelope.cs" />
+    <Compile Include="..\Cordyceps\Core\JsonRpcRequest.cs" Link="JsonRpcRequest.cs" />
     <Compile Include="..\Cordyceps\Core\ServerState.cs" Link="ServerState.cs" />
     <Compile Include="..\Cordyceps\Core\SnapshotStore.cs" Link="SnapshotStore.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeSummary.cs" Link="DataTrees\TreeSummary.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeAlignment.cs" Link="DataTrees\TreeAlignment.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeStatusText.cs" Link="DataTrees\TreeStatusText.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeRequest.cs" Link="DataTrees\TreeRequest.cs" />
+    <Compile Include="..\Cordyceps\Core\DataTrees\ValuePreview.cs" Link="DataTrees\ValuePreview.cs" />
     <Compile Include="..\Cordyceps\Core\SolverState.cs" Link="SolverState.cs" />
     <Compile Include="..\Cordyceps\Core\SolveWait.cs" Link="SolveWait.cs" />
     <Compile Include="..\Cordyceps\Core\SolvePolicy.cs" Link="SolvePolicy.cs" />

@@ -698,6 +698,64 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Resolve the port a call names on one side of an object, or report why it cannot be. A
+        /// free-floating param is itself the target, on either side. The spec is read by
+        /// <see cref="ParamSpecLookup"/>, so every tool that takes a port spec refuses the same specs
+        /// with the same words; what lives here is only the part that needs Grasshopper types.
+        /// </summary>
+        /// <param name="obj">The object the caller named.</param>
+        /// <param name="paramSpec">The caller's port spec: a 0-based index, a name, or a nickname.</param>
+        /// <param name="isInput">Which side of a component to search.</param>
+        /// <param name="verb">What the tool does to the port ("wire", "modify"), for the message when the object has none.</param>
+        /// <param name="specArgName">The tool argument the spec arrived in, for the messages.</param>
+        /// <param name="error">Why the port did not resolve; null when it did.</param>
+        /// <returns>The live param, or null with <paramref name="error"/> set.</returns>
+        public static IGH_Param ResolveParamOnObject(IGH_DocumentObject obj, string paramSpec, bool isInput,
+            string verb, string specArgName, out string error)
+        {
+            error = null;
+
+            if (obj is IGH_Param floating)
+            {
+                error = ParamSpecLookup.ResolveFloating(paramSpec, new ParamIdentity(floating.Name, floating.NickName)).Error;
+                return error == null ? floating : null;
+            }
+
+            if (!(obj is IGH_Component comp))
+            {
+                error = $"Object '{obj.NickName}' has no parameters to {verb}";
+                return null;
+            }
+
+            var list = isInput ? comp.Params.Input : comp.Params.Output;
+            var lookup = ParamSpecLookup.Resolve(
+                paramSpec,
+                list.Select(p => new ParamIdentity(p.Name, p.NickName)).ToList(),
+                isInput,
+                comp.NickName,
+                specArgName);
+
+            if (!lookup.IsResolved)
+            {
+                error = lookup.Error;
+                return null;
+            }
+
+            return list[lookup.Index];
+        }
+
+        /// <summary>
+        /// Whether a wire can end at this param. It is the canvas's own test: a control such as a
+        /// slider or toggle draws no input grip, so nothing can be dropped on it, though
+        /// <c>AddSource</c> would accept the wire. A param with no attributes has not been drawn and
+        /// is taken at its word. A panel does have the grip, so "free-floating" is not the test.
+        /// </summary>
+        public static bool TakesInput(IGH_Param param) => param.Attributes == null || param.Attributes.HasInputGrip;
+
+        /// <summary>Whether a wire can start at this param; the output half of <see cref="TakesInput"/>.</summary>
+        public static bool GivesOutput(IGH_Param param) => param.Attributes == null || param.Attributes.HasOutputGrip;
+
+        /// <summary>
         /// Report a parameter's data modifiers — the Flatten/Graft/Simplify/Reverse options
         /// Grasshopper puts on a port's right-click menu. Without this, a document round-tripped
         /// through the API silently loses them and a caller cannot even detect that a Graft exists.

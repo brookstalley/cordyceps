@@ -38,6 +38,32 @@ namespace Cordyceps.Core
         public bool ActOn => IsResolved && !DuplicateOf.HasValue;
     }
 
+    /// <summary>What an action that reports on each entry has to say: one result per entry, and the counts.</summary>
+    public sealed class EntryReport
+    {
+        public EntryReport(IReadOnlyList<object> results, int succeeded, IReadOnlyList<Guid> applied, string firstError)
+        {
+            Results = results;
+            Succeeded = succeeded;
+            Applied = applied;
+            FirstError = firstError;
+        }
+
+        /// <summary>One serialisable result per entry, in the caller's order.</summary>
+        public IReadOnlyList<object> Results { get; }
+
+        /// <summary>Entries that succeeded, counting a repeat of one that did.</summary>
+        public int Succeeded { get; }
+
+        public int Failed => Results.Count - Succeeded;
+
+        /// <summary>The objects acted on, each once, in the caller's order.</summary>
+        public IReadOnlyList<Guid> Applied { get; }
+
+        /// <summary>The first failed entry's error; null when none failed.</summary>
+        public string FirstError { get; }
+    }
+
     /// <summary>
     /// The host-free half of every call that names several canvas objects at once (<c>ids</c>,
     /// <c>moves</c>, member arrays). Every entry is resolved before the caller changes anything, so
@@ -94,6 +120,7 @@ namespace Cordyceps.Core
         /// <c>same object as entry i: {reason}</c>; the first entry for the object is unchanged
         /// and still acted on. Idempotent actions (delete, preview, enable) keep
         /// <see cref="Collect"/>'s act-once-with-a-note instead.
+        /// <see cref="ReportMoves"/> applies this itself.
         /// </summary>
         public static IReadOnlyList<IdOutcome> RefuseRepeats(IReadOnlyList<IdOutcome> outcomes, string reason)
         {
@@ -108,6 +135,113 @@ namespace Cordyceps.Core
         /// <summary>The ids to act on, in the caller's order, each once.</summary>
         public static IReadOnlyList<Guid> DistinctIds(IReadOnlyList<IdOutcome> outcomes) =>
             (outcomes ?? Array.Empty<IdOutcome>()).Where(o => o.ActOn).Select(o => o.Id.Value).ToList();
+
+        /// <summary>How <c>delete</c> ends the error of a repeat whose first entry failed.</summary>
+        public const string RepeatOfUndeleted = "which was not deleted";
+
+        /// <summary>How <c>preview</c> and <c>enable</c> end the same error.</summary>
+        public const string RepeatOfFailure = "which failed";
+
+        /// <summary>
+        /// Walk the entries of an idempotent action (<c>delete</c>, <c>preview</c>, <c>enable</c>) and
+        /// report each as <c>{id, success}</c>. An unresolved entry reports its error; a repeat
+        /// reports what happened to the first entry for the object, with a note; every other entry
+        /// is handed to <paramref name="act"/>, which returns null once it has acted or why it
+        /// cannot. A failure echoes the caller's text; a success names the resolved id.
+        /// </summary>
+        public static EntryReport ReportChanges(IReadOnlyList<IdOutcome> outcomes, string repeatFailure,
+            Func<IdOutcome, string> act)
+        {
+            if (string.IsNullOrEmpty(repeatFailure)) throw new ArgumentException("a repeat wording is required", nameof(repeatFailure));
+            if (act == null) throw new ArgumentNullException(nameof(act));
+            return Walk(outcomes,
+                outcome =>
+                {
+                    var error = act(outcome);
+                    return error == null ? (new { id = outcome.Id.Value.ToString(), success = true }, null) : ((object)null, error);
+                },
+                (text, error) => new { id = text, success = false, error },
+                repeatFailure);
+        }
+
+        /// <summary>
+        /// Walk the entries of <c>move</c> and report each as <c>{success, id}</c>, with the position
+        /// on a success. Repeats are refused first (<see cref="RefuseRepeats"/>), since each entry
+        /// carries its own position. <paramref name="act"/> returns the position it takes the object
+        /// to, or why it cannot.
+        /// </summary>
+        public static EntryReport ReportMoves(IReadOnlyList<IdOutcome> outcomes,
+            Func<IdOutcome, (double X, double Y, string Error)> act)
+        {
+            if (act == null) throw new ArgumentNullException(nameof(act));
+            return Walk(RefuseRepeats(outcomes, "give one position per object"),
+                outcome =>
+                {
+                    var (x, y, error) = act(outcome);
+                    return error == null ? (new { success = true, id = outcome.Id.Value.ToString(), x, y }, null) : ((object)null, error);
+                },
+                (text, error) => new { success = false, id = text, error },
+                repeatFailure: null); // no repeat reaches the walk as one: each is already a failed entry
+        }
+
+        /// <summary>The one loop over resolved entries: unresolved, repeat of an earlier entry, act.</summary>
+        private static EntryReport Walk(IReadOnlyList<IdOutcome> outcomes,
+            Func<IdOutcome, (object Result, string Error)> act,
+            Func<string, string, object> failure,
+            string repeatFailure)
+        {
+            var results = new List<object>();
+            var applied = new List<Guid>();
+            var done = new HashSet<Guid>();
+            int succeeded = 0;
+            string firstError = null;
+
+            void Fail(object result, string error)
+            {
+                results.Add(result);
+                firstError ??= error;
+            }
+
+            foreach (var outcome in outcomes ?? Array.Empty<IdOutcome>())
+            {
+                if (!outcome.IsResolved)
+                {
+                    Fail(failure(outcome.Text, outcome.Error), outcome.Error);
+                }
+                else if (!outcome.ActOn)
+                {
+                    // The object was acted on once, by the earlier entry, so report that outcome.
+                    if (done.Contains(outcome.Id.Value))
+                    {
+                        results.Add(new { id = outcome.Id.Value.ToString(), success = true, note = outcome.Note });
+                        succeeded++;
+                    }
+                    else
+                    {
+                        var error = $"{outcome.Note}, {repeatFailure}";
+                        Fail(new { id = outcome.Text, success = false, error, note = outcome.Note }, error);
+                    }
+                }
+                else
+                {
+                    var (result, error) = act(outcome);
+                    if (error != null)
+                    {
+                        Fail(failure(outcome.Text, error), error);
+                        continue;
+                    }
+                    results.Add(result);
+                    succeeded++;
+                    done.Add(outcome.Id.Value);
+                    applied.Add(outcome.Id.Value);
+                }
+            }
+            return new EntryReport(results, succeeded, applied, firstError);
+        }
+
+        /// <summary>Why a move cannot take an object that has no canvas attributes.</summary>
+        public static string NoPositionError(string nickname, Guid id) =>
+            $"'{nickname}' ({id}) has no canvas attributes, so it has no position to set";
 
         /// <summary><c>field[i]: same object as entry j</c> for every repeated entry; empty when there are none.</summary>
         public static IReadOnlyList<string> DuplicateNotes(IReadOnlyList<IdOutcome> outcomes, string field) =>

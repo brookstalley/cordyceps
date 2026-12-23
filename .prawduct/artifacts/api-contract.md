@@ -94,7 +94,7 @@ Recorded in `project-state.yaml` → `design_decisions.api_error_model_approach`
 
 | Layer | When | Shape |
 |---|---|---|
-| HTTP | Bad origin (403), wrong `Accept` (406), no `Content-Length` (411), body > 10 MB (413), unparseable request (400), wrong method on `/mcp` (405) | Status code, no body |
+| HTTP | Bad origin (403), wrong `Accept` (406), no `Content-Length` (411), body > 10 MB (413), malformed request: not JSON, not one request object, or a `method` or id that cannot be read (400), wrong method on `/mcp` (405), a fault in the server itself (500) | Status code, no body |
 | JSON-RPC error | Unknown method, or `tools/call` naming a tool that does not exist | `{"error": {"code": -32603, "message": "..."}}` |
 | Tool failure | Anything that goes wrong for a known tool: bad arguments, refusals, host errors, exceptions | A normal result with `isError: true` and `{"success": false, "error": "<sentence>", ...}` |
 
@@ -103,8 +103,12 @@ Patterns). Exceptions become `{success:false, error: <message>}` with the messag
 trace goes to the debug log, never the reply.
 
 Structured failure fields that clients can rely on: `rolledBack` (boolean) and `rollbackFailures`
-(`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for `select`) arrays on bulk Rhino actions given ids; `notSelectable` or `skipped`, with a `note` and `success: true`, on those given a filter or a class (at most 50 ids listed);
-per-id result entries on bulk canvas actions; `solve.state` and `solve.remedy`.
+(`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for
+`select`) arrays on bulk Rhino actions given ids; `notSelectable` or `skipped`, with a `note` and
+`success: true`, on those given a filter or a class (at most 50 ids listed);
+per-id result entries on bulk canvas actions; `notMoved`
+(`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
+that id is no longer on the canvas; `solve.state` and `solve.remedy`.
 
 **Gap: no stable error codes.** `error` is an English sentence written for the agent to read, and it
 is good at that: it names the bad input, the candidates and the fix. A script cannot branch on it
