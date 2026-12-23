@@ -74,8 +74,9 @@ namespace Cordyceps.Core
     /// undo step (a slider drag already under way, the Remote Control Panel, a Button, a trigger), but
     /// Grasshopper expires an object to recompute it, and says so.
     ///
-    /// <para>Holds the first name of each kind, because one is enough to stop. Written on the UI thread
-    /// and read from any.</para>
+    /// <para>Holds the latest name of each kind, because that one is the cause: an object expires what
+    /// follows it before it says that it has expired itself, so the names of a chain arrive from its
+    /// far end back to where it began. Written on the UI thread and read from any.</para>
     /// </summary>
     public sealed class SweepWatch
     {
@@ -119,8 +120,8 @@ namespace Cordyceps.Core
         public void Expired(string name, bool swept)
         {
             if (_own) return;
-            if (swept) Interlocked.CompareExchange(ref _swept, name, null);
-            else Interlocked.CompareExchange(ref _input, name, null);
+            if (swept) Volatile.Write(ref _swept, name);
+            else Volatile.Write(ref _input, name);
         }
     }
 }

@@ -73,17 +73,19 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
-        public void Watch_KeepsTheFirstOfEachKind_AndIgnoresTheSweepsOwnChanges()
+        public void Watch_NamesWhereTheChainBegan_AndIgnoresTheSweepsOwnChanges()
         {
             var watch = new SweepWatch();
             watch.Own(() => { watch.Expired("Width", swept: true); watch.Expired("Depth", swept: false); });
             Assert.Null(watch.Input);
             Assert.Null(watch.Swept);
 
-            watch.Expired("Depth", swept: false);
+            // Depth feeds Height: Grasshopper expires what follows first, then the object itself.
             watch.Expired("Height", swept: false);
+            watch.Expired("Depth", swept: false);
             Assert.Equal("Depth", watch.Input);
             Assert.Null(watch.Swept);
+            watch.Expired("Area", swept: true);
             watch.Expired("Solver", swept: true);
             Assert.Equal("Solver", watch.Swept);
         }

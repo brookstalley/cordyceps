@@ -23,7 +23,8 @@ comparer of document ids, which the host leaves out.
 New `Core/SweepWatch.cs`. A Data Dam not set to Always, a Data Signal or an enabled Data Recorder between
 the control and what is read is refused. The sweep listens to Grasshopper's `SolutionExpired` on the
 control and everything that feeds what is read, outside its own changes, which shows edits that leave no
-undo step and results that go on changing. The budget is checked again once a step has its turn on the UI
+undo step and results that go on changing. The stop names the object where the recompute began. One noticed
+only after the last row is said even when the time is up or the restore is still waiting. The budget is checked again once a step has its turn on the UI
 thread. A number in `values` keeps the caller's spelling.
 
 ### Chunk 03: a restore cannot be lost
@@ -45,7 +46,8 @@ in decompiled source, not run; the live checks are in the build plan's held reco
 
 ## Consumer note
 Not breaking: `sweep` has not been released. For readers of its reply:
-- `stopped.reason` has a new value, `recomputed`: do not rely on the rows. It can come with every value
+- `stopped.reason` has a new value, `recomputed`: do not rely on the rows. `stopped.message` names the
+  object, and carries the same warning when the sweep stopped for another reason. It can come with every value
   run, and `success` is then false.
 - `stopped.reason: "canvas_changed"` now also covers changes that leave no undo step.
 - A refusal can carry `heldBack: [{id, name, why}]`: read an object before those named.

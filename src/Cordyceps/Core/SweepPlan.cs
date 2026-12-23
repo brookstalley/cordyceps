@@ -724,9 +724,7 @@ namespace Cordyceps.Core
             }
 
             var restore = Restore();
-            stop = Explain(stop, restore.View);
-            // A pending restore has not looked yet.
-            if (restore.View != null) stop ??= _unsettled;
+            stop = Doubt(Explain(stop, restore.View), restore);
             if (stop != null || restore.State != SweepRestoreState.Restored)
                 _host.Log($"Sweep ended after {_rows.Count} of {_steps.Count} values ({stop?.Reason ?? "all ran"}); control {SweepRestore.Name(restore.State)}, original value '{_originalText}'");
             return new SweepResult(_originalText, _steps, _rows, stop, restore);
@@ -843,6 +841,31 @@ namespace Cordyceps.Core
             ? new SweepStop(SweepStop.Recomputed, $"'{name}' recomputed after a solve had ended, without the sweep asking. A trigger, a loop or a solver that works on over several solves does that, and so can a person. "
                 + "A row can then hold a passing result, the last one with results included, so do not rely on these rows. Read something that does not depend on it, or have it switched off first.")
             : null;
+
+        /// <summary>
+        /// The stop, once something that recomputed after the last results were read is counted in. It
+        /// makes the rows themselves doubtful, so it is said instead of "out of time", which invites the
+        /// caller to use them and go on, and beside any other reason. A person's edit is a reason already.
+        /// </summary>
+        private SweepStop Doubt(SweepStop stop, SweepRestore restore)
+        {
+            if (_rows.Count == 0 || _rows[_rows.Count - 1].Read == null) return stop;
+            // A restore that is still waiting has not looked: what keeps it waiting can be that very solve.
+            var unsettled = restore.View == null ? Unsettled() : _unsettled;
+            if (unsettled == null) return stop;
+            switch (stop?.Reason)
+            {
+                case null:
+                case SweepStop.OutOfTime:
+                    return unsettled;
+                case SweepStop.Recomputed:
+                case SweepStop.CanvasChanged:
+                case SweepStop.ControlChanged:
+                    return stop;
+                default:
+                    return new SweepStop(stop.Reason, $"{stop.Message} Also, {unsettled.Message}");
+            }
+        }
 
         private static SweepStop Gone(SweepView view)
         {

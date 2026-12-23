@@ -71,6 +71,8 @@ Read on 2026-12-22 in decompiled source of the referenced package and the instal
 5. The hidden Data Signal component keeps its outputs unless its signal is a pass-through. That setting
    is in a library the plugin does not reference.
 6. `RhinoApp.Idle` runs each handler in its own `try`, so it does not lose the others.
+7. An object expires what follows it before it raises `SolutionExpired` itself, so the events of a chain
+   arrive from its far end back to the object where it began. The last one names the cause.
 
 ### Inferences
 
@@ -90,7 +92,14 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
    reason, `recomputed`. Why: something computed on after the solve that was read (a trigger, a loop, a
    solver that converges over many solves), so a row can hold a passing state. It covers Kangaroo and
    Smooth Numbers, which the help only warned about. The row before the stop may be affected too, and
-   the message says so. Cost: a definition with such an object cannot be swept to the end.
+   the message says so. Cost: a definition with such an object cannot be swept to the end; a plugin's
+   component that expires itself after every solve has the same effect. The message names the object
+   where the recompute began (fact 7), and the help says to look for it there. What tells it from the
+   sweep's own solve is not timing: the sweep's changes raise their events inside one marked call on the
+   UI thread, and every other event counts. Timing decides only whether a recompute after the last row
+   comes before the restore looks, about a tenth of a second later; the help says a later one is not seen.
+   When it is noticed only then, it replaces `out_of_time`, is added to any other reason, and is said with
+   a pending restore too, because the rows are what it makes doubtful.
 4. (3, delegate) The restore is asked for again after 1 s, then at growing gaps up to 30 s, until it
    has run once. A new sweep first performs a restore that is still waiting, so a lost one cannot
    refuse it. Both keep the safety rule: the same document is open and the control holds the value
@@ -107,7 +116,10 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
 9. (2, delegate, mid-build) The help said a change to referenced Rhino geometry is not noticed. It
    expires the parameter that holds it, so now it is.
 - **Stated in the help as not noticed:** a panel told to stream to a file during the sweep; a dam inside a
-  cluster; what is reached without a wire.
+  cluster; what is reached without a wire; a changed input that feeds nothing in `read` and records no undo
+  step; what recomputes only after the control is back.
+- **The Cordyceps component** expires itself after every call. It is watched only when it feeds something in
+  `read`; then what is read does change with each call, and the sweep stops naming it.
 - **Tradeoff accepted:** Grasshopper raises the expiry signal for some changes that alter nothing (a
   slider moved and moved back). The sweep stops anyway.
 
@@ -123,16 +135,17 @@ The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.
 `.prawduct/operator-verification.md`, because parallel pull requests that append to them collide; it
 applies the text below in one records commit after the wave.
 
-**CHANGELOG, under Added.** This replaces the sweep bullet held in
-`.prawduct/artifacts/build-plan-sweep.md`, which this branch makes inaccurate:
+**CHANGELOG, under Added.** This REPLACES the sweep bullet held in
+`.prawduct/artifacts/build-plan-sweep.md`, which this branch makes inaccurate. Apply this one only:
 
-- **`gh_document(action='sweep')`: try several values of one control in one call** - Sets a slider, toggle, value list, panel or Expression component to each of up to 50 `values`, solves, and returns one row per value with the solve's outcome and the outputs named in `read`. The control is then put back to what it held, however the sweep ended, and `restore.state` says so (`restored`, `pending`, `not_restored`, `not_needed`). `timeout` (1-300 s, default 30) covers the whole sweep; values there was no time for are listed in `notRun`. An aborted or over-budget solve or a change of tab stops the sweep, and `stopped` says why; a value someone else set on the control is kept. Any canvas edit stops it too (`canvas_changed`), and so does a change that leaves no undo step to something that feeds what is read, such as a slider being dragged or the Remote Control Panel. Something that goes on computing after its solve, such as a trigger or a running Kangaroo solver, stops it as `recomputed`. Rhino and other calls keep working between values. When a script, a cluster, a component that is not Grasshopper's own, or one that writes files or Rhino objects is wired downstream, the sweep is refused and names them, unless `allowSideEffects=true`. When a Data Dam not set to Always, a Data Signal or a Data Recorder lies between the control and what is read, the sweep is refused and `heldBack` names it, because a row could show another value's result. The checks follow wires only; the action's help lists what they cannot see. A sweep records no undo step (#97)
+- **`gh_document(action='sweep')`: try several values of one control in one call** - Sets a slider, toggle, value list, panel or Expression component to each of up to 50 `values`, solves, and returns one row per value with the solve's outcome and the outputs named in `read`. The control is then put back to what it held, however the sweep ended, and `restore.state` says so (`restored`, `pending`, `not_restored`, `not_needed`). `timeout` (1-300 s, default 30) covers the whole sweep; values there was no time for are listed in `notRun`. An aborted or over-budget solve or a change of tab stops the sweep, and `stopped` says why; a value someone else set on the control is kept. Any canvas edit stops it too (`canvas_changed`), and so does a change that leaves no undo step to something that feeds what is read, such as a slider being dragged or the Remote Control Panel. Something that goes on computing after its solve, such as a trigger or a running Kangaroo solver, stops it as `recomputed`, and `stopped.message` names the object. Rhino and other calls keep working between values. When a script, a cluster, a component that is not Grasshopper's own, or one that writes files or Rhino objects is wired downstream, the sweep is refused and names them, unless `allowSideEffects=true`. When a Data Dam not set to Always, a Data Signal or a Data Recorder lies between the control and what is read, the sweep is refused and `heldBack` names it, because a row could show another value's result. The checks follow wires only; the action's help lists what they cannot see. A sweep records no undo step (#97)
 
 **CHANGELOG, under Fixed:**
 
 - **A call that waits for a solve no longer reports an earlier one** - When one solve was followed at once by another, and that one ended just as Cordyceps looked, `recompute`, `solver` or `revert` could answer with the outcome of the first, such as `completed` when the second was aborted
 
-**Operator verification.** Runs beside the sweep's own entry, whose steps all still hold:
+**Operator verification.** Added beside the sweep's own entry, whose steps all still hold. Do step 1 here
+before anything else in either entry:
 
 ## VRF-NNN — sweep-followups Chunks 01-03 — a sweep's rows are true, and its restore cannot be lost
 
@@ -148,19 +161,22 @@ when an object expires, for these edits and not for the sweep's own, was read in
 
 **Verify:**
 
-1. **No false stop:** sweep `W` over five values reading `M`, then with a script, a cluster and a
+1. **No false stop (do this first):** sweep `W` over five values reading `M`, then with a script, a cluster and a
    plugin's component in between (`allowSideEffects=true`). None stops with `canvas_changed` or
-   `recomputed`. **This is the step most worth doing:** a component that expires itself after every
-   solve would make the sweep useless for definitions that hold it.
+   `recomputed`. A component that expires itself after every solve would make the sweep useless for
+   definitions that hold it; if one stops, note the object that `stopped.message` names.
 2. **Data Dam:** put a Data Dam set to Never between `W` and `M`. The sweep reading `M` is refused and
    `heldBack` names the dam; so it is at 1 second, and with `allowSideEffects=true`. Set to Always, it
    runs. Reading an object before the dam runs too. Repeat with a Data Recorder, on and off.
 3. **Edits without an undo step:** with `S` on `W` sleeping 1 s and `allowSideEffects=true`, sweep ten
    values reading `M`. During it, in turn: keep dragging `B`, having begun before the call; change `B`
    in the Remote Control Panel; press a Button wired into `M`; move a Rhino object that feeds what is
-   read. Each stops with `canvas_changed` naming the object, and `W` is back at 3.
-4. **Something that goes on computing:** read a Kangaroo solver that `W` feeds, and then `M` with a
-   Trigger on it at 500 ms. Each stops with `recomputed`.
+   read. Each stops with `canvas_changed`, `stopped.message` names the object that was changed and not one
+   it feeds, and `W` is back at 3.
+4. **Something that goes on computing:** read a Panel after a Kangaroo solver that `W` feeds, and then `M`
+   with a Trigger on it at 500 ms, over enough values to last several seconds. Each stops with
+   `recomputed`, and the message names the solver (not the Panel) and `M`. Sweep the first with one value
+   only: it still says `recomputed`.
 5. **Waiting for Rhino:** start a long bake or capture from another client, and at once a sweep with
    `timeout=2`: `stopped.reason` is `out_of_time`, not `not_started`.
 6. **Spelling:** a value list with items "1.0" and "2.0", `values='[1.0, 2.0]'`: both run.
