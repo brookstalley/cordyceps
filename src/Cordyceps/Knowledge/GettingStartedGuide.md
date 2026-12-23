@@ -69,6 +69,9 @@ with the outputs you named. The control then goes back to what it held; check `r
 `success` is false when any value did not run. The rows that did run are still there, `stopped` says
 why it ended, and `notRun` lists the rest.
 
+Make no edits while a sweep runs: any canvas edit stops it (`canvas_changed`), and a save or snapshot
+taken meanwhile holds the value being tried.
+
 `timeout` covers the whole sweep, so allow for the number of values plus one solve to put the
 control back.
 

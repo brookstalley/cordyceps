@@ -84,9 +84,15 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
    A control that feeds the Cordyceps component itself is refused outright: stepping it would
    restart the server answering the call.
 6. (Delegate) **No undo step.** A call that changes nothing records none, and a completed sweep has
-   changed nothing. One step per value would leave up to 50 useless ones. So the sweep sets the
-   control directly rather than through `_context.Edit`. When the control could not be put back, the
-   reply gives the original value to set.
+   changed nothing. An edit is one UI call, so one edit for the sweep would hold Rhino and the
+   document lock through every solve, and one per value would leave up to 51 useless steps, each
+   clearing the human's redo list. So the sweep sets the control directly rather than through
+   `_context.Edit`, and puts it back itself after a throw. **For the owner to see:** this is a third
+   exception to the edit rule in `CLAUDE.md`. What is lost: a control that could not be put back has
+   no undo step (the reply gives the original value to set); undoing a change someone made to the
+   control during the sweep brings back the value being tried; a file saved during the sweep holds
+   that value. The document is not marked modified, so closing Rhino mid-sweep leaves the saved file
+   as it was. A person's Undo after a sweep undoes their own last action, as if there had been none.
 7. (Delegate) `read` is required and takes the form of `gh_inspect(action='tree')`'s `ids`, at most 10
    entries. Each row reports them as `gh_inspect(action='outputs')` does, plus `tree`'s `message`,
    `solved` and `note` when the object has an error or did not compute. Why: no new format, and an
@@ -94,12 +100,22 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
 8. (Delegate) A step starts only when twice the longest step so far still fits in the budget: once
    for the step and once for the solve that puts the control back. The first step always starts. Why:
    starting a step that cannot finish leaves a solve nobody waits for.
-9. (Delegate) The restore is queued on the UI thread rather than waited for without limit. If the
-   thread is still held by an over-budget solve, the reply says `pending`: the control goes back when
-   that solve ends. Why: waiting would break the timeout, and giving up would break Inference 4.
+9. (Delegate, tightened at integration) The restore is queued on the UI thread rather than waited for
+   without limit. If the thread is still held by an over-budget solve, the reply says `pending`: the
+   control goes back when that solve ends. Why: waiting would break the timeout, and giving up would
+   break Inference 4. It is safe to run late because it decides when it runs: it puts the value back
+   only if this same document is open, holds this same control, and the control still holds the value
+   the sweep set last. If it is reached in the middle of a solve (a dialog keeps Rhino answering), it
+   waits for that solve's end. If the solve never ends the reply has already said `pending`, further
+   sweeps are refused with that reason, and the log gets a `Sweep restore` line only once it is done.
 10. (Delegate) If a person or another call changes the control during the sweep, the sweep stops and
-    keeps their value. Why: its later rows would be labelled with the wrong value, and putting ours
-    back would undo their edit.
+    keeps their value, and the reply says so and what it is. Why: its later rows would be labelled
+    with the wrong value, and putting ours back would undo their edit. (Integration) Any other canvas
+    edit stops it too, as `canvas_changed`, and the control is put back. An edit is noticed by the
+    newest record in Grasshopper's undo list, which Cordyceps edits and a person's edits both add to.
+    Why: rows from either side of an edit would be compared as if they differed only in the value,
+    and an edit can wire in something the side-effect check never saw. The cost is that moving an
+    object also stops it. Not noticed: a change to Rhino geometry the definition references.
 11. (Delegate) If the focus moves or the document closes, the sweep stops. The control is put back
     whenever the document is still open, focused or not. Why: it is the document the sweep changed,
     which is the one the pin protects.
@@ -131,7 +147,7 @@ applies the text below in one records commit after the wave.
 
 **CHANGELOG, under Added:**
 
-- **`gh_document(action='sweep')`: try several values of one control in one call** - Sets a slider, toggle, value list, panel or Expression component to each of up to 50 `values`, solves, and returns one row per value with the solve's outcome and the outputs named in `read`. The control is then put back to what it held, however the sweep ended, and `restore.state` says so (`restored`, `pending`, `not_restored`, `not_needed`). `timeout` (1-300 s, default 30) covers the whole sweep; values there was no time for are listed in `notRun`. An aborted or over-budget solve, a change of tab or someone else setting the control stops the sweep, and `stopped` says why. Rhino and other calls keep working between values. When a script, a cluster, a component that is not Grasshopper's own, or one that writes files or Rhino objects is wired downstream, the sweep is refused and names them, unless `allowSideEffects=true`. The check follows wires only; the action's help lists what it cannot see. A sweep records no undo step (#97)
+- **`gh_document(action='sweep')`: try several values of one control in one call** - Sets a slider, toggle, value list, panel or Expression component to each of up to 50 `values`, solves, and returns one row per value with the solve's outcome and the outputs named in `read`. The control is then put back to what it held, however the sweep ended, and `restore.state` says so (`restored`, `pending`, `not_restored`, `not_needed`). `timeout` (1-300 s, default 30) covers the whole sweep; values there was no time for are listed in `notRun`. An aborted or over-budget solve, a change of tab or any canvas edit made meanwhile stops the sweep, and `stopped` says why; a value someone else set on the control is kept. Rhino and other calls keep working between values. When a script, a cluster, a component that is not Grasshopper's own, or one that writes files or Rhino objects is wired downstream, the sweep is refused and names them, unless `allowSideEffects=true`. The check follows wires only; the action's help lists what it cannot see. A sweep records no undo step (#97)
 
 **Operator verification:**
 
@@ -163,12 +179,18 @@ clusters and plugins are compiled but have never run.
    rest, `W` is back at 3.
 6. **Over budget:** `S` sleeping 10 s, `timeout=3`: the reply has `over_budget` and
    `restore.state: "pending"`. When the solve ends, `W` goes back to 3 by itself. A second sweep
-   sent before that is refused.
+   sent before that is refused, and `gh_inspect(action='log')` then has a `Sweep restore` line.
+   Repeat, and set `W` to 7 by hand the moment the solve ends or send `gh_canvas(action='set')`
+   during it: 7 stays.
 7. **Escape:** press Escape during a step: `stopped.reason` is `aborted` and `W` is back.
-8. **Moving `W` by hand** during a sweep: `control_changed`, and your value stays.
+8. **Moving `W` by hand** during a sweep: `control_changed`, `restore.holds` is your value, and it
+   stays. Then sweep again and connect a wire elsewhere, by hand and by `gh_wire`: `canvas_changed`,
+   and `W` is back at 3. A sweep nobody disturbs never reports `canvas_changed`.
 9. **Change tab** during a sweep. Record whether the reply arrives. Return to the tab: `W` is at 3 and
    `M` shows 30.
-10. **Close the document** during a sweep: no error dialog in Rhino.
+10. **Close the document** during a sweep: no error dialog in Rhino. With `S` showing a message box
+    and `timeout=3`: the reply is `pending`, no "expired during a solution" dialog appears, and `W` is
+    back at 3 after the box is closed and the solve ends.
 11. **Refusals:** a slider wired to the Cordyceps component's inputs is not found or is refused, a
     sweep inside a cluster editor is refused, and a disabled slider is refused.
 

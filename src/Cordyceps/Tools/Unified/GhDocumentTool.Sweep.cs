@@ -17,9 +17,14 @@ namespace Cordyceps.Tools.Unified
     /// Glue only: the arguments, the side-effect rule, the order of a step, the budget, the restore
     /// and the reply are in <c>Core/SweepPlan.cs</c>, where they are unit-tested.
     ///
-    /// <para>The control is set outside <c>_context.Edit</c> on purpose: a sweep ends with the canvas
-    /// as it began, so there is nothing for a human to undo, and an undo step per value would bury
-    /// the steps that matter.</para>
+    /// <para>The control is set outside <c>_context.Edit</c>, as the solver switch and <c>revert</c>
+    /// are. An edit runs inside one UI call, and one UI call for a whole sweep would hold Rhino and
+    /// the document lock through every solve. An edit per value would leave up to 51 undo steps that
+    /// together change nothing, and each would clear the human's redo list. What an edit gives is
+    /// supplied here instead: the run puts the control back after a throw as after anything else.
+    /// What is lost: a control that could not be put back has no undo step (the reply has the value),
+    /// and the sweep does not mark the document modified, so closing Rhino during one leaves the
+    /// saved file as it was, while saving during one stores the value being tried.</para>
     /// </summary>
     public partial class GhDocumentTool
     {
@@ -41,6 +46,7 @@ namespace Cordyceps.Tools.Unified
             IReadOnlyList<SweepStep> steps = null;
             JArray sideEffects = null;
             string note = null;
+            Guid lastEdit = Guid.Empty;
 
             var refused = _context.ExecuteOnUiThread(() =>
             {
@@ -64,6 +70,8 @@ namespace Cordyceps.Tools.Unified
                 if (!SweepPlan.TryPlan(swept, texts, out steps, out problem))
                     return ToolHelpers.ErrorResponse(problem);
 
+                // Grasshopper's own walk, not the one behind trace: that one stops at a depth limit and
+                // leaves out the Cordyceps component, and here either would be a silent miss.
                 var solved = doc.FindAllDownstreamObjects(active).Prepend(active).Distinct().ToList();
                 var facts = solved.Select(Facts).ToList();
                 var refusal = SweepEffects.Refusal(facts, allowed, steps.Count);
@@ -79,6 +87,7 @@ namespace Cordyceps.Tools.Unified
                 try
                 {
                     original = ControlChange.ToCurrent(swept);
+                    lastEdit = LastEdit(doc).Id;
                     host = new SweepHost(this, doc, active, swept, reads);
                 }
                 finally
@@ -90,7 +99,7 @@ namespace Cordyceps.Tools.Unified
             if (refused != null)
                 return refused;
 
-            return new SweepRun(host, original, steps, TimeSpan.FromSeconds(timeoutSeconds), SweepGate.Shared.Leave)
+            return new SweepRun(host, original, lastEdit, steps, TimeSpan.FromSeconds(timeoutSeconds), SweepGate.Shared.Leave)
                 .Run()
                 .Reply(host.ControlId.ToString(), host.ControlType, sideEffects, note);
         }
@@ -98,6 +107,7 @@ namespace Cordyceps.Tools.Unified
         /// <summary>One object to read after each solve.</summary>
         private sealed class SweepRead
         {
+            public Guid Id;
             public IGH_ActiveObject Object;
             public string Param;
         }
@@ -113,7 +123,7 @@ namespace Cordyceps.Tools.Unified
                 else if (!TryPorts(obj, target.Param, out _, out problem))
                     errors.Add($"{target.Label}: {problem}");
                 else
-                    reads.Add(new SweepRead { Object = (IGH_ActiveObject)obj, Param = target.Param });
+                    reads.Add(new SweepRead { Id = obj.InstanceGuid, Object = (IGH_ActiveObject)obj, Param = target.Param });
             }
             error = errors.Count == 0 ? null : $"Nothing was changed. {string.Join("; ", errors)}";
             return errors.Count == 0;
@@ -140,6 +150,9 @@ namespace Cordyceps.Tools.Unified
                 error = $"{obj.NickName} has no outputs to read";
             return error == null;
         }
+
+        private static (Guid Id, string Name) LastEdit(GH_Document doc) =>
+            doc.UndoServer.UndoCount == 0 ? (Guid.Empty, null) : (doc.UndoServer.UndoGuids[0], doc.UndoServer.FirstUndoName);
 
         private static SweepObject Facts(IGH_ActiveObject obj) => new SweepObject
         {
@@ -182,18 +195,33 @@ namespace Cordyceps.Tools.Unified
 
             public void Post(Action work) => RhinoApp.InvokeOnUiThread(work);
 
+            // Queued from the event rather than run in it: Grasshopper has not finished the solve yet.
+            public void AfterSolve(Action work)
+            {
+                void Ended(object sender, GH_SolutionEventArgs e)
+                {
+                    _doc.SolutionEnd -= Ended;
+                    Post(work);
+                }
+                _doc.SolutionEnd += Ended;
+            }
+
             public SweepView Look()
             {
                 var open = _tool._context.IsOpen(_doc);
                 string focusError = null;
                 if (open && ToolHelpers.TryGetActiveDocument(_tool._context, out var focused, out focusError) && !ReferenceEquals(focused, _doc))
                     focusError = $"'{focused.DisplayName}' is focused now; the sweep was working on '{_doc.DisplayName}'.";
+                var edit = open ? LastEdit(_doc) : default;
                 return new SweepView
                 {
                     Open = open,
                     FocusError = focusError,
                     HasControl = open && Holds(_object),
-                    SolverOn = open && _doc.Enabled
+                    SolverOn = open && _doc.Enabled,
+                    Solving = open && _doc.SolutionState == GH_ProcessStep.Process,
+                    LastEdit = edit.Id,
+                    LastEditName = edit.Name
                 };
             }
 
@@ -207,13 +235,18 @@ namespace Cordyceps.Tools.Unified
                     : SweepSolve.Scheduled(budget => _tool.AwaitSolve(scheduling, budget));
             }
 
-            public JArray Read() => new JArray(_reads.Select(ReadOne));
+            // An object that throws is that entry's error: the caller asked for the others too.
+            public JArray Read() => new JArray(_reads.Select(read => NodeRead.Try(() => ReadOne(read), ex =>
+            {
+                DebugLog.Error($"sweep: object {read.Id} could not be read: {ex}");
+                return new JObject { ["id"] = read.Id.ToString(), ["error"] = $"the object threw while being read: {NodeRead.MessageOf(ex)}" };
+            })));
 
             public void Log(string message) => DebugLog.WriteLine(message);
 
             private JObject ReadOne(SweepRead read)
             {
-                var entry = new JObject { ["id"] = read.Object.InstanceGuid.ToString(), ["name"] = read.Object.NickName };
+                var entry = new JObject { ["id"] = read.Id.ToString(), ["name"] = read.Object.NickName };
                 IReadOnlyList<IGH_Param> ports = null;
                 var error = Holds(read.Object) ? null : "it was removed from the canvas during the sweep";
                 if (error == null) TryPorts(read.Object, read.Param, out ports, out error);

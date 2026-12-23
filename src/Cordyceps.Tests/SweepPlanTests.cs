@@ -87,6 +87,16 @@ namespace Cordyceps.Tests
                 RunOnUi(work);
             }
 
+            public void AfterSolve(Action work)
+            {
+                Assert.True(_onUi);
+                Assert.True(View.Solving);
+                Deferred.Add(() => Post(work));
+            }
+
+            /// <summary>Work waiting for the solve that is running to end.</summary>
+            public List<Action> Deferred { get; } = new List<Action>();
+
             public void Post(Action work)
             {
                 if (Poster != null) Poster(() => RunOnUi(work));
@@ -142,7 +152,9 @@ namespace Cordyceps.Tests
                 return new JArray(new JObject { ["result"] = SliderConfig.NumberText(Result) });
             }
 
-            public void Log(string message) { }
+            public List<string> Logged { get; } = new List<string>();
+
+            public void Log(string message) => Logged.Add(message);
         }
 
         private static SolveOutcome Completed() => new SolveOutcome(SolveState.Completed, 1000, 900, 0, 0);
@@ -157,7 +169,7 @@ namespace Cordyceps.Tests
             public Sweep(FakeHost host, int timeout, TimeSpan? patience, params string[] values)
             {
                 Assert.True(SweepPlan.TryPlan(host.Control, values, out var steps, out var error), error);
-                Result = new SweepRun(host, ControlChange.ToCurrent(host.Control), steps, TimeSpan.FromSeconds(timeout),
+                Result = new SweepRun(host, ControlChange.ToCurrent(host.Control), host.View.LastEdit, steps, TimeSpan.FromSeconds(timeout),
                     () => Settled++, () => host.Clock, patience).Run();
                 Reply = JObject.Parse(Result.Reply("the-id", "Number Slider"));
             }
@@ -595,6 +607,103 @@ namespace Cordyceps.Tests
             Assert.Equal("not_restored", sweep.Restore);
             Assert.Equal(8m, host.Slider.Read().Number);
             Assert.Contains("set it to '8'", (string)sweep.Reply["restore"]["note"]);
+            Assert.Equal("8", (string)sweep.Reply["restore"]["holds"]);
+        }
+
+        [Fact]
+        public void AnEditElsewhereOnTheCanvas_StopsTheSweep_AndItsRowIsNotRead()
+        {
+            var host = new FakeHost(Slider(3m));
+            host.DuringSolve = n => { if (n == 2) host.View = new SweepView { LastEdit = Guid.NewGuid(), LastEditName = "Cordyceps: gh_wire connect" }; };
+            var sweep = Run(host, "1", "2", "4");
+            Assert.Equal("canvas_changed", sweep.Stopped);
+            Assert.Contains("'Cordyceps: gh_wire connect'", (string)sweep.Reply["stopped"]["message"]);
+            Assert.NotNull(sweep.Reply["steps"][0]["read"]);
+            Assert.Null(sweep.Reply["steps"][1]["read"]);
+            Assert.NotNull(sweep.Reply["steps"][1]["unread"]);
+            Assert.Equal(new[] { "4" }, sweep.NotRun);
+            AssertBackAt(3m, host, sweep);
+        }
+
+        [Fact]
+        public void AnEditBetweenPlanningAndTheFirstValue_StopsTheSweep_BeforeItSetsAnything()
+        {
+            // The side-effect check looked at the canvas as it was before that edit.
+            var host = new FakeHost(Slider(3m));
+            host.BeforeUiCall = () => host.View = new SweepView { LastEdit = Guid.NewGuid() };
+            host.Slider.OnWrite = _ => Assert.Fail("nothing may be written");
+            var sweep = Run(host, "1");
+            Assert.Equal("canvas_changed", sweep.Stopped);
+            Assert.Equal("not_needed", sweep.Restore);
+        }
+
+        [Fact]
+        public void AValueSomeoneElseSet_AfterAWriteThatThrew_IsKept()
+        {
+            var host = new FakeHost(Slider(3m));
+            int writes = 0;
+            host.Slider.OnWrite = _ => { if (++writes == 2) throw new InvalidOperationException("boom"); };
+            host.Poster = work => { host.Slider.Write(ControlState.OfNumber(8m)); work(); };
+            var sweep = Run(host, "1", "2");
+            Assert.Equal("failed", sweep.Stopped);
+            Assert.Equal("not_restored", sweep.Restore);
+            Assert.Equal(8m, host.Slider.Read().Number);
+        }
+
+        [Fact]
+        public void ASolveInProgress_StopsTheSweep_BeforeItSetsAnything()
+        {
+            // Setting an object in the middle of a solve makes Grasshopper show an error dialog.
+            var host = new FakeHost(Slider(3m)) { View = new SweepView { Solving = true } };
+            host.Slider.OnWrite = _ => Assert.Fail("nothing may be written");
+            var sweep = Run(host, "1");
+            Assert.Equal("busy", sweep.Stopped);
+            Assert.Equal("not_needed", sweep.Restore);
+        }
+
+        /// <summary>An over-budget solve behind a dialog, which lets queued work run in the middle of it.</summary>
+        private static (FakeHost Host, Sweep Sweep) OverBudgetBehindADialog()
+        {
+            var host = new FakeHost(Slider(3m)) { Ends = n => n == 1 ? new SolveOutcome(SolveState.OverBudget, 1000) : null };
+            host.DuringSolve = n => { if (n == 1) host.View = new SweepView { Solving = true }; };
+            return (host, new Sweep(host, 1, TimeSpan.FromMilliseconds(20), "1", "2"));
+        }
+
+        [Fact]
+        public void ARestoreReachedInTheMiddleOfASolve_WaitsForItsEnd()
+        {
+            var (host, sweep) = OverBudgetBehindADialog();
+            Assert.Equal("pending", sweep.Restore);
+            Assert.Equal(1m, host.Slider.Read().Number);
+            Assert.Equal(0, sweep.Settled);
+
+            host.View = new SweepView();
+            Assert.Single(host.Deferred)();
+            Assert.Equal(3m, host.Slider.Read().Number);
+            Assert.Equal(1, sweep.Settled);
+        }
+
+        [Fact]
+        public void APendingRestore_KeepsAValueSetMeanwhile()
+        {
+            var (host, sweep) = OverBudgetBehindADialog();
+            host.View = new SweepView();
+            host.Slider.Write(ControlState.OfNumber(8m));
+            Assert.Single(host.Deferred)();
+            Assert.Equal(8m, host.Slider.Read().Number);
+            Assert.Equal(1, sweep.Settled);
+            Assert.Contains(host.Logged, m => m.StartsWith("Sweep restore: not_restored") && m.Contains("'8'"));
+        }
+
+        [Fact]
+        public void APendingRestore_LeavesAClosedDocumentAlone()
+        {
+            var (host, sweep) = OverBudgetBehindADialog();
+            host.View = new SweepView { Open = false };
+            host.Slider.OnWrite = _ => Assert.Fail("a closed document must not be written to");
+            Assert.Single(host.Deferred)();
+            Assert.Equal(1, sweep.Settled);
+            Assert.Contains(host.Logged, m => m.StartsWith("Sweep restore: not_restored"));
         }
 
         [Fact]
@@ -619,6 +728,7 @@ namespace Cordyceps.Tests
             Assert.Equal(5m, host.Slider.Read().Number);
             Assert.Equal("not_restored", sweep.Restore);
             Assert.Contains("now holds '5'", (string)sweep.Reply["restore"]["note"]);
+            Assert.Equal("5", (string)sweep.Reply["restore"]["holds"]);
             Assert.Equal(50m, host.Result);
         }
 
