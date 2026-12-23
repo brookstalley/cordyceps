@@ -1400,11 +1400,9 @@ class Fake:
     @reads
     def gh_script__get(self, a):
         o = self.script(a["id"])
-        reply = {"success": True, "id": o.id, "name": o.nick, "source": o.source, "sourceLength": len(o.source), "sourceDiverged": False}
-        if o.kind.name == "C# Script" and "RunScript" not in o.source:
-            takes = ", ".join(f"{p['type']} {p['nick']}" for p in o.inputs)
-            reply.update(sourceDiverged=True, runningSource=f"private void RunScript({takes}, ref object a)\n{{\n{o.source}\n}}")
-        return reply
+        # As a live run showed: body-only C# runs as written, so there is no divergence and no
+        # RunScript signature to read the ports from.
+        return {"success": True, "id": o.id, "name": o.nick, "source": o.source, "sourceLength": len(o.source), "sourceDiverged": False}
 
     # ---- rhino ----
 
