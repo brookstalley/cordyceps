@@ -19,7 +19,8 @@ checks nobody was queued to run.
 - Held texts were corrected against the merged code: a bulk Rhino call with one stale id
   answers `success: false` (VRF-032 step 6); `target` with a shared id lists names, not files (VRF-036
   step 8); a bad base color on `material_create` keeps its older error text (CHANGELOG); and a slider reply
-  gives the fitted range and the stored value since the `expressions` track (VRF-027 steps 8 and 9).
+  gives the fitted range and the stored value since the `expressions` track (VRF-027 steps 8 and 9). The `canvas-followups` track changed what VRF-027 step 6
+  and VRF-031 steps 1 and 9 should see, so those steps say what the replies give now.
 - `scripts/smoke/vrf_map.py` lists the new entries' steps. No check covers them yet, so every one is marked
   as left for a person.
 - Each plan's held section, and the one in the `release-followups` fragment, now says it was applied.
@@ -28,8 +29,8 @@ checks nobody was queued to run.
   failed in a worktree that was never restored. Without it, a pool run and a local fallback in such a
   worktree both passed the whole suite. testament serves none of this suite's results from its cache, so nothing is lost there.
 
-Not included: the `expressions` track, which merged while this was being written, and
-`fix/canvas-followups`, which had not merged. Their entries wait for the next records commit.
+Not included: the entries of the `expressions` and `canvas-followups` tracks, which merged while this
+was being written. They are still held in those plans, for the next records commit.
 
 ## Consumer note
 none: records only; each track's own fragment holds its note

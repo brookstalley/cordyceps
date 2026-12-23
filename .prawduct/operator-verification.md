@@ -1088,8 +1088,8 @@ members and the four actions' calls into the shared loop are host code that has 
    `group_move` then replies without `notMoved`. Repeat with a slider deleted by hand.
 5. **Zero offset and clean group:** with a member absent, `group_move dx=0, dy=0` lists the same
    `notMoved` with no `undo`. On a group with none absent the reply has no `notMoved`.
-6. **Record, not pass or fail:** `group_move` a group whose member is another group: do the inner
-   group's components move? (`movedCount` counts the inner group today.)
+6. **A group inside a group:** `group_move` a group whose member is another group: the inner group's
+   components move too, `movedCount` counts objects only, and `nestedGroups` holds the inner group's id.
 7. **Per-entry replies:** `preview` and `enable` with `ids` holding a panel (no preview), the same
    panel again and a slider: per-id results, the repeat's error ending `which failed`,
    `changedCount` counting objects once. `delete ids=[x, x]` reports `succeeded:2` with one
@@ -1238,7 +1238,8 @@ v1.5.0 as "old": its `status` lists components only, so correct replies would lo
 1. **`outputs` on a grafted tree:** a Series of 12 numbers into a Number parameter with Graft on.
    `gh_inspect(action='outputs')` on the parameter matches the old reply exactly: `count: 12`,
    `branches: 12`, ten preview values in order, `truncated: true`. Repeat on a component whose output
-   holds a null: the null is in `count` and not in `preview`.
+   holds a null: the null is in `count` and not in `preview`, and the new reply adds `nulls`, which the
+   old one lacks.
 2. **`geometry` and `reports`:** `geometry` on a mesh, a curve and a point component, and `reports`
    with a Python script that prints several lines, match the old replies exactly.
 3. **`status`:** on a definition with an error, a warning, an unwired required input, a slider, a
@@ -1259,7 +1260,8 @@ v1.5.0 as "old": its `status` lists components only, so correct replies would lo
 9. **An object that throws (only if one is at hand):** a plugin component that throws from a member
    Grasshopper itself does not call while drawing. `status` lists it as `UNREADABLE` with its error
    and reports every other object; `trace` from an object it feeds lists it with `error`, and
-   `unread` names it; `outline` fails, naming it. A script component cannot stand in for this: its
+   `unread` names it; `outline` succeeds, lists it in `problems` as `unreadable: …` and names it in
+   `unread`. A script component cannot stand in for this: its
    exceptions become ordinary runtime errors. `gh_inspect(action='log')` has the exception with its
    stack at ERROR. If there is no such component, record the step as not run.
 10. **`trace` by name:** `trace` with a nickname, an 8-digit GUID prefix and a full GUID of one object

@@ -131,7 +131,7 @@ STEPS = {
             ("2", "an add with a range, value and decimals", "004.all checks the values; no check compares it with this entry's step"),
             ("3", "a refused config or set leaves the slider", NO_CHECK),
             ("4", "group_move names an absent member and succeeds", NO_CHECK + "; it also needs the undo key"),
-            ("5", "a zero offset and a clean group", NO_CHECK), ("6", "whether a group inside a group moves", RECORD),
+            ("5", "a zero offset and a clean group", NO_CHECK), ("6", "group_move moves what a nested group holds", NO_CHECK),
             ("7", "per-entry replies of preview, enable, delete and move", NO_CHECK),
             ("8", "an inverted range and a long bound", "it needs a script that sets the slider's bounds directly"),
             ("9", "what a slider holds for a value its decimals cannot show", RECORD)],
