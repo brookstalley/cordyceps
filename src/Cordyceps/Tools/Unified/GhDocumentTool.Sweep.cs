@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Cordyceps.Core;
 using Cordyceps.Core.Canvas;
 using Cordyceps.Core.DataTrees;
@@ -87,8 +88,10 @@ namespace Cordyceps.Tools.Unified
                 sideEffects = SweepEffects.Find(facts);
                 note = SweepPlan.UnfedNote(reads.Where(r => !solved.Contains(r.Object)).Select(r => r.Object.NickName).Distinct().ToList());
 
-                // The switches alone: the watcher is asked when the first solve is scheduled.
-                refusal = SweepPlan.SolverRefusal(SolvePolicy.Refusal(doc.Enabled, GH_Document.EnableSolutions), doc.Enabled);
+                // The only place the sweep may start the watcher. A bridge component is here to answer
+                // this call; later, the last one can have gone.
+                refusal = SweepPlan.SolverRefusal(
+                    SolvePolicy.Refusal(doc.Enabled, GH_Document.EnableSolutions, () => SolutionWatcher.EnsureWatched(doc)), doc.Enabled);
                 if (refusal != null)
                     return refusal;
 
@@ -123,7 +126,7 @@ namespace Cordyceps.Tools.Unified
                 SweepGate.Shared.Leave();
                 host.StopWatching();
             }
-            return new SweepRun(host, original, lastEdit, steps, TimeSpan.FromSeconds(timeoutSeconds), Settled)
+            return new SweepRun(host, original, lastEdit, steps, TimeSpan.FromSeconds(timeoutSeconds), Settled, restoring: SweepGate.Shared.Restoring)
                 .Run()
                 .Reply(host.ControlId.ToString(), host.ControlType, sideEffects, note);
         }
@@ -270,6 +273,8 @@ namespace Cordyceps.Tools.Unified
 
             public void Post(Action work) => RhinoApp.InvokeOnUiThread(work);
 
+            public void After(TimeSpan delay, Action work) => Task.Delay(delay).ContinueWith(_ => work(), TaskScheduler.Default);
+
             // Not Post: on the UI thread InvokeOnUiThread runs the work at once.
             public void WhenIdle(Action work)
             {
@@ -310,11 +315,13 @@ namespace Cordyceps.Tools.Unified
 
             public SweepSolve Solve()
             {
-                var scheduling = SolveCoordinator.Schedule(_doc, expireAll: false);
+                var scheduling = SolveCoordinator.Schedule(_doc, expireAll: false, startWatcher: false);
                 return scheduling.Refusal != null
                     ? SweepSolve.RefusedWith(new SolveOutcome(scheduling.Refusal.Value, elapsedMs: 0, documentEnabled: scheduling.DocumentEnabled))
                     : SweepSolve.Scheduled(budget => _tool.AwaitSolve(scheduling, budget));
             }
+
+            public void SolveUnwatched() => SolveCoordinator.ScheduleUnwatched(_doc);
 
             // An object that throws is that entry's error: the caller asked for the others too.
             public JArray Read() => new JArray(_reads.Select(read => NodeRead.Try(() => ReadOne(read), ex =>

@@ -31,8 +31,14 @@ empty). A third is canvas content: `gh_document sweep` sets its control outside 
 is one UI call, and a whole sweep in one UI call would hold Rhino and the document lock through every
 solve; an edit per value would leave up to 51 undo steps that together change nothing, each clearing
 the human's redo list. The sweep puts the control back itself, after a throw as after any other end
-(`Core/SweepPlan.cs`), and stops when the undo list shows that anyone else edited the canvas. What that
-costs: a control that could not be put back has no undo step, only the value in the reply; undoing a
+(`Core/SweepPlan.cs`), and stops when the undo list shows that anyone else edited the canvas. Some
+changes leave no undo step, so it also listens to Grasshopper's `SolutionExpired` on the control and on
+everything that feeds what is read, outside its own changes (`Core/SweepWatch.cs`). The same signal shows
+results that go on changing after their solve. An object that would show another value's result, such as
+a Data Dam that does not pass data on, is refused before the sweep starts: an agent reads the rows with
+nobody checking, so a wrong one is worse than none. The restore runs from Rhino's UI queue, which drops
+what is queued behind a callback that throws, so it is queued again until it has run, and the next sweep
+tries it first. What setting the control outside `Edit` costs: a control that could not be put back has no undo step, only the value in the reply; undoing a
 change someone made to that control during the sweep brings back the value being tried, not the
 original; and a file saved during a sweep holds the value being tried. The sweep does not mark the
 document modified, so closing Rhino during one leaves the saved file as it was.

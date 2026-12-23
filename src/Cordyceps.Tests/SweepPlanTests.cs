@@ -111,6 +111,22 @@ namespace Cordyceps.Tests
 
             public bool WaitsForIdle => _idle.Count > 0;
 
+            /// <summary>What was asked for later, with its delay. Runs only when a test says so.</summary>
+            public Queue<(TimeSpan Delay, Action Work)> Later { get; } = new Queue<(TimeSpan, Action)>();
+
+            public void After(TimeSpan delay, Action work) => Later.Enqueue((delay, work));
+
+            public int UnwatchedSolves { get; private set; }
+
+            public void SolveUnwatched()
+            {
+                Assert.True(_onUi);
+                UnwatchedSolves++;
+            }
+
+            /// <summary>Something else that runs on Rhino's UI thread, such as the start of another sweep.</summary>
+            public void OnUi(Action work) => RunOnUi(work);
+
             public void Post(Action work)
             {
                 if (Poster != null) Poster(() => RunOnUi(work));
@@ -186,10 +202,16 @@ namespace Cordyceps.Tests
         private sealed class Sweep
         {
             public Sweep(FakeHost host, int timeout, TimeSpan? patience, params string[] values)
+                : this(host, timeout, patience, null, values)
             {
+            }
+
+            public Sweep(FakeHost host, int timeout, TimeSpan? patience, SweepGate gate, string[] values)
+            {
+                if (gate != null) host.OnUi(() => Assert.True(gate.TryEnter("Width", out _)));
                 Assert.True(SweepPlan.TryPlan(host.Control, values, out var steps, out var error), error);
                 Result = new SweepRun(host, ControlChange.ToCurrent(host.Control), host.View.LastEdit, steps, TimeSpan.FromSeconds(timeout),
-                    () => Settled++, () => host.Clock, patience).Run();
+                    () => { Settled++; gate?.Leave(); }, () => host.Clock, patience, gate == null ? null : gate.Restoring).Run();
                 Reply = JObject.Parse(Result.Reply("the-id", "Number Slider"));
             }
 
@@ -910,6 +932,131 @@ namespace Cordyceps.Tests
             Assert.Equal(3m, host.Slider.Read().Number);
             Assert.Equal(1, sweep.Settled);
             Assert.False(host.WaitsForIdle);
+        }
+
+        /// <summary>
+        /// A sweep whose queued restore Rhino dropped, as it does when another callback in the same
+        /// batch throws. What is queued after that arrives.
+        /// </summary>
+        private static (FakeHost Host, Sweep Sweep) LostRestore(SweepGate gate = null)
+        {
+            var host = new FakeHost(Slider(3m));
+            host.Poster = _ => { };
+            var sweep = new Sweep(host, 1, TimeSpan.FromMilliseconds(20), gate, new[] { "1" });
+            Assert.Equal("pending", sweep.Restore);
+            Assert.Equal(1m, host.Slider.Read().Number);
+            host.Poster = null;
+            return (host, sweep);
+        }
+
+        [Fact]
+        public void ALostRestore_IsAskedForAgain_AndThenLeftAlone()
+        {
+            var (host, sweep) = LostRestore();
+            var (delay, again) = host.Later.Dequeue();
+            Assert.Equal(SweepRun.FirstRetry, delay);
+            again();
+            Assert.Equal(3m, host.Slider.Read().Number);
+            Assert.Equal(1, sweep.Settled);
+            Assert.Contains(host.Logged, m => m.StartsWith($"Sweep restore {Token(sweep)}: restored"));
+
+            // The try after that finds it done, sets nothing and ends the chain.
+            host.Slider.Write(ControlState.OfNumber(8m));
+            host.Later.Dequeue().Work();
+            Assert.Equal(8m, host.Slider.Read().Number);
+            Assert.Equal(1, sweep.Settled);
+            Assert.Empty(host.Later);
+        }
+
+        [Fact]
+        public void ARestoreThatKeepsGettingLost_IsTriedForever_AtGrowingGaps()
+        {
+            var (host, _) = LostRestore();
+            int tries = 0;
+            host.Poster = _ => { if (++tries == 2) throw new InvalidOperationException("closing"); };
+            var gaps = new List<double>();
+            for (int i = 0; i < 8; i++)
+            {
+                var (delay, again) = host.Later.Dequeue();
+                gaps.Add(delay.TotalSeconds);
+                again();
+            }
+            Assert.Equal(new[] { 1d, 2, 4, 8, 16, 30, 30, 30 }, gaps);
+            Assert.Equal(8, tries);
+            Assert.Contains(host.Errors, m => m.Contains("could not be queued again"));
+        }
+
+        [Fact]
+        public void ALostRestore_KeepsAValueSetMeanwhile()
+        {
+            var (host, sweep) = LostRestore();
+            host.Slider.Write(ControlState.OfNumber(8m));
+            host.Later.Dequeue().Work();
+            Assert.Equal(8m, host.Slider.Read().Number);
+            Assert.Contains(host.Logged, m => m.StartsWith($"Sweep restore {Token(sweep)}: not_restored"));
+        }
+
+        [Fact]
+        public void TheNextSweep_DoesALostRestoreFirst_AndIsLetIn()
+        {
+            var gate = new SweepGate();
+            var (host, sweep) = LostRestore(gate);
+            host.OnUi(() =>
+            {
+                Assert.True(gate.TryEnter("Height", out var error), error);
+                // Before the new sweep reads what its control holds.
+                Assert.Equal(3m, host.Slider.Read().Number);
+            });
+            Assert.Equal(1, sweep.Settled);
+
+            // The dropped try arriving after all, or the timer's, must not let a third sweep in.
+            host.Later.Dequeue().Work();
+            Assert.Equal(1, sweep.Settled);
+            host.OnUi(() => Assert.False(gate.TryEnter("Depth", out _)));
+        }
+
+        [Fact]
+        public void TheNextSweep_IsRefused_WhileASolveKeepsTheRestoreWaiting()
+        {
+            var gate = new SweepGate();
+            var (host, _) = LostRestore(gate);
+            host.View = new SweepView { Solving = true };
+            host.OnUi(() =>
+            {
+                Assert.False(gate.TryEnter("Height", out var error));
+                Assert.Contains("'Width' has not put its control back yet", error);
+                Assert.Contains("the new call puts it back first", error);
+            });
+            Assert.Equal(1m, host.Slider.Read().Number);
+
+            host.View = new SweepView();
+            host.OnUi(() => Assert.True(gate.TryEnter("Height", out _)));
+            Assert.Equal(3m, host.Slider.Read().Number);
+        }
+
+        [Fact]
+        public void TriesInTheMiddleOfASolve_WaitForIdleOnce()
+        {
+            var (host, sweep) = OverBudgetBehindADialog();
+            host.Later.Dequeue().Work();
+            host.Later.Dequeue().Work();
+            host.View = new SweepView();
+            host.Idle();
+            Assert.False(host.WaitsForIdle);
+            Assert.Equal(3m, host.Slider.Read().Number);
+            Assert.Equal(1, sweep.Settled);
+        }
+
+        [Fact]
+        public void WithNobodyToWatchTheLastSolve_TheOriginalValueIsStillSolved()
+        {
+            // The last Cordyceps component was removed after the last value was read.
+            var host = new FakeHost(Slider(3m)) { Refuses = n => n == 2 ? new SolveOutcome(SolveState.NotWatched) : null };
+            var sweep = Run(host, "1");
+            AssertBackAt(3m, host, sweep);
+            Assert.Equal(1, host.UnwatchedSolves);
+            Assert.Equal("scheduled", (string)sweep.Reply["restore"]["solve"]["state"]);
+            Assert.NotNull(sweep.Reply["warning"]);
         }
 
         [Fact]

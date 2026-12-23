@@ -104,10 +104,15 @@ namespace Cordyceps.Core
         /// adopted document that is no longer the active canvas document (<see cref="WatchAdoption"/>),
         /// so at most two are held: the one being scheduled and the one on the canvas.</para>
         /// </summary>
-        public static bool EnsureWatched(GH_Document document)
+        /// <param name="document">The document about to solve.</param>
+        /// <param name="start">
+        /// False for work that can outlive the last bridge component: starting the watcher then would
+        /// leave handlers that nothing removes.
+        /// </param>
+        public static bool EnsureWatched(GH_Document document, bool start = true)
         {
             if (document == null) return false;
-            Start();
+            if (start) Start();
             lock (_gate)
             {
                 if (!_started) return false;

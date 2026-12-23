@@ -78,7 +78,10 @@ namespace Cordyceps.Core
         /// schedule) erases the schedule and solves what was expired here; its end answers the
         /// ticket, which is the right answer.</para>
         /// </summary>
-        public static SolveScheduling Schedule(GH_Document doc, bool expireAll)
+        /// <param name="doc">The document to solve.</param>
+        /// <param name="expireAll">Recompute everything.</param>
+        /// <param name="startWatcher">False when the caller can outlive the last bridge component (<see cref="SolutionWatcher.EnsureWatched"/>).</param>
+        public static SolveScheduling Schedule(GH_Document doc, bool expireAll, bool startWatcher = true)
         {
             if (doc == null) throw new ArgumentNullException(nameof(doc));
 
@@ -87,7 +90,7 @@ namespace Cordyceps.Core
             // document; a solve whose end could not be seen is not scheduled at all, because the
             // only thing a waiter could ever report about it is a spent budget.
             var refusal = SolvePolicy.Refusal(doc.Enabled, GH_Document.EnableSolutions,
-                watching: () => SolutionWatcher.EnsureWatched(doc));
+                watching: () => SolutionWatcher.EnsureWatched(doc, startWatcher));
             if (refusal != null)
             {
                 if (refusal == SolveState.NotWatched)
@@ -112,6 +115,13 @@ namespace Cordyceps.Core
             doc.ScheduleSolution(ScheduleDelayMs);
             return SolveScheduling.Scheduled(ticket);
         }
+
+        /// <summary>
+        /// Schedule a solve of what is expired in <paramref name="doc"/> without a ticket: nobody will
+        /// be told when it ends. For a caller that must leave the canvas computed after the last bridge
+        /// component, and the watcher with it, has gone. UI thread only.
+        /// </summary>
+        public static void ScheduleUnwatched(GH_Document doc) => doc.ScheduleSolution(ScheduleDelayMs);
 
         /// <summary>
         /// Wait for <paramref name="ticket"/> for at most <paramref name="budget"/>. Must NOT be

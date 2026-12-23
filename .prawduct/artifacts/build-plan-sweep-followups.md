@@ -101,6 +101,11 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
    Cordyceps component has gone still schedules its solve, and reports it as `scheduled`.
 7. (7, delegate) A document's running solve and last finished solve are one immutable record, swapped
    whole. Why not a re-read and retry: see requirement 7.
+8. (1, delegate, mid-build) What gives nothing until it is enabled, triggered or clicked (a disabled
+   object, a trigger that locks its targets, Make2D set to manual) is not refused. Why: it reads as
+   empty, which is the definition's true result, and the help says so.
+9. (2, delegate, mid-build) The help said a change to referenced Rhino geometry is not noticed. It
+   expires the parameter that holds it, so now it is.
 - **Stated in the help as not noticed:** a panel told to stream to a file during the sweep; a dam inside a
   cluster; what is reached without a wire.
 - **Tradeoff accepted:** Grasshopper raises the expiry signal for some changes that alter nothing (a
@@ -111,6 +116,60 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
 Every rule and the run are tested host-free. That Grasshopper raises the signal, and only then, is read,
 not run: a component that expires itself after every solve for no reason would stop each sweep that
 reads through it. The live checks are in the held section.
+
+## Held for the wave records commit
+
+The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.md` or
+`.prawduct/operator-verification.md`, because parallel pull requests that append to them collide; it
+applies the text below in one records commit after the wave.
+
+**CHANGELOG, under Added.** This replaces the sweep bullet held in
+`.prawduct/artifacts/build-plan-sweep.md`, which this branch makes inaccurate:
+
+- **`gh_document(action='sweep')`: try several values of one control in one call** - Sets a slider, toggle, value list, panel or Expression component to each of up to 50 `values`, solves, and returns one row per value with the solve's outcome and the outputs named in `read`. The control is then put back to what it held, however the sweep ended, and `restore.state` says so (`restored`, `pending`, `not_restored`, `not_needed`). `timeout` (1-300 s, default 30) covers the whole sweep; values there was no time for are listed in `notRun`. An aborted or over-budget solve or a change of tab stops the sweep, and `stopped` says why; a value someone else set on the control is kept. Any canvas edit stops it too (`canvas_changed`), and so does a change that leaves no undo step to something that feeds what is read, such as a slider being dragged or the Remote Control Panel. Something that goes on computing after its solve, such as a trigger or a running Kangaroo solver, stops it as `recomputed`. Rhino and other calls keep working between values. When a script, a cluster, a component that is not Grasshopper's own, or one that writes files or Rhino objects is wired downstream, the sweep is refused and names them, unless `allowSideEffects=true`. When a Data Dam not set to Always, a Data Signal or a Data Recorder lies between the control and what is read, the sweep is refused and `heldBack` names it, because a row could show another value's result. The checks follow wires only; the action's help lists what they cannot see. A sweep records no undo step (#97)
+
+**CHANGELOG, under Fixed:**
+
+- **A call that waits for a solve no longer reports an earlier one** - When one solve was followed at once by another, and that one ended just as Cordyceps looked, `recompute`, `solver` or `revert` could answer with the outcome of the first, such as `completed` when the second was aborted
+
+**Operator verification.** Runs beside the sweep's own entry, whose steps all still hold:
+
+## VRF-NNN — sweep-followups Chunks 01-03 — a sweep's rows are true, and its restore cannot be lost
+
+**Status:** pending
+**Added:** 2026-12-22 (sweep-followups)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use a saved canvas with a
+slider `W` (0 to 10, at 3) and a slider `B` (0 to 10, at 10) feeding a Multiplication `M`, and a
+Python script `S` that can be wired to `W` and sleeps for a time you can edit. Run it with the steps
+of the sweep's own entry.
+
+**Why this needs a human:** the rules are tested against a fake Grasshopper. That the real one says
+when an object expires, for these edits and not for the sweep's own, was read in decompiled source.
+
+**Verify:**
+
+1. **No false stop:** sweep `W` over five values reading `M`, then with a script, a cluster and a
+   plugin's component in between (`allowSideEffects=true`). None stops with `canvas_changed` or
+   `recomputed`. **This is the step most worth doing:** a component that expires itself after every
+   solve would make the sweep useless for definitions that hold it.
+2. **Data Dam:** put a Data Dam set to Never between `W` and `M`. The sweep reading `M` is refused and
+   `heldBack` names the dam; so it is at 1 second, and with `allowSideEffects=true`. Set to Always, it
+   runs. Reading an object before the dam runs too. Repeat with a Data Recorder, on and off.
+3. **Edits without an undo step:** with `S` on `W` sleeping 1 s and `allowSideEffects=true`, sweep ten
+   values reading `M`. During it, in turn: keep dragging `B`, having begun before the call; change `B`
+   in the Remote Control Panel; press a Button wired into `M`; move a Rhino object that feeds what is
+   read. Each stops with `canvas_changed` naming the object, and `W` is back at 3.
+4. **Something that goes on computing:** read a Kangaroo solver that `W` feeds, and then `M` with a
+   Trigger on it at 500 ms. Each stops with `recomputed`.
+5. **Waiting for Rhino:** start a long bake or capture from another client, and at once a sweep with
+   `timeout=2`: `stopped.reason` is `out_of_time`, not `not_started`.
+6. **Spelling:** a value list with items "1.0" and "2.0", `values='[1.0, 2.0]'`: both run.
+7. **A lost restore:** `S` sleeping 10 s, `timeout=3`. While it solves, have a script on another thread
+   call `RhinoApp.InvokeOnUiThread` with a function that throws, before the reply arrives. The reply is
+   `pending`; within half a minute of the solve's end `W` is at 3 and the log has the named line. Repeat
+   and sweep again as soon as `solving` is false: it is let in, and `original` is 3.
+8. **Removing the bridge:** delete the Cordyceps component during a sweep. `W` goes back to 3 and `M`
+   shows 30. Undo the deletion: calls work again.
 
 ## Status
 

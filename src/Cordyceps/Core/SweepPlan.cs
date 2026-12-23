@@ -333,19 +333,36 @@ namespace Cordyceps.Core
         public static readonly SweepGate Shared = new SweepGate();
 
         private string _running;
+        private Action _putBack;
 
-        /// <summary>True when the caller may sweep and must call <see cref="Leave"/>; otherwise why not.</summary>
+        /// <summary>
+        /// True when the caller may sweep and must call <see cref="Leave"/>; otherwise why not. A
+        /// restore that is still waiting is tried here first, so one that Rhino dropped cannot keep
+        /// every later sweep out. UI thread only.
+        /// </summary>
         public bool TryEnter(string control, out string error)
         {
+            Volatile.Read(ref _putBack)?.Invoke();
             var other = Interlocked.CompareExchange(ref _running, control ?? string.Empty, null);
-            error = other == null
-                ? null
-                : $"Nothing was changed. A sweep of '{other}' is still running, or is waiting for a solve to end so that it can put its control back. "
-                  + "Poll gh_inspect(action='connection') until solving is false, then call again.";
+            error = other == null ? null
+                : Volatile.Read(ref _putBack) == null
+                    ? $"Nothing was changed. A sweep of '{other}' is still running. Wait for its reply, then call again."
+                    : $"Nothing was changed. A sweep of '{other}' has not put its control back yet, because Grasshopper is in the middle of a solve. "
+                      + "Poll gh_inspect(action='connection') until solving is false, then call again: the new call puts it back first.";
             return other == null;
         }
 
-        public void Leave() => Interlocked.Exchange(ref _running, null);
+        /// <summary>
+        /// The sweep that is in has set its last value, and <paramref name="putBack"/> puts its control
+        /// back if it can do so now. It may be called more than once, on the UI thread.
+        /// </summary>
+        public void Restoring(Action putBack) => Volatile.Write(ref _putBack, putBack);
+
+        public void Leave()
+        {
+            Volatile.Write(ref _putBack, null);
+            Interlocked.Exchange(ref _running, null);
+        }
     }
 
     /// <summary>A solve the host was asked for: refused at once, or one to wait for.</summary>
@@ -421,8 +438,15 @@ namespace Cordyceps.Core
         /// <summary>Run <paramref name="work"/> on the UI thread under the document lock, and wait for it.</summary>
         void OnUiThread(Action work);
 
-        /// <summary>Queue <paramref name="work"/> for the UI thread and return without waiting.</summary>
+        /// <summary>
+        /// Queue <paramref name="work"/> for the UI thread and return without waiting. Rhino can drop
+        /// it: it runs what is queued as one batch, and a callback that throws, anyone's, loses the
+        /// ones behind it.
+        /// </summary>
         void Post(Action work);
+
+        /// <summary>Run <paramref name="work"/> once <paramref name="delay"/> has passed, off the UI thread.</summary>
+        void After(TimeSpan delay, Action work);
 
         /// <summary>
         /// Run <paramref name="work"/> on the UI thread the next time Rhino is idle, never before
@@ -436,8 +460,17 @@ namespace Cordyceps.Core
         /// <summary>Mark the control, and so everything downstream, to be recomputed. UI thread only.</summary>
         void Expire();
 
-        /// <summary>Schedule a solve of what is expired. UI thread only.</summary>
+        /// <summary>
+        /// Schedule a solve of what is expired. Refused as <see cref="SolveState.NotWatched"/> when
+        /// nothing listens for its end any more. UI thread only.
+        /// </summary>
         SweepSolve Solve();
+
+        /// <summary>
+        /// Schedule a solve that nobody will be told the end of, for when the last Cordyceps component
+        /// is gone and the canvas must still not be left with empty results. UI thread only.
+        /// </summary>
+        void SolveUnwatched();
 
         /// <summary>The objects the caller asked to read, as they are now. UI thread only.</summary>
         JArray Read();
@@ -596,11 +629,18 @@ namespace Cordyceps.Core
         /// </summary>
         public static readonly TimeSpan LeastStep = TimeSpan.FromMilliseconds(250);
 
+        /// <summary>When the restore is first asked for again; each gap after that is twice as long.</summary>
+        public static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
+
+        /// <summary>The longest gap between two tries at the restore.</summary>
+        public static readonly TimeSpan LongestRetry = TimeSpan.FromSeconds(30);
+
         private readonly ISweepHost _host;
         private readonly ControlChange _original;
         private readonly IReadOnlyList<SweepStep> _steps;
         private readonly TimeSpan _timeout;
         private readonly Action _settled;
+        private readonly Action<Action> _restoring;
         private readonly Func<TimeSpan> _elapsed;
         private readonly TimeSpan _patience;
 
@@ -625,6 +665,9 @@ namespace Cordyceps.Core
         // The canvas shows _held, solved.
         private bool _solved;
 
+        // The restore has run, or never will. Set on the UI thread, except when it could not be queued.
+        private volatile bool _restoreRan;
+
         // Something the control feeds recomputed after the last results were read.
         private SweepStop _unsettled;
 
@@ -636,13 +679,15 @@ namespace Cordyceps.Core
         /// <param name="settled">Called once, when the sweep will not touch the control again; that can be after <see cref="Run"/> returns.</param>
         /// <param name="elapsed">Time since the sweep began; defaults to a stopwatch.</param>
         /// <param name="patience">Defaults to <see cref="RestorePatience"/>.</param>
+        /// <param name="restoring">Given the restore before it is queued, for someone else to try it too: <see cref="SweepGate.Restoring"/>.</param>
         public SweepRun(ISweepHost host, ControlChange original, Guid lastEdit, IReadOnlyList<SweepStep> steps, TimeSpan timeout,
-            Action settled, Func<TimeSpan> elapsed = null, TimeSpan? patience = null)
+            Action settled, Func<TimeSpan> elapsed = null, TimeSpan? patience = null, Action<Action> restoring = null)
         {
             _host = host ?? throw new ArgumentNullException(nameof(host));
             _original = original ?? throw new ArgumentNullException(nameof(original));
             _steps = steps ?? throw new ArgumentNullException(nameof(steps));
             _settled = settled ?? throw new ArgumentNullException(nameof(settled));
+            _restoring = restoring ?? (_ => { });
             _timeout = timeout;
             _patience = patience ?? RestorePatience;
             if (elapsed == null)
@@ -858,6 +903,9 @@ namespace Cordyceps.Core
         /// over-budget solve still holds the UI thread, and the queued work runs when it ends, after
         /// this call has answered. It looks at the document and the control when it runs, not when it
         /// is queued, so a value set meanwhile is kept and no other document is touched.
+        ///
+        /// <para>Rhino can drop queued work, so it is asked for again until it has run, and a later
+        /// sweep tries it too. Whoever comes first does it; the others then find it done.</para>
         /// </summary>
         private SweepRestore Restore()
         {
@@ -868,8 +916,10 @@ namespace Cordyceps.Core
             }
 
             var done = new TaskCompletionSource<SweepRestore>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool waitsForIdle = false;
             void Attempt()
             {
+                if (_restoreRan) return;
                 SweepRestore result;
                 try
                 {
@@ -878,13 +928,21 @@ namespace Cordyceps.Core
                     // raises none, and the end of a solve nested in another is not the end.
                     if (_host.Look().Solving)
                     {
-                        _host.WhenIdle(Attempt);
+                        if (waitsForIdle) return;
+                        waitsForIdle = true;
+                        _host.WhenIdle(() =>
+                        {
+                            waitsForIdle = false;
+                            Attempt();
+                        });
                         return;
                     }
+                    _restoreRan = true;
                     result = PutBack();
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- runs from Rhino's message queue, where a throw would reach Rhino itself; the failure is logged and answered instead
                 {
+                    _restoreRan = true;
                     _host.LogError($"Sweep restore failed: {ex}");
                     result = NotRestored($"putting it back failed: {ex.Message} {SetBack}", holds: NodeRead.Try(() => _host.Control.Read(), _ => null));
                 }
@@ -893,21 +951,39 @@ namespace Cordyceps.Core
                 done.TrySetResult(result);
             }
 
+            void TryAgainIn(TimeSpan gap) => _host.After(gap, () =>
+            {
+                if (_restoreRan) return;
+                try
+                {
+                    _host.Post(Attempt);
+                }
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- runs on a timer, where a throw would be lost; the next try follows either way
+                {
+                    _host.LogError($"Sweep restore {_token} could not be queued again: {ex}");
+                }
+                TryAgainIn(gap + gap < LongestRetry ? gap + gap : LongestRetry);
+            });
+
+            _restoring(Attempt);
             try
             {
                 _host.Post(Attempt);
             }
             catch (Exception ex) // prawduct:allow prawduct/broad-except -- the queue refused the work (Rhino is closing), so nothing more can be done but say so
             {
+                _restoreRan = true;
                 _host.LogError($"Sweep restore could not be queued: {ex}");
                 _settled();
                 return NotRestored($"Rhino did not accept the work of putting it back: {ex.Message} {SetBack}");
             }
 
+            TryAgainIn(FirstRetry);
             var patience = Remaining > _patience ? Remaining : _patience;
             if (!done.Task.Wait(patience))
                 return new SweepRestore(SweepRestoreState.Pending,
-                    $"Rhino is still busy, usually with the solve, so the control has not been put back yet. That happens when Rhino is free, unless someone sets the control first. Do not change the control before then: poll gh_inspect(action='connection') until solving is false, then read the line 'Sweep restore {_token}' in gh_inspect(action='log'), which says what became of it. Until that line is there, it has not happened.");
+                    $"Rhino is still busy, usually with the solve, so the control has not been put back yet. That happens when Rhino is free, unless someone sets the control first. Do not change the control before then: poll gh_inspect(action='connection') until solving is false, then read the line 'Sweep restore {_token}' in gh_inspect(action='log'), which says what became of it. Until that line is there, it has not happened. "
+                    + $"It is tried again at least every {LongestRetry.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s, and first thing in the next sweep. If the line is still missing a minute after solving turned false, Rhino is not answering: ask the human to look at it.");
 
             var restore = done.Task.Result;
             restore.Solve = WaitForOriginal(restore.Scheduled);
@@ -971,7 +1047,14 @@ namespace Cordyceps.Core
             {
                 _host.Watch.Own(_host.Expire);
                 if (view.FocusError == null)
+                {
                     solve = _host.Solve();
+                    if (solve.Refused?.State == SolveState.NotWatched)
+                    {
+                        _host.SolveUnwatched();
+                        solve = SweepSolve.RefusedWith(new SolveOutcome(SolveState.Scheduled));
+                    }
+                }
                 else
                     note = Join(note, "Its results can still be those of a swept value: the document is not the one calls may work on now, so it was not solved. It recomputes when its tab is focused again, or with its next solve.");
             }
