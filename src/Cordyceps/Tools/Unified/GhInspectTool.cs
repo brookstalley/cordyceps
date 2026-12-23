@@ -35,6 +35,7 @@ namespace Cordyceps.Tools.Unified
                         "Use this when a call times out or goes quiet: it is the only action guaranteed to answer.",
                         "rhino.ui='blocked' + grasshopper.solving=true means BUSY — wait and retry.",
                         "rhino.modal_inferred=true means a modal dialog is open in Rhino and only a human can clear it — stop retrying and say so.",
+                        "grasshopper.target appears only while work is pinned to one document (gh_document(action='target')): {name, id, file_path, focused_matches, hint}. focused_matches=false means calls that use a Grasshopper document are being refused; the hint says what to do. It is null while the UI thread is blocked, because the focus is read from the last heartbeat, and it cannot see that an open copy shares the pinned id.",
                         "Every other tool response already carries a compact 'status' block; use this action when you need the full picture or the last call returned nothing."
                     }
                 },
@@ -216,7 +217,10 @@ namespace Cordyceps.Tools.Unified
         /// Keep it that way — a probe that can block is not a probe.
         /// </summary>
         private string ActionConnection()
-            => StatusEnvelope.ProbeResult(SolverState.Shared.Derive());
+        {
+            var status = SolverState.Shared.Derive();
+            return StatusEnvelope.ProbeResult(status, DocumentTarget.ProbeField(DocumentPin.Shared.Current, status));
+        }
 
         private string ActionStatus(string category)
         {

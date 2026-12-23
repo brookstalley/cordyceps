@@ -86,11 +86,15 @@ Contracts: the MCP surface is in `api-contract.md`; host behaviours are in `boun
   human. The coordination rule is that every Cordyceps write happens on the UI thread (so it never
   interleaves with a human gesture mid-step) and is one undo step the human can reverse.
 - **Tools act on whichever canvas tab is focused.** The `status.document` field in every reply names
-  the document a call acted on, so the client can detect that the human switched tabs.
+  the document a call acted on, so the client can detect that the human switched tabs. A client that
+  must not follow a switch pins one document (`gh_document(action='target')`), and a call made while
+  another is focused is refused. `GrasshopperContext` is the only way a tool reaches the focused
+  document or the canvas, and it asks the pin (`Core/DocumentPin.cs`) first; a test over the source
+  (`DocumentGateGuardTests`) fails on a tool that reads them directly.
 - **Read-after-write:** a reply reflects the document after the call's own change. Solved outputs
   do not: an edit schedules a solve and returns before it runs, so a client reads computed results
   only after `gh_document(action='recompute')` (which waits) or a later solve.
-- **Process-lifetime state** (snapshots, debug log, solver state) is in memory and dies with Rhino.
+- **Process-lifetime state** (snapshots, document pin, debug log, solver state) is in memory and dies with Rhino.
   Ownership of each is in `data-model.md`.
 
 ## Failure Modes & Resilience
