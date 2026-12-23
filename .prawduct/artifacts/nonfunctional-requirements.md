@@ -60,7 +60,7 @@ change is needed for adoption. What growth does raise is the cost of a regressio
   a busy or wedged host is reported in every reply's `status` block, with whether a human must act
   (`modal_inferred`).
 - **Nothing is lost when Cordyceps fails.** The documents are the user's; every Grasshopper edit is
-  one undo step and a failing call rolls back. In-memory snapshots and the debug log are lost on a
+  one undo step (a `sweep` puts its control back instead) and a failing call rolls back. In-memory snapshots and the debug log are lost on a
   Rhino restart; that is accepted.
 
 ## Compatibility

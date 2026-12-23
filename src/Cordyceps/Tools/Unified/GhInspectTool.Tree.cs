@@ -136,9 +136,8 @@ namespace Cordyceps.Tools.Unified
         private static List<JObject> DescribeTrees(TreeRead read, TreeRequest request, string solverOffReason, bool lastSolutionAborted)
         {
             var described = new List<(JObject Tree, LabeledTree Labeled)>();
-            // The level and its messages come from the shared health rule, as status and outline read
-            // them. It is the owner's, so it is the same for every port.
-            var health = CanvasReader.Health(read.Owner);
+            // The owner's, so it is the same for every port.
+            var message = DataTreeReader.MessageOf(read.Owner);
             foreach (var port in read.Ports)
             {
                 var branches = DataTreeReader.ReadBranches(port.VolatileData);
@@ -154,27 +153,15 @@ namespace Cordyceps.Tools.Unified
                     ["type"] = port.TypeName
                 };
 
-                var state = OwnerStateOf(read.Owner);
+                var state = DataTreeReader.StateOf(read.Owner);
                 if (state != OwnerState.Computed)
                     tree["solved"] = false;
 
                 foreach (var kv in TreeSummary.Describe(branches, request.MaxRuns))
                     tree[kv.Key] = kv.Value;
 
-                // A warning or error on the owner usually explains an empty or odd tree. Messages that
-                // could not be read are said to be, or the tree would look like a healthy owner's.
-                var levelName = health.Status switch
-                {
-                    HealthStatus.Error => "Error",
-                    HealthStatus.Warning => "Warning",
-                    HealthStatus.Unreadable => "Messages could not be read",
-                    _ => null
-                };
-                if (levelName != null)
-                {
-                    var text = TreeStatusText.FormatMessage(levelName, health.Messages.ToList());
-                    if (text != null) tree["message"] = text;
-                }
+                // A warning or error on the owner usually explains an empty or odd tree.
+                if (message != null) tree["message"] = message;
 
                 var note = TreeStatusText.OwnerNote(state, solverOffReason, lastSolutionAborted);
                 if (note != null) tree["note"] = note;
@@ -198,17 +185,5 @@ namespace Cordyceps.Tools.Unified
 
         private static string PortLabel(IGH_Param port)
             => port.NickName == port.Name ? port.Name : $"{port.NickName} ({port.Name})";
-
-        private static OwnerState OwnerStateOf(IGH_ActiveObject owner)
-        {
-            if (owner.Locked) return OwnerState.Locked;
-            switch (owner.Phase)
-            {
-                case GH_SolutionPhase.Computed: return OwnerState.Computed;
-                case GH_SolutionPhase.Failed: return OwnerState.Failed;
-                case GH_SolutionPhase.Computing: return OwnerState.Computing;
-                default: return OwnerState.NotComputed;
-            }
-        }
     }
 }

@@ -61,7 +61,7 @@ separate because MCP clients are separate applications.
 | Component | Purpose | Owns | Must never |
 |---|---|---|---|
 | `McpServer` | JSON-RPC over Streamable HTTP; tool discovery by reflection; status block on every reply | Server lifecycle state (`ServerState`), in-flight request set, command counters | Touch Grasshopper or Rhino off the UI thread; throw a tool failure across the MCP boundary as a protocol error |
-| `GrasshopperContext` | The single marshal onto the UI thread, and the `Edit` entry point for canvas changes | The static `DocumentLock` serializing all document work across every server instance | Run a canvas change outside `Edit`; re-marshal from the UI thread (re-entrant calls run inline) |
+| `GrasshopperContext` | The single marshal onto the UI thread, and the `Edit` entry point for canvas changes | The static `DocumentLock` serializing all document work across every server instance | Run a canvas change outside `Edit` (`sweep` is the one exception: `docs/architecture.md`); re-marshal from the UI thread (re-entrant calls run inline) |
 | Tool classes (`Tools/Unified/*`) | Seven tools, one `action`-dispatched method each | Nothing durable; per-call state only (except the static snapshot store, below) | Mutate before every input is resolved and validated |
 | `Core/Edits` | One Grasshopper undo step per call; roll back on throw | The per-call `EditTransaction` journal | Record after mutating; leave the solver paused after commit |
 | `SolveCoordinator` + `SolutionWatcher` + `SolverState` | Start solves (scheduled, never `NewSolution`); observe solution events; derive liveness | Per-document solve state and the UI heartbeat | Hold the document lock while Grasshopper solves |
@@ -84,7 +84,8 @@ Contracts: the MCP surface is in `api-contract.md`; host behaviours are in `boun
 - **The Grasshopper and Rhino documents belong to the host and the human.** Cordyceps is one of
   two writers: the human edits the same canvas at the same time. There is no locking against the
   human. The coordination rule is that every Cordyceps write happens on the UI thread (so it never
-  interleaves with a human gesture mid-step) and is one undo step the human can reverse.
+  interleaves with a human gesture mid-step) and is one undo step the human can reverse, except a
+  `sweep`, which puts its control back itself.
 - **Tools act on whichever canvas tab is focused.** The `status.document` field in every reply names
   the document a call acted on, so the client can detect that the human switched tabs. A client that
   must not follow a switch pins one document (`gh_document(action='target')`), and a call made while
@@ -153,7 +154,7 @@ The architecture decisions are recorded with rationale and alternatives in `proj
 (2026-06-20), bounded document lock (2026-06-21), single lifecycle state and split `Stop()`
 (2026-07-02), bounded snapshot store (2026-07-02), unified action-dispatch tools (2026-06-20).
 Later decisions with their own records: every canvas change is one undo step and rolls back on a
-throw (`build-plan-edit-transaction.md`); solves are scheduled, never run in-line, and a waiting
+throw (`build-plan-edit-transaction.md`), except a `sweep` (`build-plan-sweep.md`); solves are scheduled, never run in-line, and a waiting
 caller holds no lock (`build-plan-solve-policy.md`).
 
 ## Norm candidates (not ratified)
@@ -163,7 +164,8 @@ do not bind it.
 
 1. All Grasshopper and Rhino access runs on the UI thread through `GrasshopperContext`. (Already a
    preference row in `project-preferences.md` → Enforcement.)
-2. Every canvas change is one undo step and rolls back whole on a failure.
+2. Every canvas change is one undo step and rolls back whole on a failure. (`sweep` departs from
+   this; whether the rule allows it is the owner's to decide.)
 3. The liveness probe (`gh_inspect connection`, `/health`) never touches the UI thread, so it
    answers when nothing else can.
 4. Cordyceps persists nothing of its own between Rhino sessions.

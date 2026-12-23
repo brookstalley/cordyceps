@@ -146,10 +146,17 @@ namespace Cordyceps.Core.DataTrees
                 error = "'param' goes with 'id'; with 'ids', give a port per entry as {\"id\": \"...\", \"param\": \"...\"}";
                 return false;
             }
-            return TryParseIds(ids, out targets, out error);
+            var parsed = TryParseList(ids, "ids", MaxTargets, out var list, out error);
+            targets = list?.ToList();
+            return parsed;
         }
 
-        private static bool TryParseIds(string ids, out List<TreeTarget> targets, out string error)
+        /// <summary>
+        /// Read a JSON array of objects to read, each an id string or
+        /// <c>{"id": "...", "param": "..."}</c>. <paramref name="argument"/> is the tool argument it
+        /// arrived in, for the messages and the labels.
+        /// </summary>
+        public static bool TryParseList(string json, string argument, int max, out IReadOnlyList<TreeTarget> targets, out string error)
         {
             targets = null;
             error = null;
@@ -160,29 +167,29 @@ namespace Cordyceps.Core.DataTrees
                 // Duplicate keys in one entry would silently keep the last; refuse them instead.
                 // Strings stay strings (a nickname can look like "2026-01-01T00:00:00"), and
                 // anything after the first value is a malformed call.
-                root = ParseHelpers.ParseJsonKeepingText(ids, rejectDuplicateKeys: true);
+                root = ParseHelpers.ParseJsonKeepingText(json, rejectDuplicateKeys: true);
             }
             catch (JsonException ex)
             {
-                error = $"'ids' is not valid JSON: {ex.Message}";
+                error = $"'{argument}' is not valid JSON: {ex.Message}";
                 return false;
             }
 
             if (!(root is JArray array))
             {
-                error = "'ids' must be a JSON array, e.g. [\"abc12345\", {\"id\": \"abc12345\", \"param\": \"Result\"}]";
+                error = $"'{argument}' must be a JSON array, e.g. [\"abc12345\", {{\"id\": \"abc12345\", \"param\": \"Result\"}}]";
                 return false;
             }
-            if (array.Count == 0 || array.Count > MaxTargets)
+            if (array.Count == 0 || array.Count > max)
             {
-                error = $"'ids' must hold 1-{MaxTargets.ToString(CultureInfo.InvariantCulture)} entries (got {array.Count.ToString(CultureInfo.InvariantCulture)})";
+                error = $"'{argument}' must hold 1-{max.ToString(CultureInfo.InvariantCulture)} entries (got {array.Count.ToString(CultureInfo.InvariantCulture)})";
                 return false;
             }
 
             var list = new List<TreeTarget>(array.Count);
             for (int i = 0; i < array.Count; i++)
             {
-                var label = $"ids[{i.ToString(CultureInfo.InvariantCulture)}]";
+                var label = $"{argument}[{i.ToString(CultureInfo.InvariantCulture)}]";
                 if (!TryParseEntry(array[i], label, out var target, out error)) return false;
                 list.Add(target);
             }
