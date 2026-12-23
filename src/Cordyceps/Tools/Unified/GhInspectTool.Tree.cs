@@ -137,22 +137,16 @@ namespace Cordyceps.Tools.Unified
                     ["type"] = port.TypeName
                 };
 
-                var state = OwnerStateOf(read.Owner);
+                var state = DataTreeReader.StateOf(read.Owner);
                 if (state != OwnerState.Computed)
                     tree["solved"] = false;
 
                 foreach (var kv in TreeSummary.Describe(branches, request.MaxRuns))
                     tree[kv.Key] = kv.Value;
 
-                // A warning or error on the owner usually explains an empty or odd tree. The level
-                // and its messages come from the shared health rule, as status and outline read them.
-                var health = CanvasReader.Health(read.Owner);
-                if (health.Status == HealthStatus.Error || health.Status == HealthStatus.Warning)
-                {
-                    var levelName = health.Status == HealthStatus.Error ? "Error" : "Warning";
-                    var text = TreeStatusText.FormatMessage(levelName, health.Messages.ToList());
-                    if (text != null) tree["message"] = text;
-                }
+                // A warning or error on the owner usually explains an empty or odd tree.
+                var message = DataTreeReader.MessageOf(read.Owner);
+                if (message != null) tree["message"] = message;
 
                 var note = TreeStatusText.OwnerNote(state, solverOffReason, lastSolutionAborted);
                 if (note != null) tree["note"] = note;
@@ -176,17 +170,5 @@ namespace Cordyceps.Tools.Unified
 
         private static string PortLabel(IGH_Param port)
             => port.NickName == port.Name ? port.Name : $"{port.NickName} ({port.Name})";
-
-        private static OwnerState OwnerStateOf(IGH_ActiveObject owner)
-        {
-            if (owner.Locked) return OwnerState.Locked;
-            switch (owner.Phase)
-            {
-                case GH_SolutionPhase.Computed: return OwnerState.Computed;
-                case GH_SolutionPhase.Failed: return OwnerState.Failed;
-                case GH_SolutionPhase.Computing: return OwnerState.Computing;
-                default: return OwnerState.NotComputed;
-            }
-        }
     }
 }

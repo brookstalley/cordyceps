@@ -27,7 +27,8 @@ changes a document's canvas content: its objects, wires and values. Reads use ba
 the solver switch (`gh_document solver`, a switch like Grasshopper's own Lock Solver; `Edit` saves
 `Document.Enabled` and restores it at commit, so a toggle made inside an edit would be silently
 undone) and document replacement (`revert`, which installs a new document whose undo stack starts
-empty).
+empty). `gh_document sweep` also sets its control outside `Edit`: it puts the control back at the end,
+so there is nothing to undo.
 It is also the only way a tool gets the focused document or the canvas: `TryGetActiveDocument` and
 `TryGetActiveCanvas` first ask the document pin (`Core/DocumentPin.cs`, set by `gh_document target`),
 and `DocumentGateGuardTests` fails on a direct read.
@@ -110,7 +111,8 @@ Grasshopper tools:
   zoomable parameter management, per-parameter data modifiers (flatten/graft/simplify/reverse) and
   expressions, Expression component formulas
 - **GhWireTool** (`gh_wire`) - Connect/disconnect components, bulk wiring, validate connections
-- **GhDocumentTool** (`gh_document`) - Save, clear documents; snapshots; solver control; capture
+- **GhDocumentTool** (`gh_document`) - Save, clear documents; snapshots; solver control; sweep a
+  control through values (the run is host-free, in `Core/SweepPlan.cs`); capture
   canvas/viewport; pin work to one document (`target`)
 - **GhScriptTool** (`gh_script`) - Configure C#/Python script components
 - **GhInspectTool** (`gh_inspect`) - Non-blocking connection/liveness probe, component status,

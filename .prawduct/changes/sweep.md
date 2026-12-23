@@ -1,0 +1,39 @@
+---
+schema: 1
+type: feature
+scope: sweep
+date: 2026-12-22
+title: an agent can step a control through values and read the results in one call
+closes: [brookstalley/cordyceps#97]
+---
+**Why:** exploring a design took three calls per value (set, recompute, read), and an agent that
+stopped halfway left the canvas on whatever value it had reached (#97).
+
+`gh_document(action='sweep')` sets a control to each of up to 50 values, solves, reads the named
+outputs, and puts the control back.
+
+### Chunk 01: the sweep plan and its run, host-free
+`Core/SweepPlan.cs` holds the argument rules, the side-effect rule, the budget, the order of a step,
+the restore and the reply. It runs over a small host interface, so the promise that the control goes
+back is tested for each way a sweep can end, including a throw at each stage and a UI thread that does
+not answer. Values are planned and applied by `ControlChange`, the code behind `set`.
+
+### Chunk 02: the action
+`GhDocumentTool.Sweep.cs` supplies the live document. `tree`'s reading of an object's state and
+messages moved to `DataTreeReader`, so both report them alike.
+
+**Decisions:**
+- Scripts, clusters and components that are not Grasshopper's own are all named as possible side
+  effects, because which of them write cannot be known. `allowSideEffects=true` goes ahead. Only wires
+  are followed, and the help says what is not detected.
+- The control is set outside `_context.Edit` and no undo step is recorded: a finished sweep has
+  changed nothing.
+- The restore is queued on the UI thread. Behind an over-budget solve it is reported as `pending` and
+  happens when that solve ends.
+- A value set by someone else during a sweep is kept.
+
+**Verification:** the run and the rules by unit test. The Grasshopper side is compiled and read in the
+decompiled SDK, not run; the live checks are in the build plan's held records.
+
+**Consumer note:** additive. New action and four new optional arguments on `gh_document`: `control`,
+`values`, `read`, `allowSideEffects`.

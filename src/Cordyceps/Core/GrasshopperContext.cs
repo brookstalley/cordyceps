@@ -206,16 +206,30 @@ namespace Cordyceps.Core
         /// </summary>
         internal IReadOnlyList<DocumentRef> OpenDocuments(out DocumentRef focusedEntry)
         {
+            var documents = OpenDocumentObjects();
+            var focused = FocusedDocumentIgnoringPin();
+            var entries = documents.Select(Describe).ToList();
+            focusedEntry = focused == null ? null : entries[documents.FindIndex(d => ReferenceEquals(d, focused))];
+            return entries;
+        }
+
+        /// <summary>
+        /// Whether this very document is still open, focused or not. For work that began on a
+        /// document in an earlier UI call and must clean up after itself there. A document of the same
+        /// id that replaced it (<c>revert</c>, a reopened file) is not it. Must be called on the UI thread.
+        /// </summary>
+        internal bool IsOpen(GH_Document doc) => doc != null && OpenDocumentObjects().Any(d => ReferenceEquals(d, doc));
+
+        // The server's documents, and the focused one when the server does not list it.
+        private List<GH_Document> OpenDocumentObjects()
+        {
             var documents = Instances.DocumentServer is IEnumerable<GH_Document> server
                 ? server.Where(d => d != null).ToList()
                 : new List<GH_Document>();
             var focused = FocusedDocumentIgnoringPin();
             if (focused != null && !documents.Any(d => ReferenceEquals(d, focused)))
                 documents.Add(focused);
-
-            var entries = documents.Select(Describe).ToList();
-            focusedEntry = focused == null ? null : entries[documents.FindIndex(d => ReferenceEquals(d, focused))];
-            return entries;
+            return documents;
         }
 
         /// <summary>A document as the pin sees it; null for none.</summary>

@@ -79,7 +79,8 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
    the caller decides. The cost is one more call on definitions that use plugins or scripts.
    **Not detected**, and said so in the help: anything reached without a wire (a plugin that
    listens, a script that reads another object); a Grasshopper component added by a later Rhino
-   that writes; Grasshopper's own components that only read files or fetch images.
+   that writes; objects elsewhere that were already waiting to recompute; Grasshopper's own
+   components that only read files or fetch images, or that keep state between solves (Kangaroo).
    A control that feeds the Cordyceps component itself is refused outright: stepping it would
    restart the server answering the call.
 6. (Delegate) **No undo step.** A call that changes nothing records none, and a completed sweep has
@@ -107,7 +108,11 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
     surprising solve to run.
 13. (Delegate) One sweep at a time in a Rhino process, counted until its control is back. Why: a
     second sweep would take the first one's value for the original.
-14. (Delegate) A wired panel is refused as a control. Why: it shows its input, so every row would be the same.
+14. (Delegate) A wired panel and a disabled control are refused. Why: setting either changes no
+    result, so every row would be the same.
+15. (Delegate) A sweep is refused inside a cluster editor, as `snapshot` and `revert` are. Why: leaving
+    the editor mid-sweep closes the edited document and hands its state to the cluster, so the
+    control could not be put back.
 - **Tradeoff accepted:** the timeout bounds the waits for solves. A step's short UI call can still wait
   behind something else on Rhino's UI thread, as every other call does.
 
@@ -117,6 +122,55 @@ The step order, budget, stop reasons, restore and reply run host-free against a 
 including a throw at each stage and a UI thread that never answers. The side-effect rule is
 tested on facts; that Grasshopper supplies those facts is not. The live checks are held in "Held for
 the wave records commit".
+
+## Held for the wave records commit
+
+The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.md` or
+`.prawduct/operator-verification.md`, because parallel pull requests that append to them collide; it
+applies the text below in one records commit after the wave.
+
+**CHANGELOG, under Added:**
+
+- **`gh_document(action='sweep')`: try several values of one control in one call** - Sets a slider, toggle, value list, panel or Expression component to each of up to 50 `values`, solves, and returns one row per value with the solve's outcome and the outputs named in `read`. The control is then put back to what it held, however the sweep ended, and `restore.state` says so (`restored`, `pending`, `not_restored`, `not_needed`). `timeout` (1-300 s, default 30) covers the whole sweep; values there was no time for are listed in `notRun`. An aborted or over-budget solve, a change of tab or someone else setting the control stops the sweep, and `stopped` says why. Rhino and other calls keep working between values. When a script, a cluster, a component that is not Grasshopper's own, or one that writes files or Rhino objects is wired downstream, the sweep is refused and names them, unless `allowSideEffects=true`. The check follows wires only; the action's help lists what it cannot see. A sweep records no undo step (#97)
+
+**Operator verification:**
+
+## VRF-NNN — sweep Chunks 01-02 — a sweep reads each value and puts the control back (#97)
+
+**Status:** pending
+**Added:** 2026-12-22 (sweep)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use a saved canvas with a
+slider `W` (0 to 10, one decimal, at 3) feeding a Multiplication `M` (by 10), and a Python script `S`
+that can be wired to `W` and sleeps for a time you can edit.
+
+**Why this needs a human:** the tests run the sweep against a fake Grasshopper. Setting a live
+control, solving it, reading it, putting it back from Rhino's message queue, and recognising scripts,
+clusters and plugins are compiled but have never run.
+
+**Verify:**
+
+1. **Rows and restore:** `sweep control='W' values='[1, 2.26, 5]' read='["M"]'` returns three rows
+   reading 10, 23 and 50. The second has `value: "2.3"`, `requested` and `note`.
+   `restore.state` is `restored`, `W` shows 3, `M` shows 30, and Grasshopper's undo list has no new step.
+2. **Other controls:** sweep a toggle, a value list by item name, an unwired panel, and an Expression
+   formula. Each is put back; a check list with two items ticked has both ticked again.
+3. **Named side effects:** wire `S` to `W`. The sweep is refused and `sideEffects` lists `S`; `W` did not
+   move. Repeat with a cluster, a plugin's component, Data Output, a panel with Stream Contents on and
+   a recording Data Recorder. Each is named. `M` alone is not. Disabling `S` clears it.
+4. **Rhino stays usable:** with `S` sleeping 1 s, sweep ten values with `allowSideEffects=true
+   timeout=60`. Rhino can be orbited between solves, and `gh_inspect(action='connection')` answers.
+5. **Out of time:** the same with `timeout=5`: `stopped.reason` is `out_of_time`, `notRun` lists the
+   rest, `W` is back at 3.
+6. **Over budget:** `S` sleeping 10 s, `timeout=3`: the reply has `over_budget` and
+   `restore.state: "pending"`. When the solve ends, `W` goes back to 3 by itself. A second sweep
+   sent before that is refused.
+7. **Escape:** press Escape during a step: `stopped.reason` is `aborted` and `W` is back.
+8. **Moving `W` by hand** during a sweep: `control_changed`, and your value stays.
+9. **Change tab** during a sweep. Record whether the reply arrives. Return to the tab: `W` is at 3 and
+   `M` shows 30.
+10. **Close the document** during a sweep: no error dialog in Rhino.
+11. **Refusals:** a slider wired to the Cordyceps component's inputs is not found or is refused, a
+    sweep inside a cluster editor is refused, and a disabled slider is refused.
 
 ## Status
 

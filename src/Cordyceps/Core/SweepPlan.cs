@@ -133,6 +133,28 @@ namespace Cordyceps.Core
             }
         }
 
+        /// <summary>
+        /// Why this control cannot be swept, or null. Each is a case where the sweep would return
+        /// rows that mean nothing, or could not keep its promise to put the control back.
+        /// </summary>
+        public static string ControlRefusal(string name, bool inClusterEditor, bool disabled, bool wired)
+        {
+            // The edited document closes with the cluster editor, which then takes over whatever the
+            // control holds at that moment.
+            if (inClusterEditor)
+                return "Nothing was changed. sweep is not available inside a cluster editor, because leaving the editor during a sweep would keep a swept value. Return to the parent definition.";
+            if (disabled)
+                return $"Nothing was changed. '{name}' is disabled, so it passes nothing on whatever it is set to. Enable it first: gh_canvas(action='enable', enabled=true).";
+            if (wired)
+                return $"Nothing was changed. '{name}' takes its value from a wire, so setting it has no effect. Sweep the control at the start of that wire instead.";
+            return null;
+        }
+
+        /// <summary>The note for objects read that the control does not feed, or null when there are none.</summary>
+        public static string UnfedNote(IReadOnlyCollection<string> names) => names.Count == 0
+            ? null
+            : $"Not downstream of the control by wires, so the sweep is not expected to change it: {string.Join(", ", names)}.";
+
         internal static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
     }
 

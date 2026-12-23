@@ -21,6 +21,8 @@
 
 6. **Orient before editing an existing definition**: `gh_canvas(action='outline')` gives groups, data flow, controls, counts and problems in one call; then `group=` or `id=` for detail. See `gh://docs/canvas-outline`.
 
+7. **Explore with one call**: `gh_document(action='sweep')` tries up to 50 values of one control, reads the results of each, and puts the control back. See `gh://docs/getting-started`.
+
 ## Anti-Patterns
 
 | Don't | Do |

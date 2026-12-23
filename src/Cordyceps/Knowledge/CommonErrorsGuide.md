@@ -157,6 +157,24 @@ either way; only the solve's outcome differs.
 `solver_disabled` / `solutions_locked` / `not_watched` with a `remedy`). Call `recompute` before
 reading results after a `clear`.
 
+### A sweep that stopped or was refused
+
+`gh_document(action='sweep')` keeps the rows that ran. `stopped.reason` is one of the solve states
+above or one of these, and `restore.state` says what became of the control:
+
+| What you see | What it means | What to do |
+|---|---|---|
+| "The N object(s) in sideEffects would solve once per value …" | Something downstream may act each time it solves: a script, a cluster, a plugin's component, a file writer, a recording Data Recorder. Nothing was changed | Pass `allowSideEffects=true` if repeating that is harmless; otherwise disable those objects first, or ask the human |
+| `stopped.reason: "out_of_time"` | The time left did not cover another value and putting the control back. The values in `notRun` were not tried | Sweep `notRun` with the `timeout` that `stopped.message` suggests |
+| `stopped.reason: "not_focused"` or `"document_closed"` | The human changed tabs or closed the document during the sweep. If this also stopped the Cordyceps component, the reply may never arrive | Ask the human to focus the document, then check the control with `gh_canvas(action='get')` |
+| `stopped.reason: "control_changed"`, `restore.state: "not_restored"` | The human or another call set the control during the sweep. Their value was kept | Do not set it back without asking. `original` is what it held before |
+| `stopped.reason: "failed"` | A step threw, or the solve's end could not be seen; the message has the cause | Check `restore.state`, then `gh_inspect(action='log')` |
+| `restore.state: "pending"` | An over-budget solve still holds Rhino. The control goes back as soon as it ends | Poll `gh_inspect(action='connection')` until `solving` is false, then check that the control holds `original` |
+| `restore.state: "not_restored"` | The control does not hold its old value; `restore.note` says why | `gh_canvas(action='set', value=…)` with `original`, unless someone else set it |
+| `restore.state: "restored"` with a `warning` | The control is back, but its solve did not complete, so the canvas may show results of a swept value | `gh_document(action='recompute')` before reading |
+| "A sweep of 'X' is still running …" | One sweep at a time, counted until its control is back | Wait for it |
+| "'X' is disabled …" / "'X' takes its value from a wire …" / "This control feeds the Cordyceps component …" | Sweeping it would change nothing, or would restart the server | Sweep another control |
+
 ## Cluster Editor Errors
 
 | Error | Cause | Fix |
@@ -195,7 +213,7 @@ your last call, and Redo (Ctrl+Y on Windows, Cmd+Shift+Z on macOS) puts it back.
 field names the step as it appears in Grasshopper's undo list (`"Cordyceps: gh_canvas delete"`); it
 is absent when the call changed nothing. `gh_document` `undo`/`redo` stay unavailable to agents:
 take `gh_document(action='snapshot')` before a risky change and `revert` to restore. Not recorded:
-`solver` (a switch), `revert` (it installs a new document whose undo history starts empty), `bake`
+`solver` (a switch), `sweep` (it puts the control back), `revert` (it installs a new document whose undo history starts empty), `bake`
 (Rhino's own undo covers it), and `zoom`, `view` and the capture actions (view only).
 
 Per-id actions (`delete`, `move`, `preview`, `enable`, bulk `connect`) keep their per-id results:

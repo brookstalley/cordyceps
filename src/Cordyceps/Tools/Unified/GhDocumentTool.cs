@@ -122,6 +122,26 @@ namespace Cordyceps.Tools.Unified
                         "The wait holds no lock: other calls keep working while it runs, and gh_inspect(action='connection') still tells a busy solver from a modal dialog."
                     }
                 },
+                ["sweep"] = new ActionInfo
+                {
+                    Name = "sweep",
+                    Description = "Try several values of one control and read the results for each, in one call: set the control, solve, read, next value. The control is always put back to what it held, and the reply says whether that happened",
+                    Required = new[] { "control", "values", "read" },
+                    Optional = new[] { "timeout", "allowSideEffects" },
+                    Example = "action='sweep', control='Width', values='[2, 4, 8]', read='[\"Area\", {\"id\": \"abc12345\", \"param\": \"Volume\"}]', timeout=120",
+                    Tips = new[]
+                    {
+                        "control: a slider, toggle, value list, panel or Expression component. values: 1-50, each as gh_canvas(action='set') takes it; if one is not valid, all such values are named and nothing changes. A value list is swept by item name or value.",
+                        "read: 1-10 entries as in gh_inspect(action='tree') ids: an id or nickname for all outputs, or {\"id\", \"param\"} for one.",
+                        "Reply: {original, ran, steps: [{value, solve, read}], restore: {state, solve}}. Each step's read lists {id, name, outputs}, with outputs as gh_inspect(action='outputs') gives them (first items only), plus message when the object has an error or warning, and solved=false with note when it did not compute. A slider that rounds adds requested and note. Component errors do not stop a sweep: see solve.errors and message.",
+                        "timeout (1-300 s, default 30) covers the whole sweep. A value starts only if there is time for it and for putting the control back, judged by the slowest value so far; the rest are listed in notRun, with a suggested timeout in stopped.message.",
+                        "success=true only when every value was solved and read and the control is back. Otherwise the rows that ran are still there, and stopped: {reason, message} says why: out_of_time, a solve state as in recompute (aborted, over_budget, solver_disabled, ...), not_focused, document_closed, control_changed, control_removed or failed.",
+                        "restore.state: restored; pending (a solve still holds Rhino: the control goes back when it ends, so poll gh_inspect(action='connection')); not_restored (the note says why, and original is the value to set); not_needed (nothing was set). A value a human or another call set during the sweep is kept, not overwritten. After an aborted solve the original value is solved again.",
+                        "Side effects: everything downstream solves once per value, and usually once more at the end. The sweep is refused, naming them in sideEffects, if the control or anything enabled and wired downstream of it is a script, a cluster (not looked into), a component that is not Grasshopper's own, Data Output, Content Cache, Export Model Block Definition, Export Hatch Pattern, a panel streaming to a file or a recording Data Recorder. Pass allowSideEffects=true only when repeating them is harmless.",
+                        "NOT detected: anything reached without a wire (a plugin that listens, a script that reads another object); objects elsewhere that were already waiting to recompute; components a later Rhino adds; Grasshopper's own components that read files or fetch images, or that keep state from one solve to the next (Kangaroo).",
+                        "Rhino and other calls keep working between values. One sweep at a time. Refused while a solve is running, inside a cluster editor, for a disabled or wired control, and for one that feeds the Cordyceps component. Records no undo step, because the control ends as it began."
+                    }
+                },
                 ["undo"] = new ActionInfo
                 {
                     Name = "undo",
@@ -211,7 +231,7 @@ namespace Cordyceps.Tools.Unified
                 "IMPORTANT: Disable solver before bulk operations with action='solver', enabled=false",
                 "Re-enable solver when done with action='solver', enabled=true",
                 "Capture supports .png, .jpg, .bmp formats",
-                "Undo: clear is one Grasshopper undo step a human reverts with Ctrl+Z; solver, revert and the capture actions record none. undo and redo are not callable by agents: snapshot and revert are the agent-side restore"
+                "Undo: clear is one Grasshopper undo step a human reverts with Ctrl+Z; solver, sweep, revert and the capture actions record none. undo and redo are not callable by agents: snapshot and revert are the agent-side restore"
             }
         };
 
@@ -220,7 +240,7 @@ namespace Cordyceps.Tools.Unified
             _context = context;
         }
 
-        [McpServerTool, Description("Document operations. Actions: info|target|save|clear|solver|recompute|undo|redo|snapshot|revert|snapshots|snapshot_delete|capture_canvas|capture_viewport|capture_region|capture_views|help")]
+        [McpServerTool, Description("Document operations. Actions: info|target|save|clear|solver|recompute|sweep|undo|redo|snapshot|revert|snapshots|snapshot_delete|capture_canvas|capture_viewport|capture_region|capture_views|help")]
         public string GhDocument(
             [Description("Action to perform")] string action,
             [Description("File path for save/capture")] string path = null,
@@ -237,8 +257,12 @@ namespace Cordyceps.Tools.Unified
             [Description("Region yMin")] double yMin = double.NaN,
             [Description("Region xMax")] double xMax = double.NaN,
             [Description("Region yMax")] double yMax = double.NaN,
-            [Description("recompute, solver (enabled=true) and revert: seconds to wait for the solve, 1-300 (default 30)")] string timeout = null,
-            [Description("target only: full id of the open document to pin your work to, or 'none' to clear the pin (omit to list the open documents)")] string id = null)
+            [Description("recompute, solver (enabled=true) and revert: seconds to wait for the solve, 1-300 (default 30); sweep: for the whole sweep")] string timeout = null,
+            [Description("target only: full id of the open document to pin your work to, or 'none' to clear the pin (omit to list the open documents)")] string id = null,
+            [Description("sweep: the slider, toggle, value list, panel or Expression to step (GUID, 8+ hex prefix, or unique nickname)")] string control = null,
+            [Description("sweep: JSON array of 1-50 values to try, e.g. [1, 2.5, 4]")] string values = null,
+            [Description("sweep: JSON array of 1-10 objects to read after each solve, as ids or {\"id\",\"param\"}")] string read = null,
+            [Description("sweep: true to go ahead when scripts, clusters, plugins or file writers downstream would solve once per value")] string allowSideEffects = null)
         {
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
@@ -262,7 +286,11 @@ namespace Cordyceps.Tools.Unified
                 ("xMax", double.IsNaN(xMax) ? null : (object)xMax),
                 ("yMax", double.IsNaN(yMax) ? null : (object)yMax),
                 ("timeout", timeout),
-                ("id", id)
+                ("id", id),
+                ("control", control),
+                ("values", values),
+                ("read", read),
+                ("allowSideEffects", allowSideEffects)
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
@@ -299,6 +327,7 @@ namespace Cordyceps.Tools.Unified
                 "clear" => ActionClear(),
                 "solver" => ActionSolver(enabledBool, timeoutSeconds),
                 "recompute" => ActionRecompute(timeoutSeconds),
+                "sweep" => ActionSweep(control, values, read, allowSideEffects, timeoutSeconds),
                 "undo" => ActionUndo(),
                 "redo" => ActionRedo(),
                 "snapshot" => ActionSnapshot(name),
@@ -539,18 +568,21 @@ namespace Cordyceps.Tools.Unified
         }
 
         /// <summary>
-        /// The wait every solve-waiting action shares (recompute, solver on, revert). Called after
+        /// The wait every solve-waiting action shares (recompute, solver on, revert, each step of a sweep). Called after
         /// the short UI call that scheduled the solve has returned, so the document lock and the
         /// UI-work bracket are released while Grasshopper solves: this thread waits holding
         /// nothing, then makes one more short UI call to count what the solve left behind.
         /// </summary>
-        private SolveOutcome AwaitSolve(SolveScheduling scheduling, int timeoutSeconds)
+        private SolveOutcome AwaitSolve(SolveScheduling scheduling, int timeoutSeconds) =>
+            AwaitSolve(scheduling, TimeSpan.FromSeconds(timeoutSeconds));
+
+        private SolveOutcome AwaitSolve(SolveScheduling scheduling, TimeSpan budget)
         {
             if (scheduling.Refusal != null)
                 return new SolveOutcome(scheduling.Refusal.Value, elapsedMs: 0, documentEnabled: scheduling.DocumentEnabled);
 
             var ticket = scheduling.Ticket.Value;
-            var outcome = SolvePolicy.FromWaitResult(SolveCoordinator.Wait(ticket, TimeSpan.FromSeconds(timeoutSeconds)));
+            var outcome = SolvePolicy.FromWaitResult(SolveCoordinator.Wait(ticket, budget));
 
             if (!SolvePolicy.ReadsMessages(outcome.State))
                 return outcome;

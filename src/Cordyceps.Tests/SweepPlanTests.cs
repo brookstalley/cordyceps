@@ -244,6 +244,22 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void AControlThatCannotBeSwept_IsRefusedWithTheReason()
+        {
+            Assert.Null(SweepPlan.ControlRefusal("W", inClusterEditor: false, disabled: false, wired: false));
+            Assert.Contains("cluster editor", SweepPlan.ControlRefusal("W", inClusterEditor: true, disabled: false, wired: false));
+            Assert.Contains("'W' is disabled", SweepPlan.ControlRefusal("W", inClusterEditor: false, disabled: true, wired: false));
+            Assert.Contains("'W' takes its value from a wire", SweepPlan.ControlRefusal("W", inClusterEditor: false, disabled: false, wired: true));
+        }
+
+        [Fact]
+        public void UnfedNote_NamesWhatTheControlDoesNotFeed()
+        {
+            Assert.Null(SweepPlan.UnfedNote(new string[0]));
+            Assert.EndsWith(": Area, Mass.", SweepPlan.UnfedNote(new[] { "Area", "Mass" }));
+        }
+
+        [Fact]
         public void ValueText_SaysWhatEachKindHolds()
         {
             Assert.Equal("2.5", SweepPlan.ValueText(Slider(2.50m), ControlState.OfNumber(2.50m)));
