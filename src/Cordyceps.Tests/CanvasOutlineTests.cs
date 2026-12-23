@@ -511,14 +511,14 @@ namespace Cordyceps.Tests
             OutlineTarget Resolve(string group)
             {
                 Assert.True(OutlineRequest.TryParse(null, group, 0, out var req, out var e), e);
-                Assert.True(req.TryResolve(snap, out var t, out var re), re);
+                Assert.True(req.TryResolve(snap, out var t, out var re), re?.Message);
                 return t;
             }
             string Error(string group)
             {
                 Assert.True(OutlineRequest.TryParse(null, group, 0, out var req, out _));
                 Assert.False(req.TryResolve(snap, out _, out var e));
-                return e;
+                return e.Message;
             }
 
             Assert.Equal(new[] { bracing.Id }, Resolve("TOP BRACING").Groups);
@@ -1259,7 +1259,7 @@ namespace Cordyceps.Tests
             c.Group("2026-01-01T00:00:00", 0, 0, a);
             var snap = c.Build();
             Assert.True(OutlineRequest.TryParse(null, "[\"2026-01-01T00:00:00\"]", 0, out var dated, out _));
-            Assert.True(dated.TryResolve(snap, out var t, out var re), re);
+            Assert.True(dated.TryResolve(snap, out var t, out var re), re?.Message);
             Assert.Equal("2026-01-01T00:00:00", (string)t.Render(snap)["groups"][0]["group"]);
         }
 
@@ -1321,7 +1321,7 @@ namespace Cordyceps.Tests
             // depth means "wires around one object"; with a group's id it is refused, not dropped.
             Assert.True(OutlineRequest.TryParse(Short(groups["maths"]), null, 3, out var groupWithDepth, out _));
             Assert.False(groupWithDepth.TryResolve(snap, out _, out var depthError));
-            Assert.Contains("this id is a group", depthError);
+            Assert.Contains("this id is a group", depthError.Message);
 
             Assert.True(OutlineRequest.TryParse("RESULT", null, 1, out var byName, out _));
             Assert.True(byName.TryResolve(snap, out var t2, out _));
@@ -1331,7 +1331,7 @@ namespace Cordyceps.Tests
             // A group's name is not an object name: the resolver's hint, and no fallback.
             Assert.True(OutlineRequest.TryParse("MATHS", null, 0, out var groupName, out _));
             Assert.False(groupName.TryResolve(snap, out _, out var e));
-            Assert.Contains("'MATHS' is a group", e);
+            Assert.Contains("'MATHS' is a group", e.Message);
         }
 
         [Fact]

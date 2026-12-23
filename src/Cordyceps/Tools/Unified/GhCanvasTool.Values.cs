@@ -70,13 +70,13 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var lookupError))
+                    return ToolHelpers.ErrorResponse(lookupError);
 
                 // The change is validated in full before the edit opens, so a refused value never
                 // reaches it. A value equal to the current one changes nothing and records nothing,
                 // so the call pushes no undo step.
-                if (!GhControl.TryFor(component, out var control, out error)
+                if (!GhControl.TryFor(component, out var control, out var error)
                     || !ControlChange.TryPlan(control, value, out var change, out error))
                     return ToolHelpers.ErrorResponse(error);
 
@@ -103,8 +103,8 @@ namespace Cordyceps.Tools.Unified
                     // configure a slider identically. The plan refuses, before any change, whatever
                     // the slider cannot hold, checking the range against the bounds the call leaves
                     // as they are.
-                    if (!GhControl.TryFor(slider, out var control, out error))
-                        return ToolHelpers.ErrorResponse(error);
+                    if (!GhControl.TryFor(slider, out var control, out var controlError))
+                        return ToolHelpers.ErrorResponse(controlError);
                     var plan = SliderConfig.Plan(min, max, value, decimals,
                         slider.Slider.Minimum, slider.Slider.Maximum);
                     if (plan.Error != null)

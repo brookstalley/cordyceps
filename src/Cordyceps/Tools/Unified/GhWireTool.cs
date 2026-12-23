@@ -223,11 +223,11 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 var lookup = new ObjectLookup(doc);
-                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, ResolveIntent.Destructive, out var srcObj, out error))
-                    return ToolHelpers.ErrorResponse($"Source: {error}");
+                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, ResolveIntent.Destructive, out var srcObj, out var srcError))
+                    return ToolHelpers.ErrorResponse(InSource(srcError));
 
-                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, targetId, ResolveIntent.Destructive, out var tgtObj, out error))
-                    return ToolHelpers.ErrorResponse($"Target: {error}");
+                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, targetId, ResolveIntent.Destructive, out var tgtObj, out var tgtError))
+                    return ToolHelpers.ErrorResponse(InTarget(tgtError));
 
                 var sourceOutput = GetOutputParameter(srcObj, sourceParam, "sourceParam", out var sourceParamError);
                 if (sourceOutput == null)
@@ -419,8 +419,8 @@ namespace Cordyceps.Tools.Unified
                 // If no target specified, list possible outputs from source
                 if (string.IsNullOrEmpty(targetId))
                 {
-                    if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, out var srcObj, out error))
-                        return ToolHelpers.ErrorResponse($"Source: {error}");
+                    if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, out var srcObj, out var srcError))
+                        return ToolHelpers.ErrorResponse(InSource(srcError));
                     if (MissingPlugin.IsPlaceholder(srcObj))
                         return ToolHelpers.ErrorResponse($"Source: {WireRefusal.IsPlaceholder(sourceId, srcObj.Name)}");
 
@@ -509,14 +509,14 @@ namespace Cordyceps.Tools.Unified
         {
             refusal = null;
 
-            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, srcId, out var srcObj, out var srcError))
+            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, srcId, out var srcObj, out var srcLookup))
             {
-                refusal = new { success = false, error = $"Source: {srcError}" };
+                refusal = InSource(srcLookup).ToReply();
                 return null;
             }
-            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, tgtId, out var tgtObj, out var tgtError))
+            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, tgtId, out var tgtObj, out var tgtLookup))
             {
-                refusal = new { success = false, error = $"Target: {tgtError}" };
+                refusal = InTarget(tgtLookup).ToReply();
                 return null;
             }
 
@@ -537,6 +537,7 @@ namespace Cordyceps.Tools.Unified
             // its side. The grip is judged before the port spec: correcting the port name of an
             // object that has no such side would only lead to the second refusal.
             IGH_Param output = null, input = null;
+            string srcError, tgtError;
             if (srcObj is IGH_Param from && !ToolHelpers.GivesOutput(from))
                 srcError = WireRefusal.GivesNoOutput(srcId, srcObj.Name);
             else
@@ -607,6 +608,11 @@ namespace Cordyceps.Tools.Unified
                     : $"{names.DisplayName(id)} ({_lookup.Document.FindObject(id, true)?.Name})").ToList();
             }
         }
+
+        // A wire has two ends and the caller names both, so the reply says which name to replace.
+        private static LookupError InSource(LookupError error) => error.In("sourceId", "Source");
+
+        private static LookupError InTarget(LookupError error) => error.In("targetId", "Target");
 
         private static IGH_Param GetOutputParameter(IGH_DocumentObject obj, string paramSpec,
             string specArgName, out string error)

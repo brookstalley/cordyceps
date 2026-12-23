@@ -808,8 +808,8 @@ namespace Cordyceps.Tools.Unified
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
-                if (!ToolHelpers.TryGetUnprotectedObject(new ObjectLookup(doc), id, out var component, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryGetUnprotectedObject(new ObjectLookup(doc), id, out var component, out var lookupError))
+                    return ToolHelpers.ErrorResponse(lookupError);
 
                 string Reply() => JsonConvert.SerializeObject(new { success = true, id = component.InstanceGuid.ToString(), nickname });
 

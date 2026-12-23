@@ -121,8 +121,11 @@ namespace Cordyceps.Tools.Unified
                     // An explicit groupId must resolve — silently creating a new group here
                     // would hide typos and duplicate groups. Omit groupId to create a group.
                     if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out group, out var groupError))
-                        return ToolHelpers.ErrorResponse(
-                            $"{groupError}{(groupError.EndsWith(".") || groupError.EndsWith("?") ? " " : ". ")}Omit 'id' (and pass 'name') to create a new group.");
+                    {
+                        var why = groupError.Message;
+                        return ToolHelpers.ErrorResponse(groupError.Reworded(
+                            $"{why}{(why.EndsWith(".") || why.EndsWith("?") ? " " : ". ")}Omit 'id' (and pass 'name') to create a new group."));
+                    }
                 }
 
                 if (!ToolHelpers.TryResolveIdArray(lookup, componentIds, "ids", out var objects, out var outcomes, out error))
@@ -200,8 +203,8 @@ namespace Cordyceps.Tools.Unified
                 // names neither an object nor a stale member fails the call and the group is left
                 // as it was.
                 var lookup = new ObjectLookup(doc);
-                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out var group, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out var group, out var groupError))
+                    return ToolHelpers.ErrorResponse(groupError);
 
                 if (!ParseHelpers.TryDeserializeArray<string>(componentIds, out var texts, out error))
                     return ToolHelpers.ErrorResponse(error);
@@ -211,7 +214,7 @@ namespace Cordyceps.Tools.Unified
                 var outcomes = GroupRemove.Resolve(texts, memberIds, IsStale, text =>
                     ToolHelpers.TryGetUnprotectedObject(lookup, text, out var obj, out var objectError)
                         ? (obj.InstanceGuid, null)
-                        : ((Guid?)null, objectError));
+                        : ((Guid?)null, objectError.Message));
                 error = IdBatch.AllOrNothingError(outcomes, "ids");
                 if (error != null)
                     return ToolHelpers.ErrorResponse(error);
@@ -386,8 +389,8 @@ namespace Cordyceps.Tools.Unified
 
                 // Exact name (ordinal), full GUID or 8+ hex GUID prefix; infrastructure is not found.
                 var lookup = new ObjectLookup(doc);
-                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupSpec, out var targetGroup, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupSpec, out var targetGroup, out var groupError))
+                    return ToolHelpers.ErrorResponse(groupError);
 
                 var memberIds = targetGroup.ObjectIDs?.ToList() ?? new List<Guid>();
                 if (memberIds.Count == 0)

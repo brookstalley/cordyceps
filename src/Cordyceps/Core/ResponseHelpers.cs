@@ -1,3 +1,4 @@
+using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
 
 namespace Cordyceps.Core
@@ -29,6 +30,16 @@ namespace Cordyceps.Core
         public static string ErrorResponse(string message)
         {
             return JsonConvert.SerializeObject(new { success = false, error = message });
+        }
+
+        /// <summary>
+        /// The error reply for a call that has no object to act on. A refused name adds <c>code</c>
+        /// and <c>candidates</c> (<see cref="LookupError.AddTo"/>); any other reason gives the same
+        /// reply as <see cref="ErrorResponse(string)"/>.
+        /// </summary>
+        public static string ErrorResponse(LookupError error)
+        {
+            return error.ToReply().ToString(Formatting.None);
         }
 
         /// <summary>
