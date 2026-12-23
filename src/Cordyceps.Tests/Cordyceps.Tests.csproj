@@ -68,6 +68,10 @@
     <Compile Include="..\Cordyceps\Core\ParseHelpers.cs" Link="ParseHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\IdBatch.cs" Link="IdBatch.cs" />
     <Compile Include="..\Cordyceps\Core\BulkEntries.cs" Link="BulkEntries.cs" />
+    <Compile Include="..\Cordyceps\Core\Batch\BatchRequest.cs" Link="Batch\BatchRequest.cs" />
+    <Compile Include="..\Cordyceps\Core\Batch\BatchAddress.cs" Link="Batch\BatchAddress.cs" />
+    <Compile Include="..\Cordyceps\Core\Batch\BatchIndex.cs" Link="Batch\BatchIndex.cs" />
+    <Compile Include="..\Cordyceps\Core\Batch\BatchReply.cs" Link="Batch\BatchReply.cs" />
     <Compile Include="..\Cordyceps\Core\GroupMove.cs" Link="GroupMove.cs" />
     <Compile Include="..\Cordyceps\Core\GroupRemove.cs" Link="GroupRemove.cs" />
     <Compile Include="..\Cordyceps\Core\BulkOutcome.cs" Link="BulkOutcome.cs" />
