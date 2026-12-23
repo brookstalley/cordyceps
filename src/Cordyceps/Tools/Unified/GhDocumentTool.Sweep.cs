@@ -34,7 +34,7 @@ namespace Cordyceps.Tools.Unified
                 return ToolHelpers.ErrorResponse(error);
             bool allowed = false;
             if (allowSideEffects != null && !ToolHelpers.TryParseBool(allowSideEffects, out allowed))
-                return ToolHelpers.ErrorResponse($"Invalid 'allowSideEffects' value: '{allowSideEffects}'. Use {BoolArguments.Spellings}.");
+                return ToolHelpers.ErrorResponse(BoolArguments.Unreadable("allowSideEffects", allowSideEffects));
 
             // As recompute: behind a running solve or a dialog, no step could say what it measured.
             var liveness = SolverState.Shared.Derive();

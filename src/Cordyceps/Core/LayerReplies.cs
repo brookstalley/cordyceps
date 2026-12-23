@@ -15,6 +15,12 @@ namespace Cordyceps.Core
         public bool Visible { get; set; }
         public bool Locked { get; set; }
 
+        /// <summary>Whether it will be visible once no parent layer hides it: its own setting, which <see cref="Visible"/> does not show under a hidden parent.</summary>
+        public bool OwnVisible { get; set; }
+
+        /// <summary>Whether it will be locked once no parent layer locks it.</summary>
+        public bool OwnLocked { get; set; }
+
         /// <summary>Whether it is the document's current layer.</summary>
         public bool IsCurrent { get; set; }
 
@@ -69,8 +75,21 @@ namespace Cordyceps.Core
                 locked = after.Locked,
                 modified,
                 alreadySet = alreadySet.Count > 0 ? alreadySet : null,
-                notApplied = notApplied.Count > 0 ? notApplied : null
+                notApplied = notApplied.Count > 0 ? notApplied : null,
+                note = ParentNote(requested, after)
             });
+        }
+
+        // A hidden or locked parent decides what the layer is now, so the reply also says what it
+        // becomes afterwards: that can differ from what was asked, and would come as a surprise then.
+        private static string ParentNote(LayerSettings requested, LayerState after)
+        {
+            var notes = new List<string>();
+            if (requested.Visible.HasValue && after.ParentHidden)
+                notes.Add($"The parent layer is hidden, which hides this one; once the parent is shown, this layer will be {(after.OwnVisible ? "visible" : "hidden")}");
+            if (requested.Locked.HasValue && after.ParentLocked)
+                notes.Add($"The parent layer is locked, which locks this one; once the parent is unlocked, this layer will be {(after.OwnLocked ? "locked" : "unlocked")}");
+            return notes.Count > 0 ? string.Join(". ", notes) : null;
         }
 
         // The hex form a caller reads has no alpha, so neither does the comparison.
@@ -108,6 +127,40 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Why Rhino is sure to keep the layer itself, whatever becomes of the objects on it, or null.
+        /// Rhino removes empty layers below a deleted one, and refuses the delete when any of them holds
+        /// an object, so the whole subtree is looked at before the first object is touched.
+        /// </summary>
+        /// <param name="linked">Whether the layer belongs to a linked model.</param>
+        /// <param name="below">Every layer below it, at any depth.</param>
+        public static string WhyNotRemovable(bool linked, IReadOnlyList<(string FullPath, bool Linked, int Objects)> below)
+        {
+            if (below == null) throw new ArgumentNullException(nameof(below));
+            if (linked) return "it belongs to a linked model";
+
+            var fromLinked = below.Where(l => l.Linked).Select(l => $"'{l.FullPath}'").ToList();
+            if (fromLinked.Count > 0)
+                return $"layers below it belong to a linked model: {Some(fromLinked)}";
+
+            var filled = below.Where(l => l.Objects > 0)
+                .Select(l => $"'{l.FullPath}' ({l.Objects} object{(l.Objects == 1 ? "" : "s")})").ToList();
+            return filled.Count == 0 ? null
+                : $"layers below it have objects on them: {Some(filled)}. Delete those layers first, or move or delete their objects";
+        }
+
+        private static string Some(List<string> layers) => layers.Count <= BulkOutcome.MaxListedSkips
+            ? string.Join(", ", layers)
+            : $"{string.Join(", ", layers.Take(BulkOutcome.MaxListedSkips))} and {layers.Count - BulkOutcome.MaxListedSkips} more";
+
+        /// <summary>The refusal of a <c>layer_delete</c> for a <see cref="WhyNotRemovable"/> reason.</summary>
+        public static string DeleteRefused(string layerName, string why) =>
+            DeleteReply(NothingChanged(layerName, why), layerDeleted: false, layerName, childLayersDeleted: null,
+                objectsDeleted: 0, objectsMoved: 0, movedToLayer: null, failed: null, skipped: null, note: null);
+
+        private static string NothingChanged(string layerName, string why) =>
+            $"Layer '{layerName}' was not deleted and nothing was changed: {why}";
+
+        /// <summary>
         /// The refusal of a <c>layer_delete deleteObjects=true</c> whose objects cannot all be deleted.
         /// Deleting the rest would not be what was asked, so nothing is.
         /// </summary>
@@ -119,9 +172,9 @@ namespace Cordyceps.Core
             if (blocked == null) throw new ArgumentNullException(nameof(blocked));
             var listed = blocked.Count > BulkOutcome.MaxListedSkips ? $"the first {BulkOutcome.MaxListedSkips} are listed in failed" : "see failed";
             return DeleteReply(
-                error: $"Layer '{layerName}' was not deleted and nothing was changed: Rhino would not delete {blocked.Count} of the {onLayer} objects on it ({listed}). "
-                    + "Unlock and show what is locked or hidden, then repeat the call",
-                layerDeleted: false, layerName, objectsDeleted: 0, objectsMoved: 0, movedToLayer: null,
+                NothingChanged(layerName, $"Rhino would not delete {blocked.Count} of the {onLayer} objects on it ({listed}). "
+                    + "Unlock and show what is locked or hidden, then repeat the call"),
+                layerDeleted: false, layerName, childLayersDeleted: null, objectsDeleted: 0, objectsMoved: 0, movedToLayer: null,
                 failed: blocked.Take(BulkOutcome.MaxListedSkips).Select(b => $"{b.Id}: {b.Why}").ToList(),
                 skipped: null, note: null);
         }
@@ -134,6 +187,7 @@ namespace Cordyceps.Core
         /// </summary>
         /// <param name="layerName">The layer's short name.</param>
         /// <param name="deleteError">Why Rhino kept the layer; null when it was deleted.</param>
+        /// <param name="childLayersDeleted">The full paths of the layers below it that went with it.</param>
         /// <param name="objects">
         /// What happened to the objects on the layer, under <see cref="BulkAction.LayerObjectsDelete"/>
         /// or <see cref="BulkAction.LayerObjectsMove"/>.
@@ -144,8 +198,8 @@ namespace Cordyceps.Core
         /// The full path of the layer a refused object is on after the call, and whether that layer is
         /// deleted; null when the document no longer has the object.
         /// </param>
-        public static string Deleted(string layerName, string deleteError, BulkOutcome objects, bool moved, string destination,
-            Func<Guid, (string Layer, bool Deleted)?> whereNow)
+        public static string Deleted(string layerName, string deleteError, IReadOnlyList<string> childLayersDeleted,
+            BulkOutcome objects, bool moved, string destination, Func<Guid, (string Layer, bool Deleted)?> whereNow)
         {
             if (objects == null) throw new ArgumentNullException(nameof(objects));
             if (whereNow == null) throw new ArgumentNullException(nameof(whereNow));
@@ -155,6 +209,7 @@ namespace Cordyceps.Core
                 : $"on layer '{place.Layer}'";
 
             return DeleteReply(deleteError, layerDeleted: deleteError == null, layerName,
+                childLayersDeleted: childLayersDeleted?.Count > 0 ? childLayersDeleted : null,
                 objectsDeleted: moved ? 0 : objects.DoneCount,
                 objectsMoved: moved ? objects.DoneCount : 0,
                 movedToLayer: moved && objects.ChangedAny ? destination : null,
@@ -164,13 +219,14 @@ namespace Cordyceps.Core
                 note: objects.Note);
         }
 
-        private static string DeleteReply(string error, bool layerDeleted, string layerName, int objectsDeleted,
-            int objectsMoved, string movedToLayer, List<string> failed, List<string> skipped, string note) =>
+        private static string DeleteReply(string error, bool layerDeleted, string layerName,
+            IReadOnlyList<string> childLayersDeleted, int objectsDeleted, int objectsMoved, string movedToLayer, List<string> failed, List<string> skipped, string note) =>
             JsonConvert.SerializeObject(new
             {
                 success = error == null,
                 layerDeleted,
                 layerName,
+                childLayersDeleted,
                 objectsDeleted,
                 objectsMoved,
                 movedToLayer,

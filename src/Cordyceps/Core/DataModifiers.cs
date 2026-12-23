@@ -241,7 +241,7 @@ namespace Cordyceps.Core
             if (ParseHelpers.TryParseBool(raw, out value))
                 return true;
 
-            errors.Add($"Invalid '{argName}' value: '{raw}'. Use {BoolArguments.Spellings}.");
+            errors.Add(BoolArguments.Unreadable(argName, raw));
             value = false;
             return false;
         }

@@ -185,6 +185,8 @@ namespace Cordyceps.Tools.Unified
                 Color = layer.Color,
                 Visible = layer.IsVisible,
                 Locked = layer.IsLocked,
+                OwnVisible = layer.GetPersistentVisibility(),
+                OwnLocked = layer.GetPersistentLocking(),
                 IsCurrent = doc.Layers.CurrentLayerIndex == index,
                 ParentHidden = parent != null && !parent.IsVisible,
                 ParentLocked = parent != null && parent.IsLocked
@@ -253,6 +255,16 @@ namespace Cordyceps.Tools.Unified
                         return LayerReplies.DeleteRefused(layerName, blocked, objectsOnLayer.Length);
                 }
 
+                // Rhino deletes the empty layers below this one with it, and refuses when one holds objects.
+                var below = doc.Layers.Where(l => !l.IsDeleted && l.IsChildOf(targetLayer))
+                    .Select(l => (l.Index, l.FullPath, Linked: l.IsReference,
+                        Objects: (doc.Objects.FindByLayer(l) ?? Array.Empty<RhinoObject>()).Count(obj => !obj.IsDeleted)))
+                    .ToList();
+                var keptBecause = LayerReplies.WhyNotRemovable(targetLayer.IsReference,
+                    below.Select(l => (l.FullPath, l.Linked, l.Objects)).ToList());
+                if (keptBecause != null)
+                    return LayerReplies.DeleteRefused(layerName, keptBecause);
+
                 // The current layer can never be deleted — repoint it first (before any object
                 // mutation, so a failure here leaves the document untouched).
                 if (currentNeedsReplacement)
@@ -294,7 +306,8 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                return LayerReplies.Deleted(layerName, deleteError, objects, moved: !deleteObjects, destLayer?.FullPath, id =>
+                var childrenDeleted = below.Where(l => doc.Layers[l.Index].IsDeleted).Select(l => l.FullPath).ToList();
+                return LayerReplies.Deleted(layerName, deleteError, childrenDeleted, objects, moved: !deleteObjects, destLayer?.FullPath, id =>
                 {
                     var obj = FindLive(doc, id);
                     if (obj == null)

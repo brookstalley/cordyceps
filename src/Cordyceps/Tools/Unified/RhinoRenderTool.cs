@@ -67,7 +67,10 @@ namespace Cordyceps.Tools.Unified
                     Description = "Zoom to fit geometry",
                     Optional = new[] { "ids", "view" },
                     Example = "action='zoom' OR action='zoom', ids='[\"abc\"]'",
-                    Tips = new[] { "Without ids, zooms to all geometry" }
+                    Tips = new[] {
+                        "Without ids, zooms to all geometry",
+                        "With ids, the view is fitted to the objectCount objects found. Ids that name nothing are in notFound, objects without a valid box in failed, and either makes success:false with an error. When none can be used the view is not changed"
+                    }
                 },
                 ["modes"] = new ActionInfo
                 {
@@ -347,7 +350,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Longitude for sun calculation")] double longitude = double.NaN,
             [Description("DateTime for sun calculation")] string dateTime = null,
             // Skylight parameters
-            [Description("Enable skylight (use WITH sun for realistic shadows)")] string skylightEnabled = null,
+            [Description("Enable skylight (true/false; use WITH sun for realistic shadows)")] string skylightEnabled = null,
             [Description("Shadow intensity")] double shadowIntensity = double.NaN,
             [Description("Custom environment name")] string customEnvironment = null,
             // Material parameters
@@ -655,25 +658,17 @@ namespace Cordyceps.Tools.Unified
                 if (targetView == null)
                     return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
+                BulkOutcome fitted = null;
                 if (!string.IsNullOrEmpty(ids))
                 {
                     if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                         return ToolHelpers.ErrorResponse(error);
+                    if (guids.Count == 0)
+                        return ToolHelpers.ErrorResponse("zoom needs at least one id in ids; leave ids out to zoom to everything");
 
-                    var bbox = BoundingBox.Empty;
-                    int found = 0;
-                    foreach (var guid in guids)
-                    {
-                        var obj = doc.Objects.FindId(guid);
-                        if (obj?.Geometry != null)
-                        {
-                            bbox.Union(obj.Geometry.GetBoundingBox(true));
-                            found++;
-                        }
-                    }
-
-                    if (found == 0)
-                        return ToolHelpers.ErrorResponse("No valid objects found");
+                    fitted = RhinoSceneTool.Measure(doc, BulkAction.Zoom, guids, out var bbox);
+                    if (!fitted.ChangedAny)
+                        return fitted.Reply();
 
                     bbox.Inflate(bbox.Diagonal.Length * 0.1);
                     targetView.ActiveViewport.ZoomBoundingBox(bbox);
@@ -685,13 +680,12 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
                 var vp = targetView.ActiveViewport;
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    view = vp.Name,
-                    location = $"{vp.CameraLocation.X:F3},{vp.CameraLocation.Y:F3},{vp.CameraLocation.Z:F3}",
-                    target = $"{vp.CameraTarget.X:F3},{vp.CameraTarget.Y:F3},{vp.CameraTarget.Z:F3}"
-                });
+                var name = vp.Name;
+                var location = $"{vp.CameraLocation.X:F3},{vp.CameraLocation.Y:F3},{vp.CameraLocation.Z:F3}";
+                var target = $"{vp.CameraTarget.X:F3},{vp.CameraTarget.Y:F3},{vp.CameraTarget.Z:F3}";
+                return fitted != null
+                    ? fitted.Reply(result: new { view = name, location, target })
+                    : JsonConvert.SerializeObject(new { success = true, view = name, location, target });
             });
         }
 

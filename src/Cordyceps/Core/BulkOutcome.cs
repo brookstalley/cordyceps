@@ -105,6 +105,12 @@ namespace Cordyceps.Core
             "the matching objects have no valid bounding box", refusedReason: "no valid bounding box",
             partlyRefused: "{0} of {1} have no valid bounding box");
 
+        /// <summary><c>zoom</c> given ids: an object is "refused" when it has no box to fit the view to.</summary>
+        public static readonly BulkAction Zoom = new BulkAction(
+            "objectCount", "The view was not changed", "The view was not fitted to every object", NoSuchObjects,
+            "the matching objects have no valid bounding box", refusedReason: "no valid bounding box",
+            partlyRefused: "{0} of {1} have no valid bounding box");
+
         /// <summary>
         /// The objects on a layer <c>layer_delete deleteObjects=true</c> removes: the caller names the
         /// layer. <see cref="LayerReplies.WhyNotDeletable"/> has already refused the call for an object

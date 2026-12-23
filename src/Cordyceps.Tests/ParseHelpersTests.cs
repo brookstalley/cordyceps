@@ -191,7 +191,6 @@ public class ParseHelpersColorTests
 
 public class ParseHelpersBoolTests
 {
-    // Lenient form: unrecognized input falls back to the default.
     // Recognized values parse, anything else is a failure the caller must surface.
     [Theory]
     [InlineData("true", true)]

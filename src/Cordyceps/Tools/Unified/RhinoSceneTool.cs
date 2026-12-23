@@ -98,7 +98,8 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths",
                         "A color, visible or locked value that does not parse refuses the call and changes nothing",
-                        "The reply reads the layer back: modified lists what changed, alreadySet what had that value before, notApplied what Rhino ignored (e.g. hiding or locking the current layer). notApplied makes success:false; what is in modified stays changed"
+                        "The reply reads the layer back: modified lists what changed, alreadySet what had that value before, notApplied what Rhino ignored (e.g. hiding or locking the current layer). notApplied makes success:false; what is in modified stays changed",
+                        "Under a hidden or locked parent layer, note says what this layer will be once the parent is shown or unlocked"
                     }
                 },
                 ["layer_delete"] = new ActionInfo
@@ -111,6 +112,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "deleteObjects=true deletes objects; false moves them to another layer (reported as movedToLayer)",
                         "deleteObjects=true with an object on the layer that Rhino would keep (locked, hidden, or on a locked or hidden layer) is refused and changes nothing: up to 50 are in failed, each with the reason",
+                        "Empty child layers go with the layer and are listed in childLayersDeleted. A child layer (at any depth) with objects on it is an error naming it, and nothing is changed: empty or delete the child first",
                         "success is whether the layer went. An object Rhino refuses while the call runs is in skipped (up to 50) with where it is now, and note counts them",
                         "Deleting the current layer works: another layer is made current first; deleting the only layer fails without changing anything",
                         "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths"
@@ -233,9 +235,9 @@ namespace Cordyceps.Tools.Unified
             [Description("Picture height along plane Y, model units, >0 (place_image)")] double height = double.NaN,
             [Description("In-plane rotation about Z in degrees (place_image, default 0)")] double rotation = 0,
             [Description("Replace existing same-named objects on the target layer (place_image, true/false)")] string replace = null,
-            [Description("Picture is self-lit, visible without scene lights (place_image, default true)")] string selfIllumination = null,
-            [Description("Embed the bitmap in the .3dm vs link to the file (place_image, default false)")] string embedBitmap = null,
-            [Description("Mesh-backed vs surface-backed picture (place_image, default false)")] string asMesh = null)
+            [Description("Picture is self-lit, visible without scene lights (place_image, true/false, default true)")] string selfIllumination = null,
+            [Description("Embed the bitmap in the .3dm vs link to the file (place_image, true/false, default false)")] string embedBitmap = null,
+            [Description("Mesh-backed vs surface-backed picture (place_image, true/false, default false)")] string asMesh = null)
         {
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
@@ -597,22 +599,7 @@ namespace Cordyceps.Tools.Unified
                 if (guids.Count == 0)
                     return ToolHelpers.ErrorResponse("bbox needs at least one id");
 
-                var bbox = BoundingBox.Empty;
-                var outcome = new BulkOutcome(BulkAction.Bbox);
-                outcome.Apply(guids, guid =>
-                {
-                    var obj = FindLive(doc, guid);
-                    if (obj == null)
-                        return BulkStep.Missing;
-
-                    var objBbox = obj.Geometry?.GetBoundingBox(true) ?? BoundingBox.Unset;
-                    if (!objBbox.IsValid)
-                        return BulkStep.Refused;
-
-                    bbox.Union(objBbox);
-                    return BulkStep.Done;
-                });
-
+                var outcome = Measure(doc, BulkAction.Bbox, guids, out var bbox);
                 var center = bbox.Center;
                 var size = bbox.Max - bbox.Min;
 
@@ -624,6 +611,28 @@ namespace Cordyceps.Tools.Unified
                     size = new { x = size.X, y = size.Y, z = size.Z }
                 });
             });
+        }
+
+        /// <summary>The box around the objects these ids name, and which of them it does not cover.</summary>
+        internal static BulkOutcome Measure(RhinoDoc doc, BulkAction action, IEnumerable<Guid> ids, out BoundingBox box)
+        {
+            var union = BoundingBox.Empty;
+            var outcome = new BulkOutcome(action);
+            outcome.Apply(ids, id =>
+            {
+                var obj = FindLive(doc, id);
+                if (obj == null)
+                    return BulkStep.Missing;
+
+                var objBox = obj.Geometry?.GetBoundingBox(true) ?? BoundingBox.Unset;
+                if (!objBox.IsValid)
+                    return BulkStep.Refused;
+
+                union.Union(objBox);
+                return BulkStep.Done;
+            });
+            box = union;
+            return outcome;
         }
 
         // Layer actions (ActionLayers, ActionLayerCreate, ActionLayerSet, ActionLayerDelete)

@@ -499,7 +499,7 @@ namespace Cordyceps.Tools.Unified
                 || string.Equals(action, "enable", StringComparison.OrdinalIgnoreCase))
             {
                 if (!ToolHelpers.TryParseBool(enabled, out enabledBool))
-                    return ToolHelpers.ErrorResponse($"Invalid 'enabled' value: '{enabled}'. Use {BoolArguments.Spellings}.");
+                    return ToolHelpers.ErrorResponse(BoolArguments.Unreadable("enabled", enabled));
             }
 
             // Dispatch to action handler

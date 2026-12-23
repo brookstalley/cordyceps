@@ -21,7 +21,8 @@ from it. The lenient `ParseBool` has no caller left and is removed; what it read
 the same.
 
 ### Chunk 02: material_apply, bbox and the light actions report ids truthfully (#157, #153, #160)
-**Breaking.** `material_apply` and `bbox` answer through `Core/BulkOutcome.cs`, like their siblings. A
+**Breaking.** `material_apply`, `bbox` and `rhino_render zoom` with `ids` answer through
+`Core/BulkOutcome.cs`, like their siblings; `zoom` is in no issue, and skipped ids the way `bbox` did. A
 light action says an id matches no light, since the id may name an object that is not one. #153 and
 #157 suspected that deleted objects were measured or counted as changed. `ObjectTable.FindId` is
 documented not to find deleted objects, so by the documentation they were skipped, as stale ids were;
@@ -30,12 +31,15 @@ the defect was the silence. Both actions now also check for a deleted object the
 ### Chunk 03: layer_delete and place_image name what Rhino refused (#158, #159)
 **Breaking** for `layer_delete`. `Core/LayerReplies.cs` decides what keeps an object from being deleted
 and composes the replies: with `deleteObjects=true` such an object refuses the call before anything
-changes, and otherwise the call succeeds when the layer went. `place_image` picks the old
+changes, and otherwise the call succeeds when the layer went. A layer below it that holds objects, or a
+linked model, refuses the call first, because Rhino would keep the layer after its objects had gone. Empty
+layers below go with it and are now listed. `place_image` picks the old
 pictures before it adds the new one and still deletes them after.
 
 ### Chunk 04: layer_set reports what the layer really became (#154)
 **Breaking.** The reply compares the layer before and after, both read from the document's table,
-because a RhinoCommon `Layer` keeps a value that Rhino refused and reads it back as if applied.
+because a RhinoCommon `Layer` keeps a value that Rhino refused and reads it back as if applied. Under a
+hidden or locked parent, `note` says what the layer will be once the parent no longer decides it.
 
 ### Chunk 05: objects lists hidden objects (#155)
 RhinoCommon's default enumeration never returns hidden objects or objects on hidden layers, so
@@ -62,10 +66,11 @@ coordinator's; the reasons are in the plan's Goals):
 - An empty string means "not given", as `null` does; text of only spaces is unreadable.
 - An unreadable boolean refuses the call even when the chosen action does not take it.
 - `material_apply` keeps `total`, `succeeded` and `material`; only `failed` changes type.
-- `bbox` with some bad ids fails and still gives the box of the rest.
+- `bbox` with some bad ids fails and still gives the box of the rest. (Coordinator.) `zoom` follows it.
 - (Coordinator.) `layer_delete` succeeds when the layer went, because the layer is what the caller named; an
   object Rhino refused is listed with where it is now. With `deleteObjects=true` the documentation says
-  which objects Rhino keeps, so one of those refuses the call before anything changes.
+  which objects Rhino keeps, so one of those refuses the call before anything changes, and so does a
+  layer below that holds objects, whatever `deleteObjects` says.
 - `place_image` succeeds when an old picture stays, because the caller named it by name, not id.
 - `layer_set` tries to hide or lock the current layer and reports the result, rather than refusing
   first: what Rhino does there is documented for another call, not for the setter used here.
@@ -85,6 +90,10 @@ Those marked breaking were inferred as such by the builder, not ruled by the own
   `notFound` for ids that name nothing. `material` is absent when nothing was changed.
 - Breaking: `bbox` answers `success: false` when any id was not measured. The box is still there and covers
   `objectCount` objects: drop the ids in `notFound` and `failed`, or use the box knowingly.
+- Breaking: `rhino_render zoom` with `ids` answers `success: false` when any id could not be used. The view is
+  still fitted to the others; drop the ids in `notFound` and `failed`.
+- Breaking: `layer_delete` changes nothing when a layer below the named one holds objects. Empty or delete the
+  layers the `error` names first. `childLayersDeleted` lists the empty ones that went.
 - Breaking: `layer_delete deleteObjects=true` deletes nothing when Rhino would keep any object on the layer.
   It used to delete the others. Unlock or show the objects in `failed`, then repeat.
 - `layer_delete` adds `skipped` and `note`: objects Rhino refused while the call ran, with where each is now.

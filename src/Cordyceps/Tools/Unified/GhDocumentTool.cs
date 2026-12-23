@@ -312,7 +312,7 @@ namespace Cordyceps.Tools.Unified
             if (string.Equals(action, "solver", StringComparison.OrdinalIgnoreCase))
             {
                 if (!ToolHelpers.TryParseBool(enabled, out enabledBool))
-                    return ToolHelpers.ErrorResponse($"Invalid 'enabled' value: '{enabled}'. Use {BoolArguments.Spellings}.");
+                    return ToolHelpers.ErrorResponse(BoolArguments.Unreadable("enabled", enabled));
             }
 
             // Validated before anything touches the document: an out-of-range or non-numeric

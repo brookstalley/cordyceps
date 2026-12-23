@@ -444,6 +444,27 @@ public class BulkOutcomeTests
             Outcome(BulkAction.Bbox, Missing(A), Refused(B)).Reply(result: new { min = 1 }));
     }
 
+    // ---- zoom ----
+
+    [Fact]
+    public void Zoom_Replies()
+    {
+        var view = new { view = "Top" };
+        const string Unmeasured = "\"22222222-2222-2222-2222-222222222222: no valid bounding box\"";
+
+        Assert.Equal(
+            "{\"success\":true,\"objectCount\":1,\"view\":\"Top\",\"notFound\":null,\"failed\":null}",
+            Outcome(BulkAction.Zoom, Done(A)).Reply(result: view));
+        Assert.Equal(
+            "{\"success\":false,\"error\":\"The view was not fitted to every object: 1 of 3 have no valid bounding box (see failed); 1 of 3 do not exist in the document (see notFound)\","
+                + "\"objectCount\":1,\"view\":\"Top\",\"notFound\":[" + IdA + "],\"failed\":[" + Unmeasured + "]}",
+            Outcome(BulkAction.Zoom, Missing(A), Refused(B), Done(C)).Reply(result: view));
+        Assert.Equal(
+            "{\"success\":false,\"error\":\"The view was not changed: none of the given ids exist in the document\","
+                + "\"objectCount\":0,\"notFound\":[" + IdA + "],\"failed\":null}",
+            Outcome(BulkAction.Zoom, Missing(A)).Reply());
+    }
+
     // ---- the parts a composed reply reads ----
 
     [Fact]

@@ -20,6 +20,11 @@ namespace Cordyceps.Core
 
         private readonly List<string> _unreadable = new List<string>();
 
+        /// <summary>The refusal of one unreadable argument, the same wherever a boolean is read.</summary>
+        public static string Unreadable(string name, string text) => $"{Invalid(name, text)} Use {Spellings}.";
+
+        private static string Invalid(string name, string text) => $"Invalid '{name}' value: '{text}'.";
+
         /// <summary>The value of one argument, or null when it is not given or cannot be read.</summary>
         /// <param name="name">The argument's name as the caller writes it; an error uses it.</param>
         /// <param name="text">The argument's text.</param>
@@ -28,7 +33,7 @@ namespace Cordyceps.Core
             if (string.IsNullOrEmpty(name)) throw new ArgumentException("an argument name is required", nameof(name));
             if (string.IsNullOrEmpty(text)) return null;
             if (TryParse(text, out var value)) return value;
-            _unreadable.Add($"Invalid '{name}' value: '{text}'.");
+            _unreadable.Add(Invalid(name, text));
             return null;
         }
 
