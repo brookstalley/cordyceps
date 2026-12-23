@@ -103,6 +103,10 @@ namespace Cordyceps.Tools.Unified
 
                 if (component is GH_NumberSlider slider)
                 {
+                    var unusable = ControlArguments.RefuseOnSlider(items);
+                    if (unusable != null)
+                        return unusable.ToString(Formatting.None);
+
                     // Shares Core.SliderConfig and ApplySliderPlan with the 'add' action so both
                     // configure a slider identically. The plan refuses, before any change, whatever
                     // the slider cannot hold, checking the range against the bounds the call leaves
@@ -143,6 +147,10 @@ namespace Cordyceps.Tools.Unified
                 }
                 else if (component is GH_ValueList valueList)
                 {
+                    var unusable = ControlArguments.RefuseOnValueList(ControlArguments.SliderSettings(min, max, value, decimals));
+                    if (unusable != null)
+                        return unusable.ToString(Formatting.None);
+
                     if (string.IsNullOrEmpty(items))
                         return ToolHelpers.ErrorResponse("Configuring a value list needs 'items', e.g. items='[{\"name\":\"A\",\"value\":\"1\"}]'");
 

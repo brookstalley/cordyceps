@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Cordyceps.Core
 {
@@ -21,6 +22,9 @@ namespace Cordyceps.Core
         /// </summary>
         public Dictionary<string, string> Aliases { get; set; } = new Dictionary<string, string>();
 
+        /// <summary>When an argument the action takes is not used, and so is refused.</summary>
+        public UnusedWhen[] NotUsed { get; set; } = Array.Empty<UnusedWhen>();
+
         public string Example { get; set; }
         public string[] Tips { get; set; } = Array.Empty<string>();
     }
@@ -34,6 +38,9 @@ namespace Cordyceps.Core
         public string Description { get; set; }
         public Dictionary<string, ActionInfo> Actions { get; set; } = new Dictionary<string, ActionInfo>();
         public string[] Notes { get; set; } = Array.Empty<string>();
+
+        /// <summary>By argument, a sentence for the refusal of a call that gives it to an action that does not take it.</summary>
+        public Dictionary<string, string> ArgumentHints { get; set; } = new Dictionary<string, string>();
     }
 
     /// <summary>
@@ -60,6 +67,11 @@ namespace Cordyceps.Core
                 if (kvp.Value.Optional.Length > 0)
                     actionObj["optional"] = kvp.Value.Optional;
 
+                var conditions = kvp.Value.Aliases.Select(a => $"{a.Key}: another name for {a.Value}")
+                    .Concat(kvp.Value.NotUsed.Select(r => r.ToString())).ToArray();
+                if (conditions.Length > 0)
+                    actionObj["conditions"] = conditions;
+
                 if (!string.IsNullOrEmpty(kvp.Value.Example))
                     actionObj["example"] = kvp.Value.Example;
 
@@ -83,7 +95,8 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Validate required parameters for an action.
+        /// Check a call's arguments against what its action declares: every required one is given, and
+        /// every one given is used (<see cref="ActionArguments"/>).
         /// Returns null if valid, or an error response string if invalid.
         /// </summary>
         public static string ValidateAction(
@@ -121,25 +134,21 @@ namespace Cordyceps.Core
                 .Where(p => !Provides(providedParams, p) && !actionInfo.Aliases.Any(a => a.Value == p && Provides(providedParams, a.Key)))
                 .ToArray();
 
-            if (missing.Length > 0)
-            {
-                var result = new Dictionary<string, object>
-                {
-                    ["success"] = false,
-                    ["error"] = $"Missing required params for '{action}': {string.Join(", ", missing)}",
-                    ["required"] = actionInfo.Required
-                };
+            var refusal = ActionArguments.Refusal(actionInfo, new GivenArguments(providedParams), toolInfo.ArgumentHints, out var unused);
+            if (missing.Length == 0 && refusal == null)
+                return null; // Valid
 
-                if (actionInfo.Optional.Length > 0)
-                    result["optional"] = actionInfo.Optional;
+            var absent = missing.Length == 0 ? null : $"Missing required params for '{action}': {string.Join(", ", missing)}";
+            var result = refusal == null
+                ? new JObject { ["success"] = false, ["error"] = absent }
+                : ActionArguments.Reply(unused, $"{(absent == null ? "" : absent + ". ")}{refusal} Nothing was run.");
 
-                if (!string.IsNullOrEmpty(actionInfo.Example))
-                    result["example"] = actionInfo.Example;
-
-                return JsonConvert.SerializeObject(result);
-            }
-
-            return null; // Valid
+            result["required"] = new JArray(actionInfo.Required);
+            if (actionInfo.Optional.Length > 0)
+                result["optional"] = new JArray(actionInfo.Optional);
+            if (!string.IsNullOrEmpty(actionInfo.Example))
+                result["example"] = actionInfo.Example;
+            return result.ToString(Formatting.None);
         }
 
         private static bool Provides(Dictionary<string, object> parameters, string name) =>

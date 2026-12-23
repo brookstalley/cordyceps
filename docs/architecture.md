@@ -106,7 +106,11 @@ and apply, never write a second one. What only applying can show (Grasshopper re
 that changes its ports as it is added, a plugin that throws) is left to the rollback.
 
 **Core/UnifiedToolHelpers.cs** - Shared utilities for the unified tool architecture including
-action dispatch, help generation, and standardized response formatting.
+action dispatch, help generation, and standardized response formatting. `ValidateAction` holds every
+call to what its action's `ActionInfo` declares; `Core/ActionArguments.cs` decides which arguments the
+call would not use, for the seven tools and for a batch's steps, and `Core/ControlArguments.cs` does so
+where that depends on the object. `ActionArgumentGuardTests` reads the tools' source and fails when an
+action's metadata and its code disagree.
 
 **Core/ToolHelpers.cs** - Shared document/component utilities used across every tool:
 active-document and component resolution, protected/infrastructure-id checks,

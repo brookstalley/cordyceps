@@ -389,17 +389,28 @@ namespace Cordyceps.Tests
         [InlineData("info")]
         public void AnIdOnAnotherAction_IsRefused_NotIgnored(string action)
         {
-            var error = DocumentTarget.MisplacedId(action, Wall.Id.ToString());
-            Assert.Contains("only for action='target'", error);
-            Assert.Contains("nothing was run", error);
-            Assert.NotNull(DocumentTarget.MisplacedId(action, ""));
+            var reply = JObject.Parse(Validate(action, Wall.Id.ToString()));
+            Assert.Equal(new[] { "id" }, reply["unused"].Select(u => (string)u));
+            Assert.Contains("only for action='target'", (string)reply["error"]);
+            Assert.Contains("Nothing was run", (string)reply["error"]);
         }
 
         [Fact]
         public void AnIdOnTarget_OrNoId_IsFine()
         {
-            Assert.Null(DocumentTarget.MisplacedId("Target", Wall.Id.ToString()));
-            Assert.Null(DocumentTarget.MisplacedId("revert", null));
+            Assert.Null(Validate("Target", Wall.Id.ToString()));
+            Assert.Null(Validate("revert", null));
+        }
+
+        /// <summary>gh_document's check of an id, with what its help declares.</summary>
+        private static string Validate(string action, string id)
+        {
+            var tool = ToolSource.All().Single(t => t.ToolName == "gh_document");
+            var given = new Dictionary<string, object> { ["id"] = id };
+            foreach (var required in tool.Actions[action.ToLowerInvariant()].Required) given[required] = "x";
+            var info = tool.Info;
+            info.ArgumentHints["id"] = DocumentTarget.MisplacedIdHint;
+            return UnifiedToolHelpers.ValidateAction(info, action, given);
         }
 
         // --- the liveness probe ---

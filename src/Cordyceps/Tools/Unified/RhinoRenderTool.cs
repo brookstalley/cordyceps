@@ -58,6 +58,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "camera",
                     Description = "Get/set camera position and target, or apply a standard view preset",
                     Optional = new[] { "location", "target", "lens", "view", "preset" },
+                    NotUsed = new[] { UnusedWhen.Given("preset", "location", "target") },
                     Example = "action='camera' OR action='camera', preset='front' OR action='camera', location='100,50,30', target='0,0,0'",
                     Tips = new[] { "presets: top, bottom, front, back, left, right, perspective, iso_nw, iso_ne, iso_sw, iso_se", "Coordinates as 'x,y,z'", "lens is 35mm equivalent focal length" }
                 },
@@ -83,6 +84,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "render",
                     Description = "Get raytraced render status or wait for passes",
                     Optional = new[] { "view", "wait", "timeout" },
+                    NotUsed = new[] { UnusedWhen.NotGiven("wait", "timeout") },
                     Example = "action='render' OR action='render', wait=100, timeout=30",
                     Tips = new[] { "wait: minimum passes to wait for", "Only for Raytraced mode — wait>0 errors immediately if the view is missing or not in Raytraced mode" }
                 },
@@ -162,6 +164,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Create a light in the scene",
                     Required = new[] { "type", "location" },
                     Optional = new[] { "target", "color", "intensity", "spotAngle", "name" },
+                    NotUsed = new[] { UnusedWhen.Is("type", "point", "target", "spotAngle"), UnusedWhen.Is("type", "directional", "spotAngle") },
                     Example = "action='light_add', type='point', location='10,10,20', color='#FFFFFF'",
                     Tips = new[] {
                         "type: point, spot, directional",
@@ -244,6 +247,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Set or remove a texture on a PBR material slot",
                     Required = new[] { "name", "slot" },
                     Optional = new[] { "path", "repeat", "amount" },
+                    NotUsed = new[] { UnusedWhen.NotGiven("path", "repeat", "amount") },
                     Example = "action='material_texture', name='Grass', slot='base-color', path='C:/textures/grass.jpg', repeat='4,4'",
                     Tips = new[] {
                         "slots: base-color, roughness, metallic, bump, opacity, emission, displacement, ambient-occlusion, clearcoat, clearcoat-roughness",

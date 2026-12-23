@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Cordyceps.Core.Canvas;
+using Newtonsoft.Json.Linq;
 
 namespace Cordyceps.Core.Batch
 {
@@ -76,6 +77,8 @@ namespace Cordyceps.Core.Batch
 
         internal void Refuse(string argument, string message) => _faults.Add(BatchFault.Of(argument, message));
 
+        internal void Refuse(string argument, JObject reply) => _faults.Add(BatchFault.From(argument, reply));
+
         /// <summary>
         /// Every existing object the step names, with the argument that names it. For an address this
         /// is each text it may be naming (<see cref="BatchAddress.ObjectTexts"/>), beside the whole
@@ -124,24 +127,33 @@ namespace Cordyceps.Core.Batch
 
         private sealed class Form
         {
-            public BatchStepKind Kind;
-            public string Action;
-            public string[] Required;
-            public string[] Optional = Array.Empty<string>();
-            public IEnumerable<string> All => new[] { "action" }.Concat(Required).Concat(Optional);
+            public readonly BatchStepKind Kind;
+            public readonly ActionInfo Info;
+
+            public Form(BatchStepKind kind, string action, string[] required, params string[] optional)
+            {
+                Kind = kind;
+                Info = new ActionInfo { Name = action, Required = required, Optional = optional };
+            }
+
+            public string Action => Info.Name;
+            public IEnumerable<string> All => new[] { "action" }.Concat(Info.Required).Concat(Info.Optional);
         }
 
         private static readonly Form[] Forms =
         {
-            new Form { Kind = BatchStepKind.Add, Action = "add", Required = new[] { "type", "x", "y" }, Optional = new[] { "nickname", "min", "max", "value", "decimals", "ref" } },
-            new Form { Kind = BatchStepKind.Set, Action = "set", Required = new[] { "id", "value" } },
-            new Form { Kind = BatchStepKind.Connect, Action = "connect", Required = new[] { "from", "to" } },
-            new Form { Kind = BatchStepKind.Move, Action = "move", Required = new[] { "id", "x", "y" } },
-            new Form { Kind = BatchStepKind.GroupCreate, Action = "group_create", Required = new[] { "name" }, Optional = new[] { "ids", "color", "ref" } },
+            new Form(BatchStepKind.Add, "add", new[] { "type", "x", "y" }, "nickname", "min", "max", "value", "decimals", "ref"),
+            new Form(BatchStepKind.Set, "set", new[] { "id", "value" }),
+            new Form(BatchStepKind.Connect, "connect", new[] { "from", "to" }),
+            new Form(BatchStepKind.Move, "move", new[] { "id", "x", "y" }),
+            new Form(BatchStepKind.GroupCreate, "group_create", new[] { "name" }, "ids", "color", "ref"),
         };
 
         /// <summary>The step actions, in the order the help lists them.</summary>
         public static IReadOnlyList<string> Actions { get; } = Forms.Select(f => f.Action).ToList();
+
+        /// <summary>What each kind of step takes, <c>action</c> itself left out.</summary>
+        public static IReadOnlyList<ActionInfo> StepArguments { get; } = Forms.Select(f => f.Info).ToList();
 
         /// <summary>
         /// Read <paramref name="json"/>. False with <paramref name="error"/> when it is not a list of
@@ -237,8 +249,8 @@ namespace Cordyceps.Core.Batch
             }
 
             step.Kind = form.Kind;
-            foreach (var name in given.Keys.Where(k => !form.All.Contains(k, StringComparer.Ordinal)))
-                step.Refuse(name, UnknownArgument(form, name));
+            foreach (var name in ActionArguments.NotTaken(form.Info, Arguments(given)))
+                step.Refuse(name, ActionArguments.Reply(new[] { name }, UnknownArgument(form, name)));
 
             step.Type = Text(step, given, "type", form);
             step.X = Number(step, given, "x", form);
@@ -256,8 +268,8 @@ namespace Cordyceps.Core.Batch
             if (Has(given, "ids", form)) step.Ids = ReadIds(step, given["ids"]);
             if (Has(given, "ref", form)) step.Ref = ReadRef(step, given);
 
-            foreach (var name in form.Required.Where(r => !Has(given, r, form)))
-                step.Refuse(name, $"'{form.Action}' needs '{name}' (it takes {Arguments(form)}).");
+            foreach (var name in form.Info.Required.Where(r => !Has(given, r, form)))
+                step.Refuse(name, $"'{form.Action}' needs '{name}' (it takes {ActionArguments.Taken(form.Info)}).");
             return step;
         }
 
@@ -300,12 +312,8 @@ namespace Cordyceps.Core.Batch
                 var meant = ToolArgumentBinder.Suggest(name, form.All.ToList());
                 hint = meant == null ? null : $"did you mean '{meant}'?";
             }
-            return $"'{form.Action}' has no argument '{name}'{(hint == null ? "" : $" ({hint})")}. It takes {Arguments(form)}.";
+            return ActionArguments.NoSuchArgument(form.Info, new[] { name }, hint);
         }
-
-        private static string Arguments(Form form) =>
-            string.Join(", ", form.Required)
-            + (form.Optional.Length == 0 ? "" : $", and optionally {string.Join(", ", form.Optional)}");
 
         private static string KindName(JsonElement element) => element.ValueKind switch
         {
@@ -320,6 +328,11 @@ namespace Cordyceps.Core.Batch
         private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
 
         // ---- values ----
+
+        /// <summary>What the step gives beside its action, as the check of a call's own arguments reads it: null and empty text are left out.</summary>
+        private static GivenArguments Arguments(Dictionary<string, JsonElement> given) =>
+            new GivenArguments(given.Where(g => g.Key != "action" && g.Value.ValueKind != JsonValueKind.Null)
+                .ToDictionary(g => g.Key, g => (object)(g.Value.ValueKind == JsonValueKind.String ? g.Value.GetRawText().Trim('"') : g.Value.GetRawText())));
 
         private static bool Has(Dictionary<string, JsonElement> given, string name, Form form) =>
             form.All.Contains(name, StringComparer.Ordinal) && given.TryGetValue(name, out var v) && v.ValueKind != JsonValueKind.Null;

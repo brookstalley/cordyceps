@@ -178,6 +178,26 @@ namespace Cordyceps.Tests
             Assert.Contains("'nicknam' (did you mean 'nickname'?)", fault.Error);
         }
 
+        [Fact]
+        public void AnArgumentTheStepDoesNotTake_IsRefused_AsTheSingleActionRefusesIt()
+        {
+            var step = Assert.Single(Read(@"[{""action"":""move"",""id"":""a"",""x"":0,""y"":0,""nickname"":""b"",""timeout"":5}]"));
+
+            Assert.Equal(new[] { "nickname", "timeout" }, step.Faults.Select(f => f.Argument));
+            Assert.All(step.Faults, f =>
+            {
+                var entry = f.ToJson(step, detailed: true);
+                Assert.Equal("unused_argument", (string)entry["code"]);
+                Assert.Equal(new[] { f.Argument }, entry["unused"].Select(u => (string)u));
+            });
+        }
+
+        [Theory]
+        [InlineData("null")]
+        [InlineData("\"\"")]
+        public void AnArgumentThatGivesNothing_IsNotRefused(string nothing) =>
+            Assert.Empty(Assert.Single(Read(@"[{""action"":""move"",""id"":""a"",""x"":0,""y"":0,""nickname"":" + nothing + "}]")).Faults);
+
         [Theory]
         [InlineData("sourceId", "from='OBJECT.PORT'")]
         [InlineData("targetParam", "to='OBJECT.PORT'")]

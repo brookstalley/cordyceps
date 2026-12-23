@@ -31,6 +31,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Create wire(s) between components",
                     Required = new string[0],
                     Optional = new[] { "sourceId", "sourceParam", "targetId", "targetParam", "connections" },
+                    NotUsed = new[] { UnusedWhen.Given("connections", "sourceId", "sourceParam", "targetId", "targetParam") },
                     Example = "action='connect', sourceId='a', sourceParam='0', targetId='b', targetParam='R'",
                     Tips = new[] { "Name a port by its exact name or nickname, or by 0-based index. Case is ignored only when that leaves one match; partial names are never matched, and the error suggests the port you probably meant and lists every port on that side", "On a component, an index that does not exist is refused with the valid range — it never falls back to a name match. A free-floating param object is its own single port: give 0 or its own name or nickname; any other spec is refused", "For bulk: connections='[{sourceId,sourceParam,targetId,targetParam},...]'", "Bulk: an entry that fails to resolve is reported in results and never wired; the wires that are made are one undo step", "A wire that already exists changes nothing and records nothing, so a call that adds no new wire returns no undo", "Refused before anything is wired: a target that takes no input (slider, toggle, value list, button; a panel does take input), a source that gives no output, either end being the placeholder Grasshopper shows for an object whose plugin is not loaded, and a wire that would make an object depend on itself, directly or through others. The error names the loop. In bulk, entries are judged in order and each counts the ones accepted before it, so of two entries that only loop together the first is wired and the second refused: success=false, with one result per entry in the order sent. There is no override; a person can draw a loop by hand for a feedback component that needs one" }
                 },
@@ -67,6 +68,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Check if a connection is valid before creating it, without changing anything",
                     Required = new[] { "sourceId" },
                     Optional = new[] { "sourceParam", "targetId", "targetParam" },
+                    NotUsed = new[] { UnusedWhen.NotGiven("targetId", "sourceParam", "targetParam") },
                     Example = "action='validate', sourceId='a', targetId='b'",
                     Tips = new[] { "Runs connect's own checks: a wire connect would refuse answers success=false with the same error, and success=true with valid=true means connect will make it. compatibility describes the types and never blocks a wire", "Without targetId, lists the outputs of the source" }
                 },

@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Cordyceps.Core;
+using Cordyceps.Core.Batch;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Cordyceps.Tests
@@ -76,6 +80,112 @@ namespace Cordyceps.Tests
         public void NoToolKeepsAnArgumentInAField(string name) =>
             // The switch is then the only way an argument reaches an action.
             Assert.Equal(new[] { "_context" }, Tool(name).InstanceFields);
+
+        [Theory]
+        [MemberData(nameof(ToolNames))]
+        public void EveryTool_ChecksACallsArguments_BeforeItRunsAnything(string name)
+        {
+            var body = Regex.Replace(Tool(name).Body, @"\s+", " ");
+            int check = body.IndexOf("var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams); if (validationError != null) return validationError;", StringComparison.Ordinal);
+            Assert.True(check > 0, $"{name} does not check its arguments.");
+            Assert.DoesNotContain("_context", body.Substring(0, check));
+            Assert.DoesNotContain("providedParams[", body);
+        }
+
+        [Fact]
+        public void TheDocumentTool_SaysHowToChooseADocument_WhenItRefusesAnId() =>
+            Assert.Contains("ArgumentHints = new Dictionary<string, string> { [\"id\"] = DocumentTarget.MisplacedIdHint }", Tool("gh_document").Source);
+
+        /// <summary>A batch step is the single action, so it takes the single action's arguments, and a ref where it creates something.</summary>
+        [Theory]
+        [InlineData("add", "ref")]
+        [InlineData("set", null)]
+        [InlineData("group_create", "ref")]
+        [InlineData("move", null)]
+        public void ABatchStep_TakesWhatTheSingleActionTakes(string action, string added)
+        {
+            var single = Tool("gh_canvas").Actions[action];
+            // One step moves one object; 'moves' is what a list of steps is for.
+            var expected = action == "move" ? new[] { "id", "x", "y" } : single.Required.Concat(single.Optional);
+
+            var step = BatchRequest.StepArguments.Single(s => s.Name == action);
+            Assert.Equal(expected.Concat(added == null ? Array.Empty<string>() : new[] { added }).OrderBy(n => n, StringComparer.Ordinal),
+                step.Required.Concat(step.Optional).OrderBy(n => n, StringComparer.Ordinal));
+        }
+
+        // ---- the calls the documents show ----
+
+        /// <summary>A call written out in a text: <c>tool(action='x', a=1)</c>, or in a tool's own help <c>action='x', a=1</c>.</summary>
+        private static readonly Regex Call = new(@"\b(?<tool>(?:gh|rhino)_[a-z]+)\(\s*(?=(?:\w+=[^()]*?, )?action='(?<action>\w+)')|(?=\baction='(?<action>\w+)')", RegexOptions.Compiled);
+        private static readonly Regex Argument = new(@"\G\s*(?<name>\w+)\s*=\s*(?<value>'(?:[^'\\]|\\.)*'|""[^""]*""|\[[^\]]*\]|[^,\s)`]+)\s*(?<more>,)?", RegexOptions.Compiled);
+
+        private static IEnumerable<string> Refused(string text, string ownTool)
+        {
+            int read = 0;
+            foreach (Match call in Call.Matches(text))
+            {
+                // The action inside a call that names its tool is that call's.
+                if (call.Index < read) continue;
+                var name = call.Groups["tool"].Success ? call.Groups["tool"].Value : ownTool;
+                var tool = Tools.SingleOrDefault(t => t.ToolName == name);
+                var action = call.Groups["action"].Value;
+
+                var given = new Dictionary<string, object>();
+                for (var argument = Argument.Match(text, call.Index + call.Length); argument.Success; argument = Argument.Match(text, argument.Index + argument.Length))
+                {
+                    read = argument.Index + argument.Length;
+                    given[argument.Groups["name"].Value] = argument.Groups["value"].Value.Trim('\'', '"');
+                    if (!argument.Groups["more"].Success) break;
+                }
+                given.Remove("action");
+                if (tool == null || action == "help") continue;
+
+                var reply = UnifiedToolHelpers.ValidateAction(tool.Info, action, given);
+                if (reply == null) continue;
+                var error = JObject.Parse(reply);
+                // A call written short leaves out what it needs; that is not what this looks for.
+                if (error["unused"] != null || error["availableActions"] != null)
+                    yield return $"{name}(action='{action}', {string.Join(", ", given.Keys)}): {error["error"]}";
+            }
+        }
+
+        public static IEnumerable<object[]> Documents()
+        {
+            var root = ToolSource.RepoRoot();
+            return Directory.EnumerateFiles(Path.Combine(root, "src", "Cordyceps", "Knowledge"), "*.md", SearchOption.AllDirectories)
+                .Concat(Directory.EnumerateFiles(Path.Combine(root, "src", "Cordyceps", "Prompts"), "*", SearchOption.AllDirectories))
+                .Concat(Directory.EnumerateFiles(Path.Combine(root, "src", "Cordyceps", "Core"), "*.cs", SearchOption.AllDirectories))
+                .Concat(new[] { "src/Cordyceps/McpServer.cs", "src/Cordyceps/Resources/ResourceRegistry.cs", "README.md", "docs/architecture.md" }.Select(f => Path.Combine(root, f)))
+                .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')).OrderBy(p => p, StringComparer.Ordinal).Select(p => new object[] { p });
+        }
+
+        [Theory]
+        [MemberData(nameof(Documents))]
+        public void NoDocumentShowsACall_ThatWouldBeRefusedForItsArguments(string document) =>
+            Assert.Empty(Refused(File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), document)), ownTool: null).Distinct());
+
+        [Theory]
+        [MemberData(nameof(ToolNames))]
+        public void NoHelpShowsACall_ThatWouldBeRefusedForItsArguments(string name) =>
+            Assert.Empty(Tool(name).Strings.SelectMany(text => Refused(text, name)).Distinct());
+
+        [Theory]
+        [InlineData("gh_document(action='save', path='a.gh', timeout=5)", "timeout")]
+        [InlineData("Use gh_document(action='save', timeout=5).", "timeout")]
+        [InlineData("gh_canvas(id='W', action='bounds', x=1)", "'x'")]
+        [InlineData("gh_canvas(action='delete', id='a', ids='[\"a, b\"]')", "'id' is not used when 'ids'")]
+        [InlineData("gh_canvas(action='frobnicate')", "Unknown action")]
+        [InlineData("action='rename', id='a', nickname='b', x=2", "'x'")]
+        public void TheScanSeesACallThatWouldBeRefused(string text, string expected) =>
+            Assert.Contains(expected, Assert.Single(Refused(text, "gh_canvas")));
+
+        [Theory]
+        [InlineData("gh_canvas(action='set', id='W')")]
+        [InlineData("gh_canvas(action='add', type='slider', x=0, y=0, ...)")]
+        [InlineData("gh_canvas(action='move', moves='[{\"id\":\"a\",\"x\":0,\"y\":0}]')")]
+        [InlineData("gh_canvas(action='help')")]
+        [InlineData("gh_canvas(action='zoom'), then gh_document(action='capture_canvas', path='/tmp/a.png')")]
+        public void TheScanLeavesAGoodCallAlone(string text) => Assert.Empty(Refused(text, "gh_canvas"));
 
         // ---- the scan sees what it is there to see ----
 
@@ -172,6 +282,7 @@ namespace Cordyceps.Tests
                 found.AddRange(handed.Except(declared).Select(n => $"{action} is handed {n}, which its help does not declare"));
                 found.AddRange(declared.Except(handed).Select(n => $"{action} declares {n}, which its code is not handed"));
                 found.AddRange(declared.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => $"{action} declares {g.Key} twice"));
+                found.AddRange(info.NotUsed.SelectMany(c => c.Arguments.Append(c.Other)).Except(declared).Select(n => $"{action} has a condition on {n}, which it does not declare"));
                 found.AddRange(info.Aliases.Where(a => !info.Optional.Contains(a.Key) || !declared.Contains(a.Value)).Select(a => $"{action} has an alias {a.Key} for {a.Value}, and does not declare both"));
             }
             found.AddRange(tool.Parameters.Select(p => p.Name).Where(n => n != "action")

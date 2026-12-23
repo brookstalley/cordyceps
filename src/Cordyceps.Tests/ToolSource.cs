@@ -54,6 +54,10 @@ namespace Cordyceps.Tests
         private readonly int _classDepth;
 
         public string ClassName { get; }
+
+        /// <summary>The text of the class's files, as written.</summary>
+        public string Source => _raw;
+
         public string ToolName { get; }
 
         /// <summary>The arguments the tool declares, <c>action</c> first.</summary>
@@ -103,6 +107,9 @@ namespace Cordyceps.Tests
                     return dir.FullName;
             throw new InvalidOperationException($"No src/Cordyceps/Cordyceps.csproj above {AppContext.BaseDirectory}: this test reads the repository's files.");
         }
+
+        /// <summary>The tool as the check of a call sees it, without its hints.</summary>
+        public UnifiedToolInfo Info => new() { ToolName = ToolName, Actions = Actions.ToDictionary(a => a.Key, a => a.Value) };
 
         /// <summary>
         /// The tool's arguments that reach <paramref name="action"/>'s method: each one it is handed, and
@@ -173,7 +180,17 @@ namespace Cordyceps.Tests
             Optional = Names(Regex.Match(block, @"\bOptional = new\[\] \{([^}]*)\}").Groups[1].Value),
             Aliases = Regex.Matches(Regex.Match(block, @"\bAliases = new Dictionary<string, string> \{([^}]*)\}").Groups[1].Value, @"\[""(\w+)""\] = ""(\w+)""")
                 .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value),
+            NotUsed = Regex.Matches(block, @"\bUnusedWhen\.(\w+)\(([^)]*)\)").Select(m => ReadCondition(m.Groups[1].Value, Names(m.Groups[2].Value))).ToArray(),
             Example = Unescape(Regex.Match(block, @"\bExample = ""((?:[^""\\]|\\.)*)""").Groups[1].Value)
+        };
+
+        private static UnusedWhen ReadCondition(string kind, string[] words) => kind switch
+        {
+            nameof(UnusedWhen.Given) => UnusedWhen.Given(words[0], words[1..]),
+            nameof(UnusedWhen.NotGiven) => UnusedWhen.NotGiven(words[0], words[1..]),
+            nameof(UnusedWhen.Is) => UnusedWhen.Is(words[0], words[1], words[2..]),
+            nameof(UnusedWhen.IsNot) => UnusedWhen.IsNot(words[0], words[1], words[2..]),
+            _ => throw new InvalidOperationException($"UnusedWhen.{kind} is new; teach ToolSource to read it.")
         };
 
         private static string[] Names(string list) => Regex.Matches(list, @"""(\w+)""").Select(m => m.Groups[1].Value).ToArray();

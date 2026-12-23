@@ -96,6 +96,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Enable or disable this document's solver. Enabling solves the document and waits for it like recompute, reporting how the solve ended",
                     Required = new[] { "enabled" },
                     Optional = new[] { "timeout" },
+                    NotUsed = new[] { UnusedWhen.Is("enabled", "false", "timeout") },
                     Example = "action='solver', enabled=false OR action='solver', enabled=true, timeout=120",
                     Tips = new[] {
                         "Disable before bulk operations for performance",
@@ -203,6 +204,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "capture_canvas",
                     Description = "Capture the Grasshopper canvas to an image",
                     Optional = new[] { "path", "fit", "padding" },
+                    NotUsed = new[] { UnusedWhen.Is("fit", "false", "padding") },
                     Example = "action='capture_canvas' OR action='capture_canvas', path='/tmp/canvas.png'",
                     Tips = new[] { "fit=true (default) auto-zooms to content", "Use Read tool to view captured image", "An object that threw when asked for its position does not stop the capture: unread names it, and the picture may leave it out" }
                 },
@@ -229,6 +231,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='capture_views'"
                 }
             },
+            ArgumentHints = new Dictionary<string, string> { ["id"] = DocumentTarget.MisplacedIdHint },
             Notes = new[]
             {
                 "IMPORTANT: Disable solver before bulk operations with action='solver', enabled=false",
@@ -297,10 +300,6 @@ namespace Cordyceps.Tools.Unified
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
             if (validationError != null)
                 return validationError;
-
-            var misplacedId = DocumentTarget.MisplacedId(action, id);
-            if (misplacedId != null)
-                return ToolHelpers.ErrorResponse(misplacedId);
 
             // Read before anything runs, so one that cannot be read refuses the call.
             var flags = new BoolArguments();

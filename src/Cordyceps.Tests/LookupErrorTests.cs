@@ -383,19 +383,19 @@ namespace Cordyceps.Tests
         [Theory]
         [InlineData(".prawduct/artifacts/api-contract.md")]
         [InlineData("src/Cordyceps/Knowledge/CommonErrorsGuide.md")]
-        public void EveryDocumentCode_IsWrittenDown(string document)
+        public void EveryDocumentAndArgumentCode_IsWrittenDown(string document)
         {
             var text = File.ReadAllText(Path.Combine(RepoRoot(), document));
 
-            Assert.All(typeof(DocumentCode).GetFields(), f => Assert.Contains($"| `{f.GetRawConstantValue()}` |", text));
+            Assert.All(typeof(DocumentCode).GetFields().Concat(typeof(ArgumentCode).GetFields()), f => Assert.Contains($"| `{f.GetRawConstantValue()}` |", text));
         }
 
         [Fact]
-        public void EveryDocumentCode_IsInTheServerInstructions()
+        public void EveryDocumentAndArgumentCode_IsInTheServerInstructions()
         {
             var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
 
-            Assert.All(typeof(DocumentCode).GetFields(), f => Assert.Contains($"code {f.GetRawConstantValue()}:", instructions));
+            Assert.All(typeof(DocumentCode).GetFields().Concat(typeof(ArgumentCode).GetFields()), f => Assert.Contains($"code {f.GetRawConstantValue()}:", instructions));
         }
 
         [Fact]

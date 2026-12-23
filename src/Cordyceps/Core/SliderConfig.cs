@@ -54,6 +54,9 @@ namespace Cordyceps.Core
         /// </summary>
         public const int MaxDecimals = 8;
 
+        /// <summary>The <c>decimals</c> of a call that gives none: the tool parameter's default.</summary>
+        public const int DecimalsNotGiven = -1;
+
         /// <summary>
         /// Compute which slider settings to apply from raw tool arguments, or refuse them. A refused
         /// plan has <see cref="SliderConfigPlan.Error"/> set and applies nothing, so a caller checks

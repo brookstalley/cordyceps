@@ -48,12 +48,13 @@ The reply says the same as data, so you do not have to read it out of the senten
 | `unresolved_ids` | Some ids of a list that is all-or-nothing (`group_create`, `group_add`, `group_remove`, `outline group=[…]`, `sweep read=[…]`, and `group_create` in a `batch`) did not resolve | Fix each entry in `unresolved` (`{index, id, error, code, candidates}`) and resend the whole list. `outline` given a single group answers with that group's own code instead |
 | `pin_mismatch` | Work is pinned to a document (`gh_document(action='target')`), and the focused one is not it, or another open document has its id. Nothing was run. No `candidates` | Do not retry as is: it answers the same until the focus or the pin changes. `error` says what to ask the human, or how to move the pin; its wordings are under Other Errors |
 | `no_document` | No Grasshopper document, or no canvas, is open. No `candidates` | Ask the human to open Grasshopper and a definition |
+| `unused_argument` | The call gave an argument that would have done nothing: the action does not take it, or something else in the call or the kind of object rules it out. Nothing was run. No `candidates`; `unused` names each | Send the call again without them, or use the action that takes them. `error` lists what this action takes |
 
 Each candidate is an object the action accepts, and `candidates` is `[]` when there is none to offer.
 At most 10 are listed, and `candidatesOmitted` counts the rest. `gh_wire` adds `argument` (`sourceId`
 or `targetId`), and `sweep` too (`control` or `read`), to say which was refused. Each entry of a `batch`'s `failed` has it as well. When one call takes several ids and does what it can
 (`delete`, `move`, `preview`, `enable`, bulk `connect`), look in each failed entry of `results`;
-`gh_inspect tree` lists them in `unresolved`. An error with no `code` is not about an object's name or which document is open.
+`gh_inspect tree` lists them in `unresolved`. An error with no `code` is not about an object's name, an unused argument or which document is open.
 
 | Error | Cause | Fix |
 |-------|-------|-----|
@@ -323,6 +324,9 @@ Numeric parameters (e.g., `x`, `y`, `lens`, `wait`, `timeout`, `azimuth`) accept
 | Error | Cause | Fix |
 |-------|-------|-----|
 | "Unknown argument: 'x' (did you mean 'y'?). Valid parameters: …" (one wrong name) or "Unknown arguments: 'x' (did you mean 'y'?), 'z'. Valid parameters: …" (several) | An argument name is not a parameter of that tool. Names are exact and case-sensitive (`sourceid` is not `sourceId`). Nothing was run | Every unknown name is listed in one response with the closest valid parameter where one is near; fix the names and resend. When `arguments` is not a JSON object the error is "Invalid arguments: 'arguments' must be a JSON object…" instead |
+| "'save' has no argument 'timeout'. It takes path. Nothing was run." (`code: "unused_argument"`) | The tool has that argument, and this action does not use it. It used to be ignored | Drop it. `action='help'` lists what each action takes. An argument sent with its documented default, `null` or empty text is never refused |
+| "'id' is not used when 'ids' is given." and the like (`code: "unused_argument"`) | Two arguments of the call exclude each other. `help` lists these under the action's `conditions` | Send the one you mean. To name one more object, add it to the list |
+| "'items' is not used on a slider …" / "'min' is not used on a value list …" (`config`) | `min`, `max`, `value` and `decimals` configure a slider, `items` a value list. Nothing was changed | Pass the settings of that kind of object. `action='set'` chooses an item of a value list |
 | "Component not found" / "No object named …" for the Cordyceps component | Cordyceps' own bridge component and the objects wired to it are hidden from every tool | Work with other components |
 | "No active Grasshopper document" or "… canvas" (`code: "no_document"`), "No active Rhino document" | GH/Rhino not ready | Ensure document open, `gh_document(action='info')` |
 | "This call was not run. Cordyceps is pinned to 'A' (…), and the focused Grasshopper document is 'B' (…)" | Work is pinned to A (`gh_document(action='target')`), and the human focused another tab or opened a cluster editor. Nothing was read or changed | Ask the human to focus A. If you set the pin, you may move it (`id='<B's id>'`) when B is what you should be working on, or clear it with `id='none'`. If you did not, another client may be relying on it: ask the human first |

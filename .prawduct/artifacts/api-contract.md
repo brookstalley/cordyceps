@@ -65,7 +65,18 @@ nothing).
 passed as a **JSON array inside a string** (`ids='["a1b2c3d4","Slider"]'`). Argument names are
 exact and case-sensitive; an argument the tool does not declare is refused before the tool runs,
 naming the closest real one (`Core/ToolArgumentBinder.cs`). An argument sent as JSON `null` counts as
-omitted. Names of canvas objects, groups,
+omitted.
+
+**A call uses every argument it is given, or is refused** with `unused_argument` before anything runs
+(`Core/ActionArguments.cs`). An action takes the arguments its help lists as `required` and `optional`;
+`conditions` says when another argument of the same call rules one out (`id` beside `ids`), and which
+argument is another name for which. Not given, and so never refused: `null`, empty text, and a value equal
+to the argument's documented default, because a tool cannot tell that from an argument left out. A boolean
+without a default (leaving it out means "leave this as it is") counts whenever it is sent. `action='help'`
+is not checked. So making an action stop taking an argument is breaking, and so is giving an argument a
+default that was not there.
+
+Names of canvas objects, groups,
 ports and component types follow `data-model.md` → Entities: exact match or a refusal with
 candidates, never a guess.
 
@@ -148,6 +159,7 @@ on: a value never changes meaning. This table is every code a tool reply can car
 | `not_instantiated` | The type resolved but Grasshopper did not create it | nothing |
 | `pin_mismatch` | Work is pinned to a document and the focused one is not it, or another open document shares its id. The call did nothing, and answers the same until the focus or the pin changes | nothing |
 | `no_document` | Grasshopper has no document open, or no canvas | nothing |
+| `unused_argument` | The call gave arguments it would not have used: the action does not take them, or another argument or the kind of object rules them out. The call did nothing. An argument no action of the tool has is refused earlier, with no `code` | `unused`: their names; from a single call refused for its arguments alone also `required`, `optional`, `example` |
 
 - A **candidate** is `{id, nickname, type}`: the full GUID to pass back, the nickname (or a group's
   name), and the type's name (`Group` for a group). `nickname` or `type` is null when the object threw
@@ -163,11 +175,12 @@ on: a value never changes meaning. This table is every code a tool reply can car
   are sentences, has `unresolved` for the names it could not resolve.
 - A type is passed back as a spelling and an object as an id, so `matches` and `suggestions` carry
   `use` and `candidates` carry `id`.
-- A failure with no `code` is about neither a name nor the document: a port, an argument, a busy host.
+- A failure with no `code` is about neither a name, the document nor an unused argument: a port, a value, a busy host.
   Those are sentences only. Whether they get codes too is undecided.
 - An object of Cordyceps's own reads as `unknown_object`, like any id that names nothing.
 
-The values live in `src/Cordyceps/Core/Canvas/LookupError.cs` (`LookupCode`, `DocumentCode`) and
+The values live in `src/Cordyceps/Core/Canvas/LookupError.cs` (`LookupCode`, `DocumentCode`,
+`ArgumentCode`) and
 `src/Cordyceps/Core/Naming/TypeNameRule.cs`; a test fails when one is missing from this table or from
 the common errors guide.
 
@@ -176,7 +189,7 @@ the common errors guide.
 `gh_canvas batch` takes `steps`, a JSON array of single edits, and is all or nothing.
 
 - **A step** is `{"action": …}` with the arguments of that single action, converted and checked as a
-  call's are; an unknown or repeated argument is refused. `connect` is the exception: `from` and `to`,
+  call's are; a repeated argument is refused, and one the step does not take is refused with `unused_argument`. `connect` is the exception: `from` and `to`,
   each `OBJECT.PORT`. Adding a kind of step or an optional argument is non-breaking.
 - **`ref`** names an object for later steps of the same call and is not kept after it. Real ids come back
   in `results`.

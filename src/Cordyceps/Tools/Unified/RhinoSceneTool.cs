@@ -42,6 +42,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "select",
                     Description = "Select objects by ID or filter (requires ids, type, or layer)",
                     Optional = new[] { "ids", "type", "layer", "add" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "type", "layer") },
                     Example = "action='select', ids='[\"abc\"]' OR action='select', layer='Layer01' OR action='select', type='all'",
                     Tips = new[] {
                         "add=true adds to selection, false replaces",
@@ -123,6 +124,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "hide",
                     Description = "Hide objects by ID or selection",
                     Optional = new[] { "ids", "selected" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "selected") },
                     Example = "action='hide', selected=true OR action='hide', ids='[\"abc\"]'",
                     Tips = new[] { "selected=true skips objects Rhino will not hide: success stays true, they are listed in skipped, and note says how many" }
                 },
@@ -131,6 +133,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "show",
                     Description = "Show hidden objects",
                     Optional = new[] { "ids", "all" },
+                    NotUsed = new[] { UnusedWhen.Is("all", "true", "ids") },
                     Example = "action='show', all=true",
                     Tips = new[] { "all=true skips objects Rhino will not show: success stays true, they are listed in skipped, and note says how many" }
                 },

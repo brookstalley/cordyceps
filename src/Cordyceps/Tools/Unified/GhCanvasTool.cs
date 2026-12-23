@@ -84,6 +84,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Remove component(s) from the canvas",
                     Required = new string[0],
                     Optional = new[] { "id", "ids" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "id") },
                     Example = "action='delete', id='abc-123' OR action='delete', ids='[\"a\",\"b\"]'",
                     Tips = new[] {
                         "Use 'id' for single, 'ids' (JSON array) for bulk",
@@ -102,6 +103,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Move component(s) to new position(s)",
                     Required = new string[0],
                     Optional = new[] { "id", "x", "y", "moves" },
+                    NotUsed = new[] { UnusedWhen.Given("moves", "id", "x", "y") },
                     Example = "action='move', id='abc', x=100, y=200",
                     Tips = new[] {
                         "Use id/x/y for single, 'moves' JSON array for bulk",
@@ -248,6 +250,7 @@ namespace Cordyceps.Tools.Unified
                     Optional = new[] { "min", "max", "value", "decimals", "items" },
                     Example = "action='config', id='abc', min=0, max=100, value=50",
                     Tips = new[] {
+                        "min, max, value and decimals configure a slider, items a value list; either given for the other kind is refused (code unused_argument)",
                         "For value lists, items is required: items='[{\"name\":\"A\",\"value\":\"0\"}]'. It must be a non-empty array of objects with only the keys name and value (a missing one defaults to 'Item' / '0'); one bad item refuses the whole list before the list is touched",
                         "A value list keeps its selection by item name where that item still exists; otherwise item 0 is selected",
                         "Refused before anything is applied: a non-numeric 'value' or one outside the range the call leaves the slider with ('Value V out of range [min, max]', parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
@@ -261,6 +264,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Set component preview visibility",
                     Required = new[] { "enabled" },
                     Optional = new[] { "id", "ids" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "id") },
                     Example = "action='preview', id='abc', enabled=false",
                     Tips = new[] {
                         "Returns per-id results with changedCount/failedCount; unresolvable ids or components without preview support are per-id failures and overall success is false",
@@ -274,6 +278,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Enable or disable component computation",
                     Required = new[] { "enabled" },
                     Optional = new[] { "id", "ids" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "id") },
                     Example = "action='enable', id='abc', enabled=false",
                     Tips = new[] {
                         "Returns per-id results with changedCount/failedCount; unresolvable ids or components that can't be locked are per-id failures and overall success is false",
@@ -305,6 +310,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Add components to a group",
                     Required = new[] { "ids" },
                     Optional = new[] { "id", "name", "color" },
+                    NotUsed = new[] { UnusedWhen.Given("id", "name") },
                     Example = "action='group_add', ids='[\"a\",\"b\"]', name='MyGroup'",
                     Tips = new[] { "If 'id' is provided it must resolve to an existing group (error otherwise); omit 'id' to create a new group", GroupIdTip, MembersTip, InvalidColorTip, "Ids already in the group are reported as added. A call where every id is already a member and no new color is given changes nothing and returns no undo" }
                 },
@@ -353,6 +359,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Manage zoomable/variable parameters on components",
                     Required = new[] { "id" },
                     Optional = new[] { "side", "operation", "count", "index" },
+                    NotUsed = new[] { UnusedWhen.IsNot("operation", "set_count", "count"), UnusedWhen.Is("operation", "set_count", "index") },
                     Example = "action='zoomable', id='abc', side='input', operation='add'",
                     Tips = new[] {
                         "side: 'input' or 'output' (default: 'input')",
