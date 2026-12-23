@@ -77,7 +77,8 @@ INPUTS        MATH         SEQUENCES     TRANSFORM     OUTPUT
 ## Step 7: Build with Solver Disabled
 
 Build and check one stage at a time (say, inputs to sequences first), so a wrong list is found before
-anything depends on it. For each stage:
+anything depends on it. One `gh_canvas(action='batch', steps='[...]')` with a `timeout` can make a stage without
+switching the solver off (`gh://docs/getting-started`). With single calls, for each stage:
 
 ```
 gh_document(action='solver', enabled='false')

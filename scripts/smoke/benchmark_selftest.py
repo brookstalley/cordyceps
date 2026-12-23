@@ -18,7 +18,7 @@ PACE = 0.1
 
 
 class Fake(fake_server.Fake):
-    """The shared fake, with the one action the benchmark needs that it does not answer."""
+    """The shared fake, with the two actions a sequence may send that it does not answer."""
 
     def gh_document__sweep(self, a):
         control, reads = self.find(a["control"]), json.loads(a["read"])
@@ -33,6 +33,15 @@ class Fake(fake_server.Fake):
             control.value = 0.0 if "sweep-keeps" in self.faults else held
             self.solve_now()
         return {"success": True, "original": held, "ran": len(steps), "steps": steps, "restore": {"state": "restored"}}
+
+    def gh_canvas__batch(self, a):
+        """Only steps that take no ref: enough to show that what a batch makes is counted and removed."""
+        results = []
+        for index, step in enumerate(json.loads(a["steps"])):
+            arguments = {k: json.dumps(v) if isinstance(v, list) else v for k, v in step.items() if k != "action"}
+            reply = getattr(self, f"gh_canvas__{step['action']}")(arguments)
+            results.append({"step": index, "action": step["action"], **{k: v for k, v in reply.items() if k != "success"}})
+        return {"success": True, "results": results, "undo": "Cordyceps: gh_canvas batch", "solve": {"state": "scheduled"}}
 
 
 class Benchmark(unittest.TestCase):
@@ -131,6 +140,14 @@ class Benchmark(unittest.TestCase):
         _, results, text, _ = self.go("--task", "explore", calls=calls)
         self.assertTrue(results["explore"]["reached"], text)
         self.assertEqual(8, results["explore"]["calls"])
+
+    def test_what_a_batch_makes_is_one_call_and_is_removed(self):
+        steps = [{"action": "add", "type": "Series", "x": 0, "y": 0}, {"action": "group_create", "name": "Row", "ids": []}]
+        code, results, text, fake = self.go("--task", "rewire", calls=[benchmark.step("gh_canvas", "batch", steps=steps)])
+        self.assertEqual((1, 0), (results["rewire"]["calls"], results["rewire"]["errors"]), text)
+        self.assertEqual(["the circle's radius is not fed by Height alone"], results["rewire"]["wrong"])
+        self.assertEqual(({}, {}), (fake.objects, fake.groups))
+        self.assertNotIn("STOPPED", text)
 
     def test_a_name_whose_call_failed_stops_the_sequence_with_the_reason(self):
         calls = [benchmark.step("gh_canvas", "add", "circle", type="Circle", x=0, y=0),

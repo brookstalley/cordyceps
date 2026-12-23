@@ -10,10 +10,11 @@ action does. This guide says which to call, in what order, and what to read in t
    task touches. The name at the start of each line can be passed back (`gh://docs/canvas-outline`).
 2. Read three things in that reply:
    - `status.document`: is it the definition you were asked about?
-   - `solver`: if it is off or locked, a person may have done that on purpose. Ask before you turn it on.
+   - `solver`: if it is off, a person may have done that on purpose, so ask before you turn it on. If it is
+     locked, only a person can unlock it.
    - the error and warning counts in `summary`: remember them, so you can tell old problems from yours.
-3. If several definitions are open, or nobody is watching, pin yours with `gh_document(action='target')`
-   (`gh://docs/getting-started`, "Staying on one document").
+3. If several definitions are open, or nobody is watching, pin yours: `gh_document(action='target')` lists
+   them, and `id='<document id>'` pins one (`gh://docs/getting-started`, "Staying on one document").
 
 Outline again only when somebody else may have changed the canvas. Your own replies already hold the ids
 of what you made.
@@ -33,9 +34,9 @@ of what you made.
 | You need | Call |
 |---|---|
 | One change | The single action |
-| To build or wire several things | `gh_canvas(action='batch', steps='[...]')`: checked together, then done as one undo step or not at all. Send the real batch; a refused one changes nothing and names every fault |
+| To add, set, wire, move or group several things | `gh_canvas(action='batch', steps='[...]')`: checked together, then done as one undo step or not at all (`gh://docs/getting-started`, "Several Edits In One Call") |
 | Many of one kind | The list form: `gh_wire(action='connect', connections='[...]')`, `gh_canvas(action='move', moves='[...]')`, `gh_canvas(action='delete', ids='[...]')` |
-| Results at several values of one control | `gh_document(action='sweep')`. Do not set the control by hand value by value |
+| Results at several values of one control | `gh_document(action='sweep', control='...', values='[...]', read='[...]')`, not a `set` for each value |
 | Many separate edits on a slow definition | `gh_document(action='solver', enabled=false)`, the edits, then `enabled=true`. Otherwise each edit starts its own solve |
 
 - Keep the `id` each reply gives and use it from then on.
@@ -52,9 +53,9 @@ of what you made.
 |---|---|---|
 | `results` with failed entries | The other entries were done | Correct and resend only the failed ones |
 | `requested` and `note` | A slider holds a different number from the one you sent | Use `value` |
-| `notMoved`, `skipped`, `notSelectable`, `notReplaced`, `notOnCanvas`, `notMembers` | These were left out, sometimes with `success: true` | Decide whether they matter, and say so if they do |
+| `notMoved`, `skipped`, `notSelectable`, `notReplaced`, `notMembers` | These were left out, sometimes with `success: true` | Decide whether they matter, and say so if they do. Do not repeat a `group_move`: it would move the ones that did move again |
 | `unread` | Some objects could not be read, so the answer may be short | Do not conclude that something is absent |
-| `more`, or `truncated: true` | The list was cut | Do not count its lines. Use the `count` that `outputs` gives, or ask again with a larger `limit` or for a smaller part |
+| `more`, or `truncated: true` | The list was cut | Do not count its lines. Ask `outline` for one `group` or `id`; use the `count` that `outputs` gives; pass a larger `limit` to `tree`, `search` or `rhino_scene(action='objects')` |
 | `lostConnections` | A script's ports changed and these wires were cut | Correct the names of renamed ports, then pass it to `gh_wire(action='connect', connections='...')` |
 | `warning` | The edit was made, but something about it needs attention | Read it. If a step after the edit failed: `gh_document(action='info')`, then `recompute` |
 
@@ -80,28 +81,34 @@ the last.
 
 A call refused for a bad name or argument changed nothing (in a list form, nothing for that entry). Correct
 it before you send it again: the same call gets the same answer, unless the host was busy. Branch on
-`code`. In a list it is on each failed entry of `results`, or in `unresolved`.
+`code`. In a list it is on each failed entry of `results`, or in `unresolved`; in a batch, on each entry of
+`failed`.
 
 | `code` | Do |
 |---|---|
-| `ambiguous_name`, `default_nickname`, `uncertain_nickname` | Pass the `id` of the one you mean from `candidates` (for a component type, the `use` from `matches`). If you cannot tell which, look with `outline`; do not take the first |
+| `ambiguous_name`, `default_nickname`, `uncertain_nickname` | Pass the `id` of the one you mean from `candidates` (for a component type, the `use` from `matches`). If you cannot tell which, look with `outline`; do not take the first. In a batch, a candidate with `id: null` is one the batch creates: use its `ref` |
 | `unknown_object`, `wrong_kind` | `candidates` are only near misses. Use one if it is what you meant, else find the object with `outline` |
 | `unknown_type`, `unknown_category` | Pass a `use` from `suggestions`, else `gh_canvas(action='search')` |
 | `guid_not_installed`, `not_instantiated` | Do not retry. The plugin is missing or failed: use another type, or tell the person |
 | `id_required`, `type_required` | Send the argument that was missing |
 | `unresolved_ids` | Correct every entry in `unresolved` and resend the whole list |
+| `pin_mismatch` | Do not resend it: the answer stays the same until the focus or the pin changes. If you set the pin and the focused definition is the one to work on, pin that one. If you set it and it is not, ask the person to focus the pinned one. If you did not set the pin, ask before you move it |
+| `no_document` | Ask the person to open a Grasshopper definition |
 
 **Without a `code`**, the `error` says what to do:
 
 - **A port or argument**: it lists the valid ones.
-- **"This call was not run. Cordyceps is pinned to …"**: never resend it as it is. If you set the pin and
-  the focused definition is the one to work on, pin that one. Otherwise ask the person to focus the
-  pinned tab. If you did not set the pin, ask before you move it.
-- **`solving: true`**: wait. Poll `gh_inspect(action='connection')` until `grasshopper.solving` is false,
-  then resend. After `solve.state: "over_budget"` wait the same way, then read the results.
+- **`success: false` with `solving: true` beside it**: the call was not run. Wait: poll
+  `gh_inspect(action='connection')` until `grasshopper.solving` is false, then resend. "Document is busy"
+  was not run either.
+- **`solve.remedy`**: an edit that carries it was made, so do not send the edit again. Do what the remedy
+  says, but do not turn on a solver that a person switched off. For `over_budget`, wait as above, then read
+  the results.
 - **A refused batch**: correct every entry in `failed` and resend the whole batch. Steps in `notChecked`
-  were not judged yet.
-- **`rolledBack: true`**: the canvas is as it was. Fix the cause the error names.
+  were not judged and may have faults of their own, and one fault can hide another, so the next reply may
+  name more (`gh://docs/common-errors`, "A batch that was refused").
+- **`rolledBack: true`**: the canvas is as it was. Fix the cause the error names. If a batch step failed this
+  way, leave it out and make it with its own call.
 - **`rolledBack: false`**: stop editing. Check the objects in `rollbackFailures` and tell the person, because
   Ctrl+Z does not cover that call.
 - **No reply, or HTTP 500**: the call may have run. Look at the canvas before you send an edit again, or
@@ -118,7 +125,7 @@ Only a person can settle these:
 |---|---|
 | `modal_inferred: true`, or a `hint` that says a dialog may be open | Look for a dialog in Rhino and close it. Until then send only `gh_inspect(action='connection')` |
 | `solve.state: "solutions_locked"` | Switch off Lock Solver, unless a Rhino command is running: then wait for it to end |
-| `solve.state: "aborted"` | Say whether to solve again. Somebody pressed Escape |
+| `solve.state: "aborted"` | Say whether to solve again. Usually somebody pressed Escape |
 | A sweep refused with `sideEffects` you cannot judge | Say whether repeating them is harmless |
 
 Ask as well before you:
@@ -131,7 +138,8 @@ Ask as well before you:
 You cannot undo. A person can, with Ctrl+Z in Grasshopper: tell them the step named in `undo`.
 
 **Before you stop, leave the canvas whole**: no half-wired block, the solver as you found it, and the pin
-cleared if you set it. If you baked only to look, bake onto a layer of its own
-(`gh_canvas(action='bake', id='...', layer='temp')`), so
-`rhino_scene(action='layer_delete', name='temp', deleteObjects=true)` removes it all. Then say what is
-done, what is not, and exactly what you need from them.
+cleared if you set it. If you bake only to look, bake onto a layer that did not exist before
+(`rhino_scene(action='layers')` lists them; `gh_canvas(action='bake', id='...', layer='NEW NAME')` makes it).
+Then `rhino_scene(action='layer_delete', name='NEW NAME', deleteObjects=true)` removes what you baked; on a
+layer already in use it would delete the person's objects too. Last, say what is done, what is not, and
+exactly what you need from them.

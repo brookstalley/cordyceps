@@ -37,7 +37,7 @@ Work one block at a time (one stage of the definition, with a result you can che
 
 1. **Look** once with `outline`, and only at the parts the task touches.
 2. **Plan** the block, and how its lists meet (`gh://docs/data-trees`).
-3. **Change** it with as few calls as fit: a list form or one call for many edits, not one call per wire.
+3. **Change** it with as few calls as fit: one `batch` (below) or a list form, not one call per wire.
 4. **Verify**: read the whole reply (`success: true` can still list what was left out), let it solve, then
    check for new errors and the item count you planned.
 5. **Recover** by the reply's `code` and `candidates`. Never resend a refused call unchanged, unless the

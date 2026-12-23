@@ -50,8 +50,8 @@ Critic mode: one `cumulative` review at the end (Chunk 02 is `cumulative-final`)
 - **Decided mid-build:** Chunk 02 was to add only new files. CI reaches a test only through the
   harness's self-test, so the coordinator allowed two edits to existing files, the self-test's loader and
   the README; the harness's checks, its map and its fake server stay as they are.
-- **Depends on #96:** passages about `gh_canvas(action='batch')` were written from its branch before
-  it merged. Each can be removed without rewriting its neighbours, and the delegate's report lists them.
+- **#96:** passages about `gh_canvas(action='batch')` were written from its branch before it merged, and
+  checked again against `develop` after it did.
 - **Level:** Medium. That the statements are true of the code is checked; that agents follow them is
   not. The cheapest step that raises it is one live run of each benchmark task by an agent.
 
@@ -72,10 +72,13 @@ Critic mode: one `cumulative` review at the end (Chunk 02 is `cumulative-final`)
   `src/Cordyceps/Knowledge/Prompts/SetupScriptComponent.md`: the same order of work, and every
   argument a prompt declares is used by its text.
 - `src/Cordyceps/Resources/ResourceRegistry.cs`: the guide's title and description.
+- `src/Cordyceps/McpServer.cs`: one line in the server instructions naming the guide, and in
+  `src/Cordyceps.Tests/LookupErrorTests.cs` a test of it.
+- `README.md`: the method in the credit to Hyperceps.
 - new `src/Cordyceps.Tests/PromptArgumentsTests.cs`: a prompt that ignores an argument it declares fails.
 
 Done when: every call written in the guides and prompts names a real action and real arguments
-(checked by script against the tool signatures, `batch` aside), the plugin builds, and the guard
+(checked by script against the tool signatures), the plugin builds, and the guard
 tests pass.
 
 ### Chunk 02: the benchmark runner
@@ -84,7 +87,7 @@ Type: cumulative-final
 
 - new `scripts/smoke/benchmark.py`: the tasks, the replay of a sequence of calls, and the counts.
 - new `scripts/smoke/benchmark_selftest.py`: the runner's own tests, against the harness's fake server with the
-  one action it does not answer (`sweep`) added in this file, so the shared fake is unchanged.
+  two actions it does not answer (`sweep`, `batch`) added in this file, so the shared fake is unchanged.
 - `scripts/smoke/selftest.py`: the self-test loads those tests too.
 - `scripts/smoke/README.md`: a short section on the benchmark.
 
@@ -102,7 +105,7 @@ applies the text below in one records commit after the wave.
 
 **Added**
 
-- **A working method for agents** - `gh://docs/best-practices` now says how to work, in order: look, plan, change, verify, recover, and when to stop and ask a person. Each step names the call to use and the reply fields to read, such as `results`, `notMoved`, `unread` and `requested`, and what to do for each error `code`. `gh://docs/getting-started` carries the short form. Adapted from the working method in [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang (MIT) ([#98](https://github.com/brookstalley/cordyceps/issues/98)).
+- **A working method for agents** - `gh://docs/best-practices` now says how to work, in order: look, plan, change, verify, recover, and when to stop and ask a person. Each step names the call to use and the reply fields to read, such as `results`, `notMoved`, `unread` and `requested`, and what to do for each error `code`. `gh://docs/getting-started` carries the short form, and the server instructions name the guide. Adapted from the working method in [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang (MIT) ([#98](https://github.com/brookstalley/cordyceps/issues/98)).
 - **A benchmark runner (for contributors)** - `python3 scripts/smoke/benchmark.py` replays a sequence of tool calls for each of six small tasks against a running Rhino, and prints the calls, errors and characters it took and whether the canvas ended as asked. `--list` prints the tasks to give an agent; `--task NAME --calls FILE` replays the calls it made. No results are published with it ([#98](https://github.com/brookstalley/cordyceps/issues/98)).
 
 **Changed**

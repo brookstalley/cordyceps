@@ -399,6 +399,17 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void TheServerInstructions_PointAtTheWorkingMethod_AndOnlyAtGuidesThatExist()
+        {
+            var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
+            var registry = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "Resources", "ResourceRegistry.cs"));
+
+            Assert.Contains("HOW TO WORK: gh://docs/best-practices", instructions);
+            Assert.All(Regex.Matches(instructions, @"gh://docs/[a-z-]+").Select(m => m.Value).Distinct(),
+                uri => Assert.Contains($"RegisterEmbeddedResource(\"{uri}\"", registry));
+        }
+
+        [Fact]
         public void EveryCodeOfARefusedName_IsInTheToolHelp_AndTheServerInstructions()
         {
             var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
