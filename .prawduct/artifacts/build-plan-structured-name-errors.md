@@ -72,7 +72,7 @@ Critic mode: one `cumulative` review at the end; the last chunk built is `cumula
 - **Out of scope:** the rules of resolution (#101 says so); codes for refusals that are not about the
   name of a canvas object: ports, component capabilities, the document pin, invalid arguments. The
   document tool resolves no object names. New fields or formats for the listing actions (#99 says so),
-  except what the three defects below need. `find` and `validate` unless the move makes them nearly free.
+  except what the three defects below need. `validate`, which still fails whole on an object that throws.
 - **Norm dispositions:** few tools, many actions: conforms (no new action). UI-thread access: conforms
   (no new entry point). `success` JSON, nothing thrown across the boundary: conforms. Documentation
   audit: conforms.
@@ -178,6 +178,10 @@ Done when: tested with and without a stale id.
 
 ### Chunk 08: list and find read the snapshot
 
+Type: cumulative-final
+
+Closes #99.
+
 - new `src/Cordyceps/Core/Canvas/ListView.cs`. The snapshot gains the .NET type name, the tab and panel
   as `list` prints them, port and recipient counts, and document order across objects and groups. The
   reply does not change.
@@ -197,3 +201,70 @@ object that threw.
   land without it; it is part of Chunks 06 and 08, each with its own tests.
 - `list` compared its `category` filter with a different category than it prints, when an object's type
   is not installed. That is kept as it was (`ListedType.FilterCategory`) because #99 says the replies do not change.
+- A document can hold an object it does not show (no attributes, left by an undo). `list` already left
+  those out. `group_list` and `gh_wire list` now do too, because the snapshot does.
+- `gh_wire list` named a source that threw by the source port's id. It now counts it with the wires it
+  could not trace and gives the object the wire goes into, because that is the one a caller can look at.
+- `group_move`, given no id, and `delete`, given neither `id` nor `ids`, answer `id_required`. The
+  refusals of `move` and `connect` that ask for one of two forms of call have no code: what is missing
+  may not be a name.
+
+## Held for the wave records commit
+
+Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
+`.prawduct/operator-verification.md`, because several PRs appending to those two files at once
+collide at merge; the coordinator applies the entries below in one records commit after the wave
+merges.
+
+### For `CHANGELOG.md`, under `[Unreleased]`
+
+Added:
+
+- **A refused object name says what it could have meant, as data** - Beside the unchanged `error` sentence, a name or id that does not resolve now replies `code` (`ambiguous_name`, `unknown_object`, `default_nickname`, `uncertain_nickname`, `wrong_kind`, `id_required`) and `candidates: [{id, nickname, type}]`, the objects the action would accept instead, best first, at most 10 (`candidatesOmitted` counts the rest). `gh_wire` adds `argument` to say which end was refused. In a per-id reply the fields are on each failed entry. A list that must resolve whole (`group_create`, `group_add`, `group_remove`, `outline group=[…]`) answers `unresolved_ids` with `unresolved: [{index, id, error, code, candidates}]`, and `gh_inspect tree` has the same `unresolved` beside its `errors`. Every code is in the common errors guide ([#101](https://github.com/brookstalley/cordyceps/issues/101)).
+- **`group_list` says which members are gone** - Grasshopper keeps a deleted object's id in its group. A group that lists any now has `notOnCanvas`, as `group_remove` calls them; `memberIds` and `memberCount` are unchanged ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
+
+Changed:
+
+- **Breaking: `gh_canvas` `list`, `find` and `group_list` no longer fail when one object throws** - They answer for everything else and name the object in `unread`. In `list` and `find` its entry has null for what it did not give, and `list` keeps it under a filter it cannot be judged by; in `group_list` its group has null `bounds`. A caller that read every field as present must allow for null when `unread` is there ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
+
+Fixed:
+
+- **`gh_wire list` says when it leaves out a wire** - A wire whose source has no owner was skipped without a word. `unread` now counts such wires and gives the object each goes into and why. A wire from something that is no longer an output of its owner is counted there too, instead of being listed as if it were sound ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
+
+### For `.prawduct/operator-verification.md`
+
+## VRF-NNN — structured-name-errors Chunks 01–08 — codes and candidates on a refused name; the listings read the snapshot
+
+**Status:** pending
+**Added:** 2026-12-22 (structured-name-errors)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a definition with the
+Cordyceps component and: two unrenamed Point parameters, a slider with the nickname `COUNT` wired into
+an Addition, a group `POSTS` holding the slider and the Addition, and a scribble.
+
+**Why this needs a human:** what a refusal and a listing say is unit-tested host-free. Which refusal
+each tool action passes on, and how the reader fills the snapshot from live Grasshopper objects, are
+host code that has only been compiled.
+
+**Verify:**
+
+1. **Before installing this build**, on the same definition, save the replies of `gh_canvas(action='list')`,
+   `gh_canvas(action='list', category='Params')`, `gh_canvas(action='list', group='POSTS')`,
+   `gh_canvas(action='find', nickname='COUNT', exact=true)`, `gh_canvas(action='group_list')`,
+   `gh_wire(action='list')` and `gh_wire(action='list', id='COUNT')`. Repeat them on this build:
+   each is identical, apart from `status`.
+2. **One name:** `gh_canvas(action='info', id='Pt')` fails with the sentence it always gave, plus
+   `code: ambiguous_name` and two `candidates`. Pass one's `id` to `info`: it works.
+3. **A removal:** `gh_canvas(action='delete', id='A+B')` (the Addition's nickname, never renamed) deletes nothing:
+   `code: default_nickname`, one candidate.
+4. **A wire's end:** `gh_wire(action='connect', sourceId='COUNT', targetId='nope')` has
+   `code: unknown_object`, `argument: targetId`.
+5. **Lists:** `gh_canvas(action='enable', ids='["COUNT","Pt"]', enabled=true)` succeeds for the slider and has
+   the fields on the second entry. `gh_canvas(action='group_create', ids='["COUNT","Pt"]')` creates nothing and has
+   `code: unresolved_ids` with one `unresolved` entry, `index: 1`.
+   `gh_inspect(action='tree', ids='["COUNT","Pt"]')` returns the slider's tree and `unresolved`.
+6. **A group's id where a component belongs:** `gh_canvas(action='get', id='<id of POSTS>')` has
+   `code: wrong_kind` and `candidates: []`.
+7. **A stale member:** delete the Addition by its id, then `group_list`: `POSTS` has the id in both
+   `memberIds` and `notOnCanvas`. Undo in Grasshopper, and `notOnCanvas` is gone.
+8. If a component that throws is at hand (a broken third-party plugin), put it in `POSTS`: `list`,
+   `find`, `group_list` and `gh_wire list` each answer and name it in `unread`.

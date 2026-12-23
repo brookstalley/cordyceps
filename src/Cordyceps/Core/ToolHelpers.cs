@@ -941,41 +941,6 @@ namespace Cordyceps.Core
             return info;
         }
 
-        /// <summary>
-        /// Build component info for list views (GetAllComponents, GetComponentByNickname).
-        /// Includes category/role but not full input/output details.
-        /// </summary>
-        public static Dictionary<string, object> BuildListComponentInfo(IGH_DocumentObject obj)
-        {
-            var info = BuildBasicComponentInfo(obj);
-
-            TryGetProxyInfo(obj, out var category, out var subcategory);
-
-            if (obj is IGH_Component comp)
-            {
-                info["category"] = category ?? comp.Category;
-                info["subcategory"] = subcategory ?? comp.SubCategory;
-                info["role"] = ComponentRegistry.GetRole(
-                    info["category"]?.ToString(),
-                    info["subcategory"]?.ToString());
-                info["inputCount"] = comp.Params.Input.Count;
-                info["outputCount"] = comp.Params.Output.Count;
-                info["runtimeMessageLevel"] = comp.RuntimeMessageLevel.ToString();
-            }
-            else if (obj is IGH_Param param)
-            {
-                info["category"] = category ?? "Params";
-                info["subcategory"] = subcategory ?? "Unknown";
-                info["role"] = ComponentRegistry.GetRole(
-                    info["category"]?.ToString(),
-                    info["subcategory"]?.ToString());
-                info["sourceCount"] = param.SourceCount;
-                info["recipientCount"] = param.Recipients.Count;
-            }
-
-            return info;
-        }
-
         #endregion
 
         #region JSON Deserialization Helpers

@@ -36,6 +36,7 @@ namespace Cordyceps.Core.Canvas
             var infra = ToolHelpers.GetCordycepsInfrastructureIds(doc, failures);
             var objects = ToolHelpers.GetActiveObjects(doc, infra, failures).ToList();
             var defaults = ReadTypeDefaults();
+            var byName = detail == CanvasDetail.Listing ? ReadTypesByName() : null;
 
             var nodeIds = new HashSet<Guid>(objects.Where(o => !(o is GH_Group)).Select(o => o.InstanceGuid));
             var groupIds = new HashSet<Guid>(objects.OfType<GH_Group>().Select(g => g.InstanceGuid));
@@ -43,15 +44,16 @@ namespace Cordyceps.Core.Canvas
             var dropped = new List<UnplacedWire>();
             var nodes = new List<CanvasNode>();
             var groups = new List<CanvasGroup>();
-            foreach (var obj in objects)
+            for (int i = 0; i < objects.Count; i++)
             {
+                var obj = objects[i];
                 if (obj is GH_Group g)
-                    groups.Add(ReadGroup(doc, g, detail, nodeIds, groupIds, infra, failures));
+                    groups.Add(ReadGroup(doc, g, i, detail, nodeIds, groupIds, infra, failures));
                 else
                     nodes.Add(detail switch
                     {
                         CanvasDetail.Full => ReadFullNodeOrMark(obj, defaults, nodeIds, infra, dropped, failures, keepUnreadable),
-                        CanvasDetail.Listing => ReadListedNode(obj, nodeIds, infra, dropped, failures),
+                        CanvasDetail.Listing => ReadListedNode(obj, i, defaults, byName, nodeIds, infra, dropped, failures),
                         _ => ReadNamed(obj, defaults, () => ReadNameNode(obj, defaults), keepUnreadable, KeptBy(obj, failures))
                     });
             }
@@ -192,8 +194,9 @@ namespace Cordyceps.Core.Canvas
                 onKept: KeptBy(obj, failures));
 
         // Third-party code answers every one of these, so each is asked on its own.
-        private static CanvasNode ReadListedNode(IGH_DocumentObject obj, HashSet<Guid> nodeIds, HashSet<Guid> infra,
-            List<UnplacedWire> dropped, ReadFailures failures)
+        private static CanvasNode ReadListedNode(IGH_DocumentObject obj, int documentIndex,
+            Dictionary<Guid, TypeDefaults> defaults, Dictionary<string, TypeDefaults> byName,
+            HashSet<Guid> nodeIds, HashSet<Guid> infra, List<UnplacedWire> dropped, ReadFailures failures)
         {
             var parts = new PartReads(KeptBy(obj, failures));
             var nick = parts.Read(NodePart.NickName, () => obj.NickName, null) ?? string.Empty;
@@ -210,8 +213,11 @@ namespace Cordyceps.Core.Canvas
             var inputs = new List<CanvasPort>();
             var outputs = new List<CanvasPort>();
             var none = new List<IGH_Param>();
+            int recipients = 0;
+            var level = MessageLevel.None;
             if (obj is IGH_Component comp)
             {
+                level = parts.Read(NodePart.MessageLevel, () => ToLevel(comp.RuntimeMessageLevel), MessageLevel.None);
                 inputs.AddRange(parts.Read(NodePart.Ports, () => comp.Params.Input, none).Select(p => Listed(p, withSources: true)));
                 outputs.AddRange(parts.Read(NodePart.Ports, () => comp.Params.Output, none).Select(p => Listed(p, withSources: false)));
             }
@@ -221,12 +227,23 @@ namespace Cordyceps.Core.Canvas
                 var port = Listed(param, withSources: true);
                 inputs.Add(port);
                 outputs.Add(port);
+                recipients = parts.Read(NodePart.Ports, () => param.Recipients.Count, 0);
             }
 
+            var pivot = parts.Read(NodePart.Position, () => obj.Attributes.Pivot, PointF.Empty);
             return new CanvasNode
             {
                 Id = obj.InstanceGuid,
                 Kind = KindOf(obj),
+                DocumentIndex = documentIndex,
+                ClassName = obj.GetType().Name,
+                Listed = obj is IGH_Component || obj is IGH_Param
+                    ? parts.Read(NodePart.Category, () => ListedTypeOf(obj, defaults, byName), null)
+                    : null,
+                X = pivot.X,
+                Y = pivot.Y,
+                MessageLevel = level,
+                RecipientCount = recipients,
                 TypeName = parts.Read(NodePart.Name, () => obj.Name, null) ?? string.Empty,
                 NickName = nick,
                 NickNameUnread = parts.Unread.ContainsKey(NodePart.NickName),
@@ -235,6 +252,17 @@ namespace Cordyceps.Core.Canvas
                 Unread = parts.Unread,
                 Detail = CanvasDetail.Listing
             };
+        }
+
+        private static ListedType ListedTypeOf(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
+            Dictionary<string, TypeDefaults> byName)
+        {
+            (string, string)? Place(TypeDefaults? type) => type.HasValue ? (type.Value.Category, type.Value.SubCategory) : ((string, string)?)null;
+            return ListedType.Of(
+                isParameter: !(obj is IGH_Component),
+                byId: Place(defaults.TryGetValue(obj.ComponentGuid, out var own) ? own : (TypeDefaults?)null),
+                byName: () => Place(obj.Name != null && byName.TryGetValue(obj.Name, out var named) ? named : (TypeDefaults?)null),
+                own: () => (obj.Category, obj.SubCategory));
         }
 
         private static Action<Exception> KeptBy(IGH_DocumentObject obj, ReadFailures failures) =>
@@ -396,7 +424,7 @@ namespace Cordyceps.Core.Canvas
             return new PortSource(owner.InstanceGuid, index);
         }
 
-        private static CanvasGroup ReadGroup(GH_Document doc, GH_Group g, CanvasDetail detail, HashSet<Guid> nodeIds, HashSet<Guid> groupIds,
+        private static CanvasGroup ReadGroup(GH_Document doc, GH_Group g, int documentIndex, CanvasDetail detail, HashSet<Guid> nodeIds, HashSet<Guid> groupIds,
             HashSet<Guid> infra, ReadFailures failures)
         {
             var members = new List<Guid>();
@@ -410,7 +438,7 @@ namespace Cordyceps.Core.Canvas
 
             // Computed from the members' own bounds, so a member can throw here. Only a listing prints
             // them; elsewhere they order the group.
-            var parts = new PartReads(ex => failures.Add($"the bounds of group {g.InstanceGuid}", ex));
+            var parts = new PartReads(ex => failures.Add($"the position of group {g.InstanceGuid}", ex));
             var bounds = parts.Read(NodePart.Bounds, () => g.Attributes?.Bounds ?? RectangleF.Empty, RectangleF.Empty);
             bool listing = detail == CanvasDetail.Listing;
             var listed = listing ? ids.Where(id => !infra.Contains(id)).ToList() : new List<Guid>();
@@ -422,6 +450,10 @@ namespace Cordyceps.Core.Canvas
                 Y = bounds.Y,
                 MemberIds = members,
                 ChildGroupIds = children,
+                DocumentIndex = documentIndex,
+                ClassName = g.GetType().Name,
+                TypeName = g.Name ?? string.Empty,
+                Pivot = listing ? parts.Read(NodePart.Position, () => g.Attributes.Pivot, PointF.Empty) : PointF.Empty,
                 ListedIds = listed,
                 // Asked of the document, as group_remove does, and not of the snapshot: an object it holds
                 // but does not show is not one that is gone.
@@ -435,14 +467,16 @@ namespace Cordyceps.Core.Canvas
         /// <summary>What the component server says about an installed type.</summary>
         private readonly struct TypeDefaults
         {
-            public TypeDefaults(string nickName, string category)
+            public TypeDefaults(IGH_InstanceDescription type)
             {
-                NickName = nickName;
-                Category = category;
+                NickName = type.NickName;
+                Category = type.Category;
+                SubCategory = type.SubCategory;
             }
 
             public string NickName { get; }
             public string Category { get; }
+            public string SubCategory { get; }
         }
 
         // By component id: the default nickname, so a renamed object can be told from an untouched
@@ -456,8 +490,17 @@ namespace Cordyceps.Core.Canvas
             {
                 // One bad proxy must not fail every read.
                 if (p?.Desc == null) continue;
-                if (!d.ContainsKey(p.Guid)) d[p.Guid] = new TypeDefaults(p.Desc.NickName, p.Desc.Category);
+                if (!d.ContainsKey(p.Guid)) d[p.Guid] = new TypeDefaults(p.Desc);
             }
+            return d;
+        }
+
+        // The first type of each name, for an object whose own type is not installed.
+        private static Dictionary<string, TypeDefaults> ReadTypesByName()
+        {
+            var d = new Dictionary<string, TypeDefaults>(StringComparer.Ordinal);
+            foreach (var p in Instances.ComponentServer.ObjectProxies)
+                if (p?.Desc?.Name != null && !d.ContainsKey(p.Desc.Name)) d[p.Desc.Name] = new TypeDefaults(p.Desc);
             return d;
         }
     }

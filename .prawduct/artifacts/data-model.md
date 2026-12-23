@@ -115,14 +115,15 @@ Heavy field: `Snapshot.data`. The store has a count cap, not a byte cap, so 20 s
 definition can hold a lot of memory. A byte cap was considered and deferred (project-state,
 2026-07-02: "revisit if document sizes make 20 snapshots too heavy").
 
-Canvas reads (`outline`, `gh_inspect` `status` and `trace`) and lookups by name read the whole
+Canvas reads (`outline`, `gh_inspect` `status` and `trace`, `gh_canvas` `list`, `find` and
+`group_list`, `gh_wire list`) and lookups by name read the whole
 document once per call into a `CanvasSnapshot` (`Core/Canvas/CanvasReader.cs`) and work from that.
-A node whose read threw holds only its identity and `ReadError`; all three keep such nodes and report
-them.
-The other listing actions (`list`, `group_list` and `gh_wire list`, which #99 will move, and `find`,
-`gh_inspect` `disconnected` and `reports`) walk the document themselves. `gh_wire list`, `disconnected`
-and `reports` name an object that throws in `unread` (`UnreadObjects` in `Core/Canvas/NodeRead.cs`);
-`gh_canvas` `list`, `find` and `validate` still fail on one.
+`outline`, `status` and `trace` read at `Full` detail, where a node whose read threw holds only its
+identity and `ReadError`; all three keep such nodes and report them. The four listings read at
+`Listing` detail, where each part of an object is read on its own: a part that threw is null in the
+reply and the object is named in `unread` (`UnreadObjects` in `Core/Canvas/NodeRead.cs`).
+`gh_inspect` `disconnected` and `reports` walk the document themselves and name such an object in
+`unread` too; `gh_canvas validate` walks it and still fails on one.
 
 ## Norm candidates (not ratified)
 

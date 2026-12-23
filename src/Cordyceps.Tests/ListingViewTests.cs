@@ -238,5 +238,166 @@ namespace Cordyceps.Tests
             Assert.Null(reply["groups"][1]["notOnCanvas"]);
             Assert.Null(reply["unread"]); // nothing went unread: the object is gone, not silent
         }
+
+        // ---- gh_canvas list and find --------------------------------------------------------------
+
+        private static readonly Guid Scribble = TestCanvas.Id(5), Group = TestCanvas.Id(6);
+
+        private static ListedType Tab(string category, string subCategory, bool isParameter = false) =>
+            ListedType.Of(isParameter, (category, subCategory), () => null, () => (null, null));
+
+        /// <summary>A component, a group, a slider, a scribble: that order in the document.</summary>
+        private static CanvasSnapshot Mixed(IReadOnlyDictionary<NodePart, string> onComponent = null, IReadOnlyDictionary<NodePart, string> onSlider = null) =>
+            Listing(
+                new[]
+                {
+                    new CanvasNode
+                    {
+                        Id = A, DocumentIndex = 0, Kind = NodeKind.Component, TypeName = "Circle CNR", NickName = "Circle", ClassName = "Component_CircleCNR",
+                        X = 100, Y = 50.1f, Listed = onComponent?.ContainsKey(NodePart.Category) == true ? null : Tab("Curve", "Primitive"), MessageLevel = MessageLevel.Warning,
+                        Inputs = new[] { TestCanvas.Port("Center"), TestCanvas.Port("Radius") }, Unread = onComponent ?? new Dictionary<NodePart, string>()
+                    },
+                    new CanvasNode
+                    {
+                        Id = B, DocumentIndex = 2, Kind = NodeKind.Slider, TypeName = "Number Slider", NickName = "", ClassName = "GH_NumberSlider",
+                        X = -1, Y = 0, Listed = Tab("Params", "Input", isParameter: true), RecipientCount = 3,
+                        Inputs = new[] { new CanvasPort { Name = "Number Slider", SourceCount = 1 } }, Unread = onSlider ?? new Dictionary<NodePart, string>()
+                    },
+                    new CanvasNode { Id = Scribble, DocumentIndex = 3, Kind = NodeKind.Other, TypeName = "Scribble", NickName = "Circle note", ClassName = "GH_Scribble" }
+                },
+                new[] { new CanvasGroup { Id = Group, DocumentIndex = 1, TypeName = "Group", NickName = "POSTS", ClassName = "GH_Group", Pivot = new PointF(5, 6), Bounds = new RectangleF(1, 2, 3, 4) } });
+
+        private static readonly string CircleJson =
+            $"\"id\":\"{A}\",\"name\":\"Circle CNR\",\"nickname\":\"Circle\",\"type\":\"Component_CircleCNR\",\"x\":100.0,\"y\":50.1,"
+            + "\"category\":\"Curve\",\"subcategory\":\"Primitive\",\"role\":\"component\",\"inputCount\":2,\"outputCount\":0,\"runtimeMessageLevel\":\"Warning\"";
+        private static readonly string ScribbleJson =
+            $"\"id\":\"{Scribble}\",\"name\":\"Scribble\",\"nickname\":\"Circle note\",\"type\":\"GH_Scribble\",\"x\":0.0,\"y\":0.0";
+
+        [Fact]
+        public void List_GivesEachKindOfObjectItsOwnFields_InDocumentOrder()
+        {
+            Assert.Equal(
+                "{\"success\":true,\"count\":4,\"components\":["
+                + "{" + CircleJson + "},"
+                + $"{{\"id\":\"{Group}\",\"name\":\"Group\",\"nickname\":\"POSTS\",\"type\":\"GH_Group\",\"x\":5.0,\"y\":6.0}},"
+                + $"{{\"id\":\"{B}\",\"name\":\"Number Slider\",\"nickname\":\"\",\"type\":\"GH_NumberSlider\",\"x\":-1.0,\"y\":0.0,"
+                + "\"category\":\"Params\",\"subcategory\":\"Input\",\"role\":\"input\",\"sourceCount\":1,\"recipientCount\":3},"
+                + "{" + ScribbleJson + "}]}",
+                Json(ListView.Reply(Mixed())));
+        }
+
+        private static Guid[] Listed(JObject reply) => reply["components"].Select(c => Guid.Parse((string)c["id"])).ToArray();
+
+        [Fact]
+        public void List_Filters_Combine_AndATabOrATypeIsNeverMetByAGroupOrAScribble()
+        {
+            Assert.Equal(new[] { A }, Listed(ListView.Reply(Mixed(), category: "curve")));
+            Assert.Equal(new[] { B }, Listed(ListView.Reply(Mixed(), type: "SLIDER")));
+            Assert.Empty(Listed(ListView.Reply(Mixed(), type: "scribble")));
+            Assert.Empty(Listed(ListView.Reply(Mixed(), category: "Curve", type: "slider")));
+            Assert.Equal(new[] { Group, B }, Listed(ListView.Reply(Mixed(), members: new HashSet<Guid> { B, Group, D })));
+            Assert.Equal(new[] { B }, Listed(ListView.Reply(Mixed(), category: "Params", members: new HashSet<Guid> { A, B, Group })));
+        }
+
+        [Theory]
+        [InlineData(MessageLevel.None, "Blank")]
+        [InlineData(MessageLevel.Remark, "Remark")]
+        [InlineData(MessageLevel.Error, "Error")]
+        public void List_SaysTheMessageLevelInGrasshoppersWords(MessageLevel level, string expected)
+        {
+            var node = new CanvasNode { Id = A, Kind = NodeKind.Component, MessageLevel = level };
+
+            Assert.Equal(expected, (string)ListView.Reply(Listing(new[] { node }))["components"][0]["runtimeMessageLevel"]);
+        }
+
+        [Fact]
+        public void List_AnObjectThatThrew_IsListedWithNullForThatPart_AndNamed_AndTheOthersAreWhole()
+        {
+            var reply = ListView.Reply(Mixed(onComponent: Threw(NodePart.Position, NodePart.Category, NodePart.MessageLevel, NodePart.Ports)));
+
+            Assert.True((bool)reply["success"]);
+            Assert.Equal(4, (int)reply["count"]);
+            Assert.Equal(
+                $"{{\"id\":\"{A}\",\"name\":\"Circle CNR\",\"nickname\":\"Circle\",\"type\":\"Component_CircleCNR\",\"x\":null,\"y\":null,"
+                + "\"category\":null,\"subcategory\":null,\"role\":null,\"inputCount\":null,\"outputCount\":null,\"runtimeMessageLevel\":null}",
+                reply["components"][0].ToString(Formatting.None));
+            Assert.Equal($"1 object(s) threw while being read, so what they did not give is null here: {A}: Position boom", (string)reply["unread"]);
+            Assert.Equal("{" + ScribbleJson + "}", reply["components"][3].ToString(Formatting.None));
+        }
+
+        [Fact]
+        public void List_AFilterKeepsAnObjectItCannotJudge_AndDoesNotNameOneItDropped()
+        {
+            var noName = Mixed(onSlider: Threw(NodePart.Name));
+            Assert.Equal(new[] { A, B }, Listed(ListView.Reply(noName, type: "circle")));
+            Assert.NotNull(ListView.Reply(noName, type: "circle")["unread"]);
+
+            var noTab = Mixed(onComponent: Threw(NodePart.Category));
+            Assert.Equal(new[] { A, B }, Listed(ListView.Reply(noTab, category: "Params")));
+
+            Assert.Null(ListView.Reply(noName, category: "Curve")["unread"]);
+        }
+
+        [Fact]
+        public void List_APartItDoesNotPrint_IsNotMentioned()
+        {
+            Assert.Null(ListView.Reply(Mixed(onComponent: Threw(NodePart.PortNames, NodePart.Wires)))["unread"]);
+        }
+
+        [Fact]
+        public void Find_AnswersWithTheOneMatch_AListOfSeveral_OrThatThereIsNone()
+        {
+            Assert.Equal("{" + CircleJson + ",\"success\":true,\"found\":true}", Json(ListView.FindReply(Mixed(), "Circle", exact: true)));
+            Assert.Equal(
+                "{\"success\":true,\"found\":true,\"count\":2,\"components\":[{" + CircleJson + "},{" + ScribbleJson + "}]}",
+                Json(ListView.FindReply(Mixed(), "circle", exact: false)));
+            Assert.Equal(
+                "{\"success\":true,\"found\":false,\"message\":\"No component found with nickname 'circle'\"}",
+                Json(ListView.FindReply(Mixed(), "circle", exact: true)));
+        }
+
+        [Fact]
+        public void Find_AnObjectWhoseNicknameThrew_IsNoMatch_ButIsNamed()
+        {
+            var snap = Mixed(onSlider: Threw(NodePart.NickName));
+
+            Assert.Equal(
+                "{\"success\":true,\"found\":false,\"message\":\"No component found with nickname 'nope'\","
+                + $"\"unread\":\"1 object(s) threw while being read, so they may carry this nickname, or have null fields here: {B}: NickName boom\"}}",
+                Json(ListView.FindReply(snap, "nope", exact: false)));
+            Assert.Equal((string)ListView.FindReply(snap, "nope", false)["unread"], (string)ListView.FindReply(snap, "Circle", true)["unread"]);
+        }
+
+        // ---- the tab a type is listed under --------------------------------------------------------
+
+        private static string TypeText(bool isParameter, (string, string)? byId, (string, string)? byName, (string, string) own)
+        {
+            var t = ListedType.Of(isParameter, byId, () => byName, () => own);
+            return $"{t.Category}/{t.SubCategory}, filter {t.FilterCategory}";
+        }
+
+        [Fact]
+        public void ListedType_TakesTheInstalledType_ThenOneOfTheSameName_ThenTheObjectsOwnWord()
+        {
+            Assert.Equal("Curve/Primitive, filter Curve", TypeText(false, ("Curve", "Primitive"), ("Old", "Old"), ("Own", "Own")));
+            Assert.Equal("Old/Panel, filter Own", TypeText(false, null, ("Old", "Panel"), ("Own", "Own")));
+            Assert.Equal("Own/Sub, filter Own", TypeText(false, null, null, ("Own", "Sub")));
+            Assert.Equal("Own/Primitive, filter Own", TypeText(false, (null, "Primitive"), ("Old", "Old"), ("Own", "Sub")));
+        }
+
+        [Fact]
+        public void ListedType_OfAParameterObject_FallsBackToParams_WhateverItSaysOfItself()
+        {
+            Assert.Equal("Params/Unknown, filter Params", TypeText(true, null, null, ("Own", "Sub")));
+            Assert.Equal("Tab/Panel, filter Params", TypeText(true, null, ("Tab", "Panel"), ("Own", "Sub")));
+        }
+
+        [Fact]
+        public void ListedType_DoesNotAskTheObject_WhenItsTypeIsInstalled()
+        {
+            var t = ListedType.Of(false, ("Curve", "Primitive"), () => throw new InvalidOperationException(), () => throw new InvalidOperationException());
+
+            Assert.Equal("Curve", t.Category);
+        }
     }
 }

@@ -175,6 +175,51 @@ namespace Cordyceps.Core.Canvas
         }
     }
 
+    /// <summary>
+    /// Where an object's type sits on the ribbon, as <c>gh_canvas</c> <c>list</c> and <c>find</c> print
+    /// it and as <c>list category=</c> compares it.
+    /// </summary>
+    public sealed class ListedType
+    {
+        /// <summary>A parameter object's tab and panel when no installed type gives them.</summary>
+        private const string ParameterTab = "Params", ParameterPanel = "Unknown";
+
+        private ListedType(string category, string subCategory, string filterCategory)
+        {
+            Category = category;
+            SubCategory = subCategory;
+            FilterCategory = filterCategory;
+        }
+
+        public string Category { get; }
+        public string SubCategory { get; }
+
+        /// <summary>
+        /// The tab <c>category=</c> compares. It never comes from a type that only shares the name, so
+        /// it can differ from <see cref="Category"/> for an object whose own type is not installed.
+        /// </summary>
+        public string FilterCategory { get; }
+
+        /// <summary>
+        /// The installed type with the object's component id comes first, then for printing the one with
+        /// its name, then what the object says of itself. A parameter object is not asked: it is under Params.
+        /// </summary>
+        public static ListedType Of(bool isParameter, (string Category, string SubCategory)? byId,
+            Func<(string Category, string SubCategory)?> byName, Func<(string Category, string SubCategory)> own)
+        {
+            if (byName == null) throw new ArgumentNullException(nameof(byName));
+            if (own == null) throw new ArgumentNullException(nameof(own));
+
+            var shown = byId ?? byName();
+            // Asked only when needed: it is third-party code.
+            (string Category, string SubCategory) fallback = isParameter
+                ? (ParameterTab, ParameterPanel)
+                : byId?.Category == null || shown?.SubCategory == null ? own() : default;
+            return new ListedType(shown?.Category ?? fallback.Category, shown?.SubCategory ?? fallback.SubCategory,
+                byId?.Category ?? fallback.Category);
+        }
+    }
+
     /// <summary>One canvas object that is not a group and not Cordyceps infrastructure.</summary>
     public sealed class CanvasNode
     {
@@ -228,6 +273,21 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>True when the nickname is empty because asking for it threw.</summary>
         public bool NickNameUnread { get; init; }
+
+        /// <summary>Listing detail: the object's place in the document, counted across objects and groups.</summary>
+        public int DocumentIndex { get; init; }
+
+        /// <summary>Listing detail: the name of the .NET class.</summary>
+        public string ClassName { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Listing detail: the type's place on the ribbon; null for an object that is neither a
+        /// component nor a parameter, and when it could not be read.
+        /// </summary>
+        public ListedType Listed { get; init; }
+
+        /// <summary>Listing detail: how many inputs a parameter object feeds, infrastructure included.</summary>
+        public int RecipientCount { get; init; }
 
         /// <summary>
         /// Listing detail: the parts that could not be read, each with its error. What they fill is
@@ -315,6 +375,16 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>Groups directly in this group, in the group's own order.</summary>
         public IReadOnlyList<Guid> ChildGroupIds { get; init; } = Array.Empty<Guid>();
+
+        /// <summary>Listing detail: the group's place in the document, counted across objects and groups.</summary>
+        public int DocumentIndex { get; init; }
+
+        /// <summary>Listing detail: the name of the .NET class, and the type's own name.</summary>
+        public string ClassName { get; init; } = string.Empty;
+        public string TypeName { get; init; } = string.Empty;
+
+        /// <summary>Listing detail: the group's own pivot, which <c>list</c> prints for every object.</summary>
+        public PointF Pivot { get; init; }
 
         /// <summary>
         /// Listing detail: every id the group holds, as it holds them, Cordyceps' infrastructure left
