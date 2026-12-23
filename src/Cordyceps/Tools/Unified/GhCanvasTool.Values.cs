@@ -89,8 +89,8 @@ namespace Cordyceps.Tools.Unified
                         || double.IsNaN(numValue) || double.IsInfinity(numValue))
                         return ToolHelpers.ErrorResponse($"Invalid number: {value}");
 
-                    if (numValue < (double)slider.Slider.Minimum || numValue > (double)slider.Slider.Maximum)
-                        return ToolHelpers.ErrorResponse($"Value {numValue} out of range [{slider.Slider.Minimum}, {slider.Slider.Maximum}]");
+                    if (SliderConfig.IsOutOfRange(numValue, (double)slider.Slider.Minimum, (double)slider.Slider.Maximum))
+                        return ToolHelpers.ErrorResponse(SliderConfig.OutOfRangeError(numValue, slider.Slider.Minimum, slider.Slider.Maximum));
 
                     // Within the slider's decimal range, so the conversion cannot overflow.
                     var target = (decimal)numValue;
@@ -152,10 +152,10 @@ namespace Cordyceps.Tools.Unified
 
                 if (component is GH_NumberSlider slider)
                 {
-                    // Shares Core.SliderConfig with the 'add' action so both configure a slider
-                    // identically. The plan refuses, before any change, whatever the slider cannot
-                    // hold, checking the range against the bounds the call leaves as they are. Range
-                    // is applied before value because SetSliderValue clamps to the current range.
+                    // Shares Core.SliderConfig and ApplySliderPlan with the 'add' action so both
+                    // configure a slider identically. The plan refuses, before any change, whatever
+                    // the slider cannot hold, checking the range against the bounds the call leaves
+                    // as they are.
                     var plan = SliderConfig.Plan(min, max, value, decimals,
                         slider.Slider.Minimum, slider.Slider.Maximum);
                     if (plan.Error != null)
@@ -173,10 +173,7 @@ namespace Cordyceps.Tools.Unified
                         if (changes)
                         {
                             tx.RecordGeneric(slider);
-                            if (plan.SetMinimum) slider.Slider.Minimum = plan.Minimum;
-                            if (plan.SetMaximum) slider.Slider.Maximum = plan.Maximum;
-                            if (plan.SetDecimals) slider.Slider.DecimalPlaces = plan.Decimals;
-                            if (plan.SetValue) slider.SetSliderValue(plan.Value);
+                            ApplySliderPlan(slider, plan);
                         }
 
                         return JsonConvert.SerializeObject(new
@@ -269,56 +266,34 @@ namespace Cordyceps.Tools.Unified
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "preview"), tx =>
                 {
-                    var results = new List<object>();
-                    var applied = new HashSet<Guid>();
-                    int changed = 0, failed = 0;
-                    foreach (var outcome in outcomes)
+                    var report = IdBatch.ReportChanges(outcomes, IdBatch.RepeatOfFailure, outcome =>
                     {
-                        if (!outcome.IsResolved)
-                        {
-                            results.Add(new { id = outcome.Text, success = false, error = outcome.Error });
-                            failed++;
-                            continue;
-                        }
-                        if (!outcome.ActOn)
-                        {
-                            AddRepeatResult(results, outcome, applied, ref failed);
-                            continue;
-                        }
-
                         var comp = resolved[outcome.Id.Value];
                         // Grasshopper's preview undo action is defined on active objects, so an
                         // object must be both to be shown or hidden here.
-                        if (comp is IGH_PreviewObject preview && comp is IGH_ActiveObject active)
+                        if (!(comp is IGH_PreviewObject preview && comp is IGH_ActiveObject active))
+                            return $"Component '{comp.NickName}' ({comp.GetType().Name}) does not support preview";
+
+                        // One already in the requested state counts as changed, as it always has,
+                        // but records nothing.
+                        if (preview.Hidden != !enabled)
                         {
-                            // One already in the requested state counts as changed, as it always
-                            // has, but records nothing.
-                            if (preview.Hidden != !enabled)
-                            {
-                                tx.RecordPreview(active);
-                                preview.Hidden = !enabled;
-                            }
-                            changed++;
-                            applied.Add(comp.InstanceGuid);
-                            results.Add(new { id = comp.InstanceGuid.ToString(), success = true });
+                            tx.RecordPreview(active);
+                            preview.Hidden = !enabled;
                         }
-                        else
-                        {
-                            results.Add(new { id = outcome.Text, success = false, error = $"Component '{comp.NickName}' ({comp.GetType().Name}) does not support preview" });
-                            failed++;
-                        }
-                    }
+                        return null;
+                    });
 
                     Grasshopper.Instances.ActiveCanvas?.Invalidate();
 
                     return JsonConvert.SerializeObject(new
                     {
-                        success = failed == 0,
+                        success = report.Failed == 0,
                         previewEnabled = enabled,
-                        changedCount = changed,
-                        failedCount = failed,
-                        results,
-                        error = failed > 0 ? $"{failed} of {idList.Count} id(s) failed — see results" : null
+                        changedCount = report.Applied.Count,
+                        failedCount = report.Failed,
+                        results = report.Results,
+                        error = report.Failed > 0 ? $"{report.Failed} of {idList.Count} id(s) failed — see results" : null
                     });
                 });
             });
@@ -342,56 +317,47 @@ namespace Cordyceps.Tools.Unified
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "enable"), tx =>
                 {
-                    var results = new List<object>();
-                    var applied = new HashSet<Guid>();
-                    int changed = 0, failed = 0;
-                    foreach (var outcome in outcomes)
+                    var report = IdBatch.ReportChanges(outcomes, IdBatch.RepeatOfFailure, outcome =>
                     {
-                        if (!outcome.IsResolved)
-                        {
-                            results.Add(new { id = outcome.Text, success = false, error = outcome.Error });
-                            failed++;
-                            continue;
-                        }
-                        if (!outcome.ActOn)
-                        {
-                            AddRepeatResult(results, outcome, applied, ref failed);
-                            continue;
-                        }
-
                         var comp = resolved[outcome.Id.Value];
-                        if (comp is IGH_ActiveObject active)
+                        if (!(comp is IGH_ActiveObject active))
+                            return $"Component '{comp.NickName}' ({comp.GetType().Name}) does not support enable/disable";
+
+                        // Recording expires the object, so every toggled one recomputes at commit.
+                        // One already in the requested state counts as changed, as it always has,
+                        // but records and recomputes nothing.
+                        if (active.Locked != !enabled)
                         {
-                            // Recording expires the object, so every toggled one recomputes at
-                            // commit. One already in the requested state counts as changed, as it
-                            // always has, but records and recomputes nothing.
-                            if (active.Locked != !enabled)
-                            {
-                                tx.RecordEnabled(active);
-                                active.Locked = !enabled;
-                            }
-                            changed++;
-                            applied.Add(comp.InstanceGuid);
-                            results.Add(new { id = comp.InstanceGuid.ToString(), success = true });
+                            tx.RecordEnabled(active);
+                            active.Locked = !enabled;
                         }
-                        else
-                        {
-                            results.Add(new { id = outcome.Text, success = false, error = $"Component '{comp.NickName}' ({comp.GetType().Name}) does not support enable/disable" });
-                            failed++;
-                        }
-                    }
+                        return null;
+                    });
 
                     return JsonConvert.SerializeObject(new
                     {
-                        success = failed == 0,
+                        success = report.Failed == 0,
                         enabled,
-                        changedCount = changed,
-                        failedCount = failed,
-                        results,
-                        error = failed > 0 ? $"{failed} of {idList.Count} id(s) failed — see results" : null
+                        changedCount = report.Applied.Count,
+                        failedCount = report.Failed,
+                        results = report.Results,
+                        error = report.Failed > 0 ? $"{report.Failed} of {idList.Count} id(s) failed — see results" : null
                     });
                 });
             });
+        }
+
+        /// <summary>
+        /// Apply an accepted <see cref="SliderConfigPlan"/> to a slider: the one apply path for
+        /// 'add' and 'config'. The range is set before the value, because
+        /// <c>SetSliderValue</c> clamps to the range the slider has at that moment.
+        /// </summary>
+        private static void ApplySliderPlan(GH_NumberSlider slider, SliderConfigPlan plan)
+        {
+            if (plan.SetMinimum) slider.Slider.Minimum = plan.Minimum;
+            if (plan.SetMaximum) slider.Slider.Maximum = plan.Maximum;
+            if (plan.SetDecimals) slider.Slider.DecimalPlaces = plan.Decimals;
+            if (plan.SetValue) slider.SetSliderValue(plan.Value);
         }
 
         /// <summary>
@@ -403,23 +369,6 @@ namespace Cordyceps.Tools.Unified
         {
             for (int i = 0; i < valueList.ListItems.Count; i++)
                 valueList.ListItems[i].Selected = i == index;
-        }
-
-        /// <summary>
-        /// The result for an entry that names the same object as an earlier one: the object was
-        /// acted on once, by that entry, so this one reports that entry's outcome with a note.
-        /// </summary>
-        private static void AddRepeatResult(List<object> results, IdOutcome outcome, HashSet<Guid> applied, ref int failed)
-        {
-            if (applied.Contains(outcome.Id.Value))
-            {
-                results.Add(new { id = outcome.Id.Value.ToString(), success = true, note = outcome.Note });
-            }
-            else
-            {
-                results.Add(new { id = outcome.Text, success = false, error = $"{outcome.Note}, which failed", note = outcome.Note });
-                failed++;
-            }
         }
 
         private List<string> BuildIdList(string id, string ids, out string error)

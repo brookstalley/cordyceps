@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
 using Cordyceps.Core.Canvas;
+using Newtonsoft.Json;
 using Xunit;
 
 namespace Cordyceps.Tests
@@ -207,6 +208,97 @@ namespace Cordyceps.Tests
             Assert.True(outcomes[2].ActOn);
             Assert.Equal(new[] { A, circle }, IdBatch.DistinctIds(outcomes));
             Assert.Empty(IdBatch.DuplicateNotes(outcomes, "ids"));
+        }
+
+        // ---- the per-entry reports, pinned as the JSON clients read ------------------------------
+
+        private static string Json(EntryReport report) => JsonConvert.SerializeObject(report.Results);
+
+        /// <summary>COUNT, a name nothing has, COUNT again, then B refused by the action and B again.</summary>
+        private static EntryReport Changes(string repeatFailure) => IdBatch.ReportChanges(
+            Collect("COUNT", "nope", "00000001", "00000002", B.ToString()),
+            repeatFailure,
+            o => o.Id == B ? "refused" : null);
+
+        private static string ChangesJson(string repeatFailure) =>
+            "["
+            + $"{{\"id\":\"{A}\",\"success\":true}},"
+            + "{\"id\":\"nope\",\"success\":false,\"error\":\"No object named 'nope'.\"},"
+            + $"{{\"id\":\"{A}\",\"success\":true,\"note\":\"same object as entry 0\"}},"
+            + "{\"id\":\"00000002\",\"success\":false,\"error\":\"refused\"},"
+            + $"{{\"id\":\"{B}\",\"success\":false,\"error\":\"same object as entry 3, {repeatFailure}\",\"note\":\"same object as entry 3\"}}"
+            + "]";
+
+        [Fact]
+        public void Changes_DeleteWording_ForARepeatOfAnEntryThatFailed()
+        {
+            Assert.Equal(ChangesJson("which was not deleted"), Json(Changes(IdBatch.RepeatOfUndeleted)));
+        }
+
+        [Fact]
+        public void Changes_PreviewAndEnableWording_ForARepeatOfAnEntryThatFailed()
+        {
+            Assert.Equal(ChangesJson("which failed"), Json(Changes(IdBatch.RepeatOfFailure)));
+        }
+
+        [Fact]
+        public void Changes_CountEntriesAndObjectsSeparately()
+        {
+            var report = Changes(IdBatch.RepeatOfFailure);
+
+            Assert.Equal(2, report.Succeeded);             // COUNT and its repeat: delete's 'succeeded'
+            Assert.Equal(new[] { A }, report.Applied);     // one object: 'changedCount', 'deletedIds'
+            Assert.Equal(3, report.Failed);
+            Assert.Equal("No object named 'nope'.", report.FirstError);
+        }
+
+        [Fact]
+        public void Changes_ActRunsOncePerResolvedObject_InOrder()
+        {
+            var acted = new List<int>();
+            var report = IdBatch.ReportChanges(
+                Collect(B.ToString(), "nope", "COUNT", "00000001", "00000002"),
+                IdBatch.RepeatOfFailure,
+                o => { acted.Add(o.Index); return null; });
+
+            Assert.Equal(new[] { 0, 2 }, acted);
+            Assert.Equal(new[] { B, A }, report.Applied);
+            Assert.Equal(4, report.Succeeded);
+        }
+
+        [Fact]
+        public void Changes_WithNothingFailed_HasNoFirstError()
+        {
+            var report = IdBatch.ReportChanges(Collect("COUNT"), IdBatch.RepeatOfFailure, _ => null);
+
+            Assert.Null(report.FirstError);
+            Assert.Equal(0, report.Failed);
+        }
+
+        [Fact]
+        public void Moves_PutSuccessFirst_AndRefuseARepeatedObject()
+        {
+            var acted = new List<int>();
+            var report = IdBatch.ReportMoves(
+                Collect("COUNT", "nope", "00000001", "00000002", B.ToString()),
+                o =>
+                {
+                    acted.Add(o.Index);
+                    return o.Id == B ? (0, 0, "Invalid x/y: moves[3].x must be a number") : (10, -2.5, (string)null);
+                });
+
+            Assert.Equal(
+                "["
+                + $"{{\"success\":true,\"id\":\"{A}\",\"x\":10.0,\"y\":-2.5}},"
+                + "{\"success\":false,\"id\":\"nope\",\"error\":\"No object named 'nope'.\"},"
+                + "{\"success\":false,\"id\":\"00000001\",\"error\":\"same object as entry 0: give one position per object\"},"
+                + "{\"success\":false,\"id\":\"00000002\",\"error\":\"Invalid x/y: moves[3].x must be a number\"},"
+                + $"{{\"success\":false,\"id\":\"{B}\",\"error\":\"same object as entry 3: give one position per object\"}}"
+                + "]",
+                Json(report));
+            Assert.Equal(new[] { 0, 3 }, acted);
+            Assert.Equal(1, report.Succeeded);
+            Assert.Equal(4, report.Failed);
         }
 
         [Fact]
