@@ -31,7 +31,7 @@ namespace Cordyceps.Tools.Unified
 
                 var doc = canvas.Document;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper document");
+                    return ToolHelpers.ErrorResponse(DocumentRefusal.NoDocument);
 
                 var actualPath = path ?? GetTempImagePath("canvas", ".png");
 

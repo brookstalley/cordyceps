@@ -726,8 +726,8 @@ namespace Cordyceps.Tools.Unified
                 if (!string.IsNullOrEmpty(moves))
                 {
                     // Names stay text (a nickname can look like a date); see Core/BulkEntries.
-                    if (!BulkEntries.TryParseMoves(moves, out entries, out error))
-                        return ToolHelpers.ErrorResponse(error);
+                    if (!BulkEntries.TryParseMoves(moves, out entries, out var movesError))
+                        return ToolHelpers.ErrorResponse(movesError);
                 }
                 else if (!string.IsNullOrEmpty(id) && !double.IsNaN(x) && !double.IsNaN(y))
                 {
@@ -1063,7 +1063,7 @@ namespace Cordyceps.Tools.Unified
 
                 var doc = canvas.Document;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper document");
+                    return ToolHelpers.ErrorResponse(DocumentRefusal.NoDocument);
 
                 RectangleF bounds;
                 var unread = new UnreadObjects();

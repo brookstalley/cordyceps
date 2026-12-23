@@ -380,6 +380,16 @@ namespace Cordyceps.Tests
             Assert.True(missing.Count == 0, $"{document} does not list: {string.Join(", ", missing)}");
         }
 
+        [Theory]
+        [InlineData(".prawduct/artifacts/api-contract.md")]
+        [InlineData("src/Cordyceps/Knowledge/CommonErrorsGuide.md")]
+        public void EveryDocumentCode_IsWrittenDown(string document)
+        {
+            var text = File.ReadAllText(Path.Combine(RepoRoot(), document));
+
+            Assert.All(typeof(DocumentCode).GetFields(), f => Assert.Contains($"| `{f.GetRawConstantValue()}` |", text));
+        }
+
         [Fact]
         public void EveryCodeOfARefusedName_IsInTheToolHelp_AndTheServerInstructions()
         {

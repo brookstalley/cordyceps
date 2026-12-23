@@ -27,23 +27,15 @@ namespace Cordyceps.Core
         /// </summary>
         /// <param name="context">The GrasshopperContext to use</param>
         /// <param name="doc">Output: the active document if successful</param>
-        /// <param name="error">Output: error message if failed</param>
+        /// <param name="error">Output: why there is none, with its code; pass it to ErrorResponse</param>
         /// <returns>True if document exists, false otherwise</returns>
-        public static bool TryGetActiveDocument(GrasshopperContext context, out GH_Document doc, out string error)
+        public static bool TryGetActiveDocument(GrasshopperContext context, out GH_Document doc, out LookupError error)
         {
             if (context != null)
                 return context.TryGetActiveDocument(out doc, out error);
             doc = null;
-            error = "No active Grasshopper document";
+            error = DocumentRefusal.NoDocument;
             return false;
-        }
-
-        // No document is a reason to have no object, and has no code: it is not about the name.
-        private static bool TryGetDocumentForLookup(GrasshopperContext context, out GH_Document doc, out LookupError error)
-        {
-            var ok = TryGetActiveDocument(context, out doc, out var message);
-            error = ok ? null : LookupError.Plain(message);
-            return ok;
         }
 
         #endregion
@@ -311,7 +303,7 @@ namespace Cordyceps.Core
             out GH_Document doc, out IGH_DocumentObject obj, out LookupError error, string worksOn = null)
         {
             obj = null;
-            if (!TryGetDocumentForLookup(context, out doc, out error))
+            if (!TryGetActiveDocument(context, out doc, out error))
                 return false;
             return TryGetUnprotectedComponent(new ObjectLookup(doc), id, intent, out obj, out error, worksOn);
         }
@@ -386,7 +378,7 @@ namespace Cordyceps.Core
             out IGH_DocumentObject obj, out LookupError error)
         {
             obj = null;
-            if (!TryGetDocumentForLookup(context, out var doc, out error))
+            if (!TryGetActiveDocument(context, out var doc, out error))
                 return false;
             return TryGetUnprotectedObject(new ObjectLookup(doc), id, out obj, out error);
         }
@@ -471,7 +463,7 @@ namespace Cordyceps.Core
             out GH_Document doc, out GH_Group group, out LookupError error)
         {
             group = null;
-            if (!TryGetDocumentForLookup(context, out doc, out error))
+            if (!TryGetActiveDocument(context, out doc, out error))
                 return false;
             return TryGetUnprotectedGroup(new ObjectLookup(doc), id, intent, out group, out error);
         }
