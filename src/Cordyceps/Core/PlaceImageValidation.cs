@@ -65,8 +65,19 @@ namespace Cordyceps.Core
                 return $"Image file could not be read: {path} ({ex.Message})";
             }
 
+            if (read == 0)
+                return $"Image file is empty: {path}";
+
+            // TGA and PCX have no leading signature worth trusting (a TGA has no magic number at
+            // all), so a .tga or .pcx file is let through on its extension and Rhino's own answer is
+            // the only guard for it. Every other file must match a signature.
+            var ext = Path.GetExtension(path);
+            if (string.Equals(ext, ".tga", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".pcx", StringComparison.OrdinalIgnoreCase))
+                return null;
+
             if (!HasImageSignature(header, read))
-                return $"File is not a recognized image: {path}. Expected a PNG, JPEG, GIF, BMP, TIFF or WebP file (its first bytes are not those of any of these)";
+                return $"File is not a recognized image: {path}. Its first bytes are not those of a PNG, JPEG, GIF, BMP, TIFF or WebP image, and other formats are refused (.tga and .pcx are accepted by extension)";
             return null;
         }
 

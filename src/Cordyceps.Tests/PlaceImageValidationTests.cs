@@ -66,6 +66,34 @@ public class PlaceImageValidationTests
     public void Error_WhenFileEmptyOrShorterThanAnySignature(int length)
     {
         var path = TempFile(new byte[length]);
+        try { Assert.NotNull(PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(".tga")]
+    [InlineData(".pcx")]
+    [InlineData(".TGA")]
+    [InlineData(".Pcx")]
+    public void Accepts_TgaAndPcxByExtension(string ext)
+    {
+        var path = TempFile(new byte[] { 1, 2, 3, 4, 5 }, ext);
+        try { Assert.Null(PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Error_WhenTgaIsEmpty()
+    {
+        var path = TempFile(new byte[0], ".tga");
+        try { Assert.Contains("empty", PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Error_WhenTextFileHasNoExtension()
+    {
+        var path = TempFile(System.Text.Encoding.UTF8.GetBytes("plain text, not a picture"), "");
         try { Assert.StartsWith("File is not a recognized image:", PlaceImageValidation.Validate(path, 200, 150)); }
         finally { File.Delete(path); }
     }

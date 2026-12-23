@@ -172,7 +172,7 @@ namespace Cordyceps.Tools
                     Example = "action='place_image', path='/tmp/art.png', x=0, y=0, z=0, width=200, height=150",
                     Tips = new[]
                     {
-                        "path must be an absolute path to an existing image (png/jpg/...). A file whose first bytes are not those of a PNG, JPEG, GIF, BMP, TIFF or WebP image is refused before anything changes, so a replace keeps the old picture",
+                        "path must be an absolute path to an existing image (png/jpg/...). PNG, JPEG, GIF, BMP, TIFF and WebP are recognised by content; .tga and .pcx are accepted by extension and checked only by Rhino; other formats are refused, before anything changes, so a replace keeps the old picture",
                         "width/height are model units along the plane's X/Y; both must be > 0",
                         "rotation is in-plane about Z in degrees (default 0); placement is flat on world-XY",
                         "layer auto-creates if missing; defaults to the current layer",
