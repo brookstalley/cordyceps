@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Cordyceps.Core;
 using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -106,6 +107,101 @@ namespace Cordyceps.Tests
             for (int i = 1; i <= ReadFailures.Cap + 1; i++) failures.Add($"n{i}", new Exception("e"));
             Assert.StartsWith($"{ReadFailures.Cap + 2} canvas read(s) failed", failures.LogText());
             Assert.EndsWith("+2 more", failures.LogText());
+        }
+
+        // ---- the log holds each failure once -------------------------------------------------------
+
+        private static string ReadBad(Guid id, string message, Func<string, string> member)
+        {
+            var unread = new UnreadObjects();
+            unread.Read(id, () => member(message), null);
+            return unread.Failures.LogText(_logged);
+        }
+
+        private static LoggedFailures _logged;
+
+        private static string NickNameOf(string message) => throw new InvalidOperationException(message);
+        private static string BoundsOf(string message) => throw new InvalidOperationException(message);
+
+        /// <summary>Reads as the tools do: the text, when there is one, goes to the log at once.</summary>
+        private static bool Logs(LogBuffer log, Guid id, Func<string, string> member, string message = "m")
+        {
+            var text = ReadBad(id, message, member);
+            if (text != null) log.Add(text, "ERROR", 0);
+            return text != null;
+        }
+
+        [Fact]
+        public void AFailure_IsLoggedInFullOnce_WhateverItsMessageSays()
+        {
+            var log = new LogBuffer(10);
+            _logged = new LoggedFailures(log);
+
+            Assert.True(Logs(log, A, NickNameOf, "first"));
+            Assert.Contains(nameof(NickNameOf), Assert.Single(log.GetEntries()).Message); // the stack
+
+            Assert.False(Logs(log, A, NickNameOf, "second"));
+            Assert.Single(log.GetEntries());
+        }
+
+        [Fact]
+        public void AnotherObject_OrAnotherFailureOfTheSameOne_IsLogged()
+        {
+            var log = new LogBuffer(10);
+            _logged = new LoggedFailures(log);
+            Assert.True(Logs(log, A, NickNameOf));
+
+            Assert.True(Logs(log, B, NickNameOf));
+            Assert.True(Logs(log, A, BoundsOf));
+            Assert.False(Logs(log, B, NickNameOf));
+        }
+
+        [Fact]
+        public void AFailureWhoseEntryLeftTheLog_IsLoggedAgain()
+        {
+            var log = new LogBuffer(2);
+            _logged = new LoggedFailures(log);
+            Assert.True(Logs(log, A, NickNameOf));
+
+            log.Add("other", "INFO", 1);
+            Assert.False(Logs(log, A, NickNameOf));
+            log.Add("other", "INFO", 1); // pushes it out
+            Assert.True(Logs(log, A, NickNameOf));
+
+            Assert.False(Logs(log, A, NickNameOf));
+            log.GetEntries(clear: true);
+            Assert.True(Logs(log, A, NickNameOf));
+        }
+
+        [Fact]
+        public void TwoReadersThatWordItDifferently_MeetOneFailure()
+        {
+            var log = new LogBuffer(10);
+            var logged = new LoggedFailures(log);
+            var error = new InvalidOperationException("m");
+            var first = new ReadFailures();
+            first.Add("object A (Plugin.Gadget)", error, A);
+            log.Add(first.LogText(logged), "ERROR", 0);
+
+            var second = new ReadFailures();
+            second.Add("object A", error, A);
+            second.Add("something else", error);
+            Assert.Equal("1 canvas read(s) failed: something else: System.InvalidOperationException: m", second.LogText(logged));
+        }
+
+        [Fact]
+        public void FailuresPastTheCap_AreLoggedByTheNextRead()
+        {
+            var log = new LogBuffer(10);
+            var logged = new LoggedFailures(log);
+            var failures = new ReadFailures();
+            for (int i = 1; i <= ReadFailures.Cap + 2; i++) failures.Add($"n{i}", new Exception("e"));
+
+            Assert.EndsWith("+2 more", failures.LogText(logged));
+            log.Add("the entry", "ERROR", 0);
+            Assert.StartsWith("2 canvas read(s) failed: n11", failures.LogText(logged));
+            log.Add("the entry", "ERROR", 0);
+            Assert.Null(failures.LogText(logged));
         }
 
         private static CanvasNode ThrowFromAPlugin() => throw new NullReferenceException("gone");

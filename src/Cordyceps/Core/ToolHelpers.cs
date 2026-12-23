@@ -180,7 +180,7 @@ namespace Cordyceps.Core
                 // Skip orphaned/phantom objects
                 if (!NodeRead.Try(() => IsActiveDocumentObject(obj, doc), ex =>
                     {
-                        found.Add($"whether object {obj.InstanceGuid} ({obj.GetType().FullName}) is in the document", ex);
+                        found.Add($"whether object {obj.InstanceGuid} ({obj.GetType().FullName}) is in the document", ex, obj.InstanceGuid);
                         return true;
                     })) continue;
 
@@ -242,10 +242,13 @@ namespace Cordyceps.Core
                 }))
                 .Where(id => id.HasValue).Select(id => id.Value).ToList();
 
-        /// <summary>Write what a guarded read survived to the debug log, in one entry; nothing when it survived nothing.</summary>
+        /// <summary>
+        /// Write what a guarded read survived to the debug log, in one entry; nothing when it survived
+        /// nothing, or only what the log already holds (<see cref="LoggedFailures"/>).
+        /// </summary>
         internal static void LogReadFailures(ReadFailures failures)
         {
-            var text = failures.LogText();
+            var text = failures.LogText(DebugLog.ReadFailures);
             if (text != null) DebugLog.Error(text);
         }
 

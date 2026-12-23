@@ -339,7 +339,7 @@ namespace Cordyceps.Core.Canvas
         }
 
         private static Action<Exception> KeptBy(IGH_DocumentObject obj, ReadFailures failures) =>
-            ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex);
+            ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex, obj.InstanceGuid);
 
         // The rule for a failed read, given what names this object. Its id is the one thing that is
         // not guarded: Grasshopper itself cannot hold an object that has none.

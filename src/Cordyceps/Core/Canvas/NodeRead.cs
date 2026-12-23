@@ -138,9 +138,15 @@ namespace Cordyceps.Core.Canvas
         /// <summary>The most exceptions <see cref="LogText"/> prints, so a bad document cannot flood the log.</summary>
         public const int Cap = 10;
 
-        private readonly List<(string What, Exception Error)> _items = new List<(string, Exception)>();
+        private readonly List<(string What, Exception Error, Guid? About)> _items = new List<(string, Exception, Guid?)>();
 
-        public void Add(string what, Exception error) => _items.Add((what, error));
+        /// <param name="what">What was being read, for the log line.</param>
+        /// <param name="error">The exception, whole.</param>
+        /// <param name="about">
+        /// The object that threw, when it is known: readers word <paramref name="what"/> differently, and
+        /// its id is how <see cref="LoggedFailures"/> knows they met the same failure.
+        /// </param>
+        public void Add(string what, Exception error, Guid? about = null) => _items.Add((what, error, about));
 
         /// <summary>One log entry for the whole read, each exception with its type and stack; null when nothing failed.</summary>
         public string LogText()
@@ -149,6 +155,76 @@ namespace Cordyceps.Core.Canvas
             var lines = _items.Take(Cap).Select(i => $"{i.What}: {i.Error}").ToList();
             if (_items.Count > Cap) lines.Add($"+{_items.Count - Cap} more");
             return $"{_items.Count} canvas read(s) failed: " + string.Join(Environment.NewLine, lines);
+        }
+
+        /// <summary>
+        /// The same entry without the failures <paramref name="logged"/> already has; null when it has
+        /// them all. What is printed here is noted there, so write the text to its log straight away.
+        /// </summary>
+        public string LogText(LoggedFailures logged)
+        {
+            if (logged == null) throw new ArgumentNullException(nameof(logged));
+            var fresh = new ReadFailures();
+            var seen = new HashSet<string>();
+            var keys = new List<string>();
+            foreach (var item in _items)
+            {
+                var key = LoggedFailures.KeyOf(item.About?.ToString() ?? item.What, item.Error);
+                if (logged.Has(key) || !seen.Add(key)) continue;
+                fresh._items.Add(item);
+                keys.Add(key);
+            }
+            // The ones past the cap are only counted, so they are still to be logged.
+            logged.Note(keys.Take(Cap));
+            return fresh.LogText();
+        }
+    }
+
+    /// <summary>
+    /// Which failed reads a log already holds in full. One object that throws is met again by every
+    /// lookup by name, and its exception and stack written each time would push everything else out
+    /// of the log. A failure whose entry has been dropped or cleared is no longer held, so it is
+    /// written again: the log can always say why an object is unreadable.
+    /// </summary>
+    public sealed class LoggedFailures
+    {
+        private readonly LogBuffer _log;
+        private readonly Dictionary<string, long> _entryOf = new Dictionary<string, long>();
+
+        public LoggedFailures(LogBuffer log)
+        {
+            _log = log ?? throw new ArgumentNullException(nameof(log));
+        }
+
+        /// <summary>
+        /// One failure: the object, the exception's type and where it was thrown, down to the first
+        /// Cordyceps frame, so that every reader that asks the object the same thing meets the same one.
+        /// The message is left out because it can differ each time.
+        /// </summary>
+        internal static string KeyOf(string subject, Exception error)
+        {
+            var frames = (error.StackTrace ?? string.Empty).Split('\n').Select(f => f.Trim());
+            var own = frames.Take(1).Concat(frames.Skip(1).TakeWhile(f => !f.Contains(" Cordyceps.")));
+            return string.Join("\n", own.Prepend(error.GetType().FullName).Prepend(subject));
+        }
+
+        internal bool Has(string key)
+        {
+            lock (_entryOf) return _entryOf.TryGetValue(key, out var number) && _log.Holds(number);
+        }
+
+        /// <summary>Note that the next entry of the log holds these.</summary>
+        internal void Note(IEnumerable<string> keys)
+        {
+            lock (_entryOf)
+            {
+                foreach (var gone in _entryOf.Where(e => !_log.Holds(e.Value)).Select(e => e.Key).ToList())
+                    _entryOf.Remove(gone);
+                // Another thread may write first; the number is then an older entry's, and the worst
+                // that does is log the failure again a little early.
+                var next = _log.Added;
+                foreach (var key in keys) _entryOf[key] = next;
+            }
         }
     }
 
@@ -169,7 +245,7 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public T Read<T>(Guid id, Func<T> read, T fallback) => NodeRead.Try(read, ex =>
         {
-            Failures.Add($"object {id}", ex);
+            Failures.Add($"object {id}", ex, id);
             Add(id, NodeRead.MessageOf(ex));
             return fallback;
         });
