@@ -593,7 +593,7 @@ namespace Cordyceps.Core.Canvas
             if (near.ClosestName != null) msg += $" Did you mean '{near.ClosestName}'?";
 
             if (near.SameNameGroups.Count > 0)
-                msg += $" '{text}' is a group; group actions take its name, and delete, move, rename, info, bounds and zoom take its id ({string.Join(", ", near.SameNameGroups.Select(g => display.DisplayId(g.Id)))}).";
+                msg += $" '{text}' is a group; group actions take its name, and delete, rename, info, bounds and zoom take its id ({string.Join(", ", near.SameNameGroups.Select(g => display.DisplayId(g.Id)))}).";
             if (near.NamesAnObject)
                 msg += $" '{text}' is an object's nickname, not a group.";
 

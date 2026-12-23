@@ -144,66 +144,16 @@ the wave records commit".
 
 ## Held for the wave records commit
 
-The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.md` or
-`.prawduct/operator-verification.md`, because parallel pull requests that append to them collide; it
-applies the text below in one records commit after the wave.
-
-**CHANGELOG, under Added.** Superseded: apply the sweep bullet held in
-`.prawduct/artifacts/build-plan-sweep-followups.md` instead of this one.
-
-- **`gh_document(action='sweep')`: try several values of one control in one call** - Sets a slider, toggle, value list, panel or Expression component to each of up to 50 `values`, solves, and returns one row per value with the solve's outcome and the outputs named in `read`. The control is then put back to what it held, however the sweep ended, and `restore.state` says so (`restored`, `pending`, `not_restored`, `not_needed`). `timeout` (1-300 s, default 30) covers the whole sweep; values there was no time for are listed in `notRun`. An aborted or over-budget solve, a change of tab or any canvas edit made meanwhile stops the sweep, and `stopped` says why; a value someone else set on the control is kept. Rhino and other calls keep working between values. When a script, a cluster, a component that is not Grasshopper's own, or one that writes files or Rhino objects is wired downstream, the sweep is refused and names them, unless `allowSideEffects=true`. The check follows wires only; the action's help lists what it cannot see. A sweep records no undo step (#97)
-
-**Operator verification:**
-
-## VRF-NNN — sweep Chunks 01-02 — a sweep reads each value and puts the control back (#97)
-
-**Status:** pending
-**Added:** 2026-12-22 (sweep)
-**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use a saved canvas with a
-slider `W` (0 to 10, one decimal, at 3) feeding a Multiplication `M` (by 10), and a Python script `S`
-that can be wired to `W` and sleeps for a time you can edit.
-
-**Why this needs a human:** the tests run the sweep against a fake Grasshopper. Setting a live
-control, solving it, reading it, putting it back from Rhino's message queue, and recognising scripts,
-clusters and plugins are compiled but have never run.
-
-**Verify:**
-
-1. **Rows and restore:** `sweep control='W' values='[1, 2.26, 5]' read='["M"]'` returns three rows
-   reading 10, 23 and 50. The second has `value: "2.3"`, `requested` and `note`.
-   `restore.state` is `restored`, `W` shows 3, `M` shows 30, and Grasshopper's undo list has no new step.
-2. **Other controls:** sweep a toggle, a value list by item name, an unwired panel, and an Expression
-   formula. Each is put back; a check list with two items ticked has both ticked again.
-3. **Named side effects:** wire `S` to `W`. The sweep is refused and `sideEffects` lists `S`; `W` did not
-   move. Repeat with a cluster, a plugin's component, Data Output, a panel with Stream Contents on and
-   a recording Data Recorder. Each is named. `M` alone is not. Disabling `S` clears it.
-4. **Rhino stays usable:** with `S` sleeping 1 s, sweep ten values with `allowSideEffects=true
-   timeout=60`. Rhino can be orbited between solves, and `gh_inspect(action='connection')` answers.
-5. **Out of time:** the same with `timeout=5`: `stopped.reason` is `out_of_time`, `notRun` lists the
-   rest, `W` is back at 3.
-6. **Over budget:** `S` sleeping 10 s, `timeout=3`: the reply has `over_budget` and
-   `restore.state: "pending"`. When the solve ends, `W` goes back to 3 by itself. A second sweep
-   sent before that is refused, and `gh_inspect(action='log')` then has the line that
-   `restore.note` names.
-   Repeat, and set `W` to 7 by hand the moment the solve ends or send `gh_canvas(action='set')`
-   during it: 7 stays.
-7. **Escape:** press Escape during a step: `stopped.reason` is `aborted` and `W` is back.
-8. **Moving `W` by hand** during a sweep: `control_changed`, `restore.holds` is your value, and it
-   stays. Then sweep again and connect a wire elsewhere, by hand and by `gh_wire`: `canvas_changed`,
-   and `W` is back at 3. A sweep nobody disturbs never reports `canvas_changed`.
-9. **Change tab** during a sweep. Record whether the reply arrives. Return to the tab: `W` is at 3 and
-   `M` shows 30.
-10. **Close the document** during a sweep: no error dialog in Rhino. With `S` showing a message box
-    and `timeout=3`: the reply is `pending`, no "expired during a solution" dialog appears, and `W` is
-    back at 3 after the box is closed and the solve ends.
-11. **Refusals:** a slider wired to the Cordyceps component's inputs is not found or is refused, a
-    sweep inside a cluster editor is refused, and a disabled slider is refused. With the solver
-    off (`gh_document(action='solver', enabled=false)`), the sweep is refused and `M` keeps its value.
+Applied on 2026-12-22 in the records commit `records-sweep-2`: this plan's sweep bullet was
+superseded as it says; the sweep-followups one is in `CHANGELOG.md` under `[Unreleased]`, and the
+live check is VRF-039 in `.prawduct/operator-verification.md`. Step 3 now says where a Data Recorder
+is wired, because between the control and what is read it is `heldBack` (VRF-040 step 2), and the
+entry says to do VRF-040 step 1 first. Do not apply it again.
 
 ## Status
 
-- [ ] Chunk 01: the sweep plan and its run, host-free
-- [ ] Chunk 02: the action
+- [x] Chunk 01: the sweep plan and its run, host-free
+- [x] Chunk 02: the action
 
 ### Chunk 01: the sweep plan and its run, host-free
 

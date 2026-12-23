@@ -97,6 +97,11 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionCaptureViewport(string path, string view, int width, int height, bool transparent)
         {
+            var sizeError = WholeArguments.AtLeast("width", width, 1, 0, "Leave it out for the viewport's own width.")
+                ?? WholeArguments.AtLeast("height", height, 1, 0, "Leave it out for the viewport's own height.");
+            if (sizeError != null)
+                return ToolHelpers.ErrorResponse(sizeError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 // The viewport is Rhino's, but what an agent reads in the picture is the focused
@@ -186,8 +191,14 @@ namespace Cordyceps.Tools.Unified
             });
         }
 
-        private string ActionCaptureRegion(string path, float xMin, float yMin, float xMax, float yMax)
+        private string ActionCaptureRegion(string path, double left, double top, double right, double bottom)
         {
+            var regionError = CanvasPosition.Refusal(("xMin", left), ("yMin", top), ("xMax", right), ("yMax", bottom),
+                ("xMax - xMin", right - left), ("yMax - yMin", bottom - top));
+            if (regionError != null)
+                return ToolHelpers.ErrorResponse(regionError);
+            float xMin = (float)left, yMin = (float)top, xMax = (float)right, yMax = (float)bottom;
+
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))

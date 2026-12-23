@@ -179,6 +179,50 @@ namespace Cordyceps.Tests
         }
 
         [Theory]
+        [InlineData("\"b\"")]
+        [InlineData("null")]
+        [InlineData("\"\"")]
+        public void ANameThatIsNoArgument_IsRefused_WhateverItsValue_AndWithNoCode(string value)
+        {
+            // unused_argument would say "send it again without it", which loses the nickname meant.
+            var step = Assert.Single(Read(@"[{""action"":""add"",""type"":""Panel"",""x"":0,""y"":0,""nicknam"":" + value + "}]"));
+            var fault = Assert.Single(step.Faults);
+            Assert.Equal("nicknam", fault.Argument);
+            Assert.Contains("(did you mean 'nickname'?)", fault.Error);
+            Assert.Null(fault.ToJson(step, detailed: true)["code"]);
+        }
+
+        [Theory]
+        [InlineData(@"{""action"":""move"",""id"":""a"",""x"":1e39,""y"":0}", "x")]
+        [InlineData(@"{""action"":""add"",""type"":""Panel"",""x"":0,""y"":-1e39}", "y")]
+        public void APositionTheCanvasCannotHold_IsRefused(string step, string argument)
+        {
+            var fault = TheFault(step);
+            Assert.Equal(argument, fault.Argument);
+            Assert.Contains("beyond what the canvas can hold", fault.Error);
+        }
+
+        [Fact]
+        public void AnArgumentTheStepDoesNotTake_IsRefused_AsTheSingleActionRefusesIt()
+        {
+            var step = Assert.Single(Read(@"[{""action"":""move"",""id"":""a"",""x"":0,""y"":0,""nickname"":""b"",""timeout"":5}]"));
+
+            Assert.Equal(new[] { "nickname", "timeout" }, step.Faults.Select(f => f.Argument));
+            Assert.All(step.Faults, f =>
+            {
+                var entry = f.ToJson(step, detailed: true);
+                Assert.Equal("unused_argument", (string)entry["code"]);
+                Assert.Equal(new[] { f.Argument }, entry["unused"].Select(u => (string)u));
+            });
+        }
+
+        [Theory]
+        [InlineData("null")]
+        [InlineData("\"\"")]
+        public void AnArgumentThatGivesNothing_IsNotRefused(string nothing) =>
+            Assert.Empty(Assert.Single(Read(@"[{""action"":""move"",""id"":""a"",""x"":0,""y"":0,""nickname"":" + nothing + "}]")).Faults);
+
+        [Theory]
         [InlineData("sourceId", "from='OBJECT.PORT'")]
         [InlineData("targetParam", "to='OBJECT.PORT'")]
         [InlineData("ref", "only a step that creates an object takes a ref")]
@@ -281,6 +325,19 @@ namespace Cordyceps.Tests
         {
             var fault = TheFault($@"{{""action"":""group_create"",""name"":""g"",""ids"":{ids}}}");
             Assert.Equal("ids", fault.Argument);
+        }
+
+        [Fact]
+        public void MalformedIdsText_IsRefused_WithWhatTheSingleActionSaysOfIt()
+        {
+            var text = @"[""W"" ""M""]";
+            Assert.False(ParseHelpers.TryDeserializeArray<string>(text, out _, out var single));
+
+            var fault = TheFault(new JObject { ["action"] = "group_create", ["name"] = "g", ["ids"] = text }.ToString());
+            Assert.Equal("ids", fault.Argument);
+            Assert.Contains("must be a JSON array", fault.Error);
+            Assert.Contains("Invalid JSON format: ", fault.Error);
+            Assert.EndsWith(single, fault.Error);
         }
 
         // ---- refs ----

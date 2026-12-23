@@ -58,6 +58,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "camera",
                     Description = "Get/set camera position and target, or apply a standard view preset",
                     Optional = new[] { "location", "target", "lens", "view", "preset" },
+                    NotUsed = new[] { UnusedWhen.Given("preset", "location", "target") },
                     Example = "action='camera' OR action='camera', preset='front' OR action='camera', location='100,50,30', target='0,0,0'",
                     Tips = new[] { "presets: top, bottom, front, back, left, right, perspective, iso_nw, iso_ne, iso_sw, iso_se", "Coordinates as 'x,y,z'", "lens is 35mm equivalent focal length" }
                 },
@@ -83,6 +84,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "render",
                     Description = "Get raytraced render status or wait for passes",
                     Optional = new[] { "view", "wait", "timeout" },
+                    NotUsed = new[] { UnusedWhen.NotGiven("wait", "timeout") },
                     Example = "action='render' OR action='render', wait=100, timeout=30",
                     Tips = new[] { "wait: minimum passes to wait for", "Only for Raytraced mode — wait>0 errors immediately if the view is missing or not in Raytraced mode" }
                 },
@@ -162,6 +164,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Create a light in the scene",
                     Required = new[] { "type", "location" },
                     Optional = new[] { "target", "color", "intensity", "spotAngle", "name" },
+                    NotUsed = new[] { UnusedWhen.Is("type", "point", "target", "spotAngle"), UnusedWhen.Is("type", "directional", "spotAngle") },
                     Example = "action='light_add', type='point', location='10,10,20', color='#FFFFFF'",
                     Tips = new[] {
                         "type: point, spot, directional",
@@ -244,6 +247,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Set or remove a texture on a PBR material slot",
                     Required = new[] { "name", "slot" },
                     Optional = new[] { "path", "repeat", "amount" },
+                    NotUsed = new[] { UnusedWhen.NotGiven("path", "repeat", "amount") },
                     Example = "action='material_texture', name='Grass', slot='base-color', path='C:/textures/grass.jpg', repeat='4,4'",
                     Tips = new[] {
                         "slots: base-color, roughness, metallic, bump, opacity, emission, displacement, ambient-occlusion, clearcoat, clearcoat-roughness",
@@ -383,49 +387,49 @@ namespace Cordyceps.Tools.Unified
                 ("view", view),
                 ("location", location),
                 ("target", target),
-                ("lens", double.IsNaN(lens) ? null : (object)lens),
+                ("lens", UnifiedToolHelpers.Given(lens)),
                 ("preset", preset),
                 ("ids", ids),
-                ("wait", wait != 0 ? (object)wait : null),
-                ("timeout", timeout != 30 ? (object)timeout : null),
+                ("wait", UnifiedToolHelpers.Given(wait, 0)),
+                ("timeout", UnifiedToolHelpers.Given(timeout, 30)),
                 ("style", style),
                 ("colorTop", colorTop),
                 ("colorBottom", colorBottom),
                 ("transparent", transparent),
                 ("groundEnabled", groundEnabled),
-                ("groundAltitude", double.IsNaN(groundAltitude) ? null : (object)groundAltitude),
+                ("groundAltitude", UnifiedToolHelpers.Given(groundAltitude)),
                 ("autoAltitude", autoAltitude),
                 ("shadowOnly", shadowOnly),
                 ("material", material),
                 ("sunEnabled", sunEnabled),
-                ("azimuth", double.IsNaN(azimuth) ? null : (object)azimuth),
-                ("sunAltitude", double.IsNaN(sunAltitude) ? null : (object)sunAltitude),
-                ("intensity", double.IsNaN(intensity) ? null : (object)intensity),
-                ("latitude", double.IsNaN(latitude) ? null : (object)latitude),
-                ("longitude", double.IsNaN(longitude) ? null : (object)longitude),
+                ("azimuth", UnifiedToolHelpers.Given(azimuth)),
+                ("sunAltitude", UnifiedToolHelpers.Given(sunAltitude)),
+                ("intensity", UnifiedToolHelpers.Given(intensity)),
+                ("latitude", UnifiedToolHelpers.Given(latitude)),
+                ("longitude", UnifiedToolHelpers.Given(longitude)),
                 ("dateTime", dateTime),
                 ("skylightEnabled", skylightEnabled),
-                ("shadowIntensity", double.IsNaN(shadowIntensity) ? null : (object)shadowIntensity),
+                ("shadowIntensity", UnifiedToolHelpers.Given(shadowIntensity)),
                 ("customEnvironment", customEnvironment),
                 // Material params
                 ("name", name),
                 ("type", type),
                 ("color", color),
-                ("roughness", roughness),
-                ("metallic", metallic),
-                ("transparency", transparency),
+                ("roughness", UnifiedToolHelpers.Given(roughness, 0.5)),
+                ("metallic", UnifiedToolHelpers.Given(metallic, 0)),
+                ("transparency", UnifiedToolHelpers.Given(transparency, 0)),
                 ("emission", emission),
-                ("ior", ior),
+                ("ior", UnifiedToolHelpers.Given(ior, 1.0)),
                 // Texture params
                 ("path", path),
-                ("repeat", repeat),
-                ("amount", amount),
+                ("repeat", UnifiedToolHelpers.Given(repeat, "1,1")),
+                ("amount", UnifiedToolHelpers.Given(amount, 100)),
                 ("slot", slot),
                 // Environment params
                 ("environment", environment),
-                ("usage", usage),
+                ("usage", UnifiedToolHelpers.Given(usage, "all")),
                 // Light params (type, location, target, color, intensity already included above)
-                ("spotAngle", double.IsNaN(spotAngle) ? null : (object)spotAngle),
+                ("spotAngle", UnifiedToolHelpers.Given(spotAngle)),
                 ("enabled", enabled)
             );
 
@@ -706,6 +710,11 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionRender(string view, int wait, int timeout)
         {
+            var countError = WholeArguments.AtLeast("wait", wait, 1, 0, "Leave it out to read the render's status without waiting.")
+                ?? WholeArguments.AtLeast("timeout", timeout, 1, 30, "Leave it out for 30 seconds.");
+            if (countError != null)
+                return ToolHelpers.ErrorResponse(countError);
+
             if (wait > 0)
             {
                 // Validate up front (single UI-thread hop) so a missing view or a non-Raytraced
@@ -781,7 +790,8 @@ namespace Cordyceps.Tools.Unified
         private string WaitForRender(string view, int minPasses, int timeoutSec)
         {
             var startTime = DateTime.Now;
-            var timeoutMs = timeoutSec * 1000;
+            // Long: a timeout above 2,147,483 seconds would overflow to a negative wait.
+            var timeoutMs = timeoutSec * 1000L;
 
             while (true)
             {

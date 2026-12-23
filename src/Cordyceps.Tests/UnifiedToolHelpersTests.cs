@@ -260,3 +260,79 @@ public class UnifiedToolHelpersBuildParamsTests
         Assert.Equal(3, dict["c"]);
     }
 }
+
+/// <summary>What counts as given: not an argument that holds what the call would use without it.</summary>
+public class UnifiedToolHelpersGivenTests
+{
+    [Fact]
+    public void ANumberAtItsDefault_IsNotGiven()
+    {
+        Assert.Null(UnifiedToolHelpers.Given(double.NaN));
+        Assert.Null(UnifiedToolHelpers.Given(0.5, 0.5));
+        Assert.Null(UnifiedToolHelpers.Given(50, 50));
+        Assert.Null(UnifiedToolHelpers.Given(false, false));
+
+        Assert.Equal(0.0, UnifiedToolHelpers.Given(0));
+        Assert.Equal(0.6, UnifiedToolHelpers.Given(0.6, 0.5));
+        // Out of range, but the caller sent it: it must reach the check that says so.
+        Assert.Equal(-5, UnifiedToolHelpers.Given(-5, -1));
+        Assert.Equal(true, UnifiedToolHelpers.Given(true, false));
+    }
+
+    [Theory]
+    [InlineData("all", null)]
+    [InlineData(" ALL ", null)]
+    [InlineData("lighting", "lighting")]
+    [InlineData("", "")]
+    [InlineData(null, null)]
+    public void AWordAtItsDefault_IsNotGiven(string value, string expected) =>
+        Assert.Equal(expected, UnifiedToolHelpers.Given(value, "all"));
+
+    [Theory]
+    [InlineData("false", false, null)]
+    [InlineData("No", false, null)]
+    [InlineData("0", false, null)]
+    [InlineData("true", false, "true")]
+    [InlineData("true", true, null)]
+    [InlineData("false", true, "false")]
+    [InlineData("maybe", false, "maybe")]
+    [InlineData(null, true, null)]
+    public void AFlagThatSaysItsDefault_IsNotGiven(string value, bool whenOmitted, string expected) =>
+        Assert.Equal(expected, UnifiedToolHelpers.GivenFlag(value, whenOmitted));
+
+    [Theory]
+    [InlineData("a", "b", "a")]
+    [InlineData(null, "b", "b")]
+    [InlineData("", "b", "b")]
+    [InlineData("", null, "")]
+    [InlineData(null, null, null)]
+    public void AnEmptyValue_DoesNotHideWhatItsOtherNameHolds(string value, string alias, string expected) =>
+        Assert.Equal(expected, UnifiedToolHelpers.FirstGiven(value, alias));
+
+    [Theory]
+    [InlineData("query", true)]
+    [InlineData("type", true)]
+    [InlineData("category", false)]
+    public void AnAlias_SatisfiesTheRequiredArgumentItStandsFor(string given, bool valid)
+    {
+        var tool = new UnifiedToolInfo
+        {
+            ToolName = "gh_sample",
+            Actions = new Dictionary<string, ActionInfo>
+            {
+                ["search"] = new ActionInfo
+                {
+                    Name = "search",
+                    Required = new[] { "query" },
+                    Optional = new[] { "type", "category" },
+                    Aliases = new Dictionary<string, string> { ["type"] = "query" }
+                }
+            }
+        };
+
+        var error = UnifiedToolHelpers.ValidateAction(tool, "search", new Dictionary<string, object> { [given] = "x" });
+
+        if (valid) Assert.Null(error);
+        else Assert.Equal("Missing required params for 'search': query", (string)JObject.Parse(error)["error"]);
+    }
+}

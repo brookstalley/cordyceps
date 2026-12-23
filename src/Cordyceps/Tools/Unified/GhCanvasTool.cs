@@ -42,7 +42,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='batch', steps='[{\"action\":\"add\",\"type\":\"Number Slider\",\"x\":0,\"y\":0,\"max\":10,\"value\":4,\"ref\":\"r\"},{\"action\":\"add\",\"type\":\"Curve/Circle\",\"x\":250,\"y\":0,\"ref\":\"c\"},{\"action\":\"connect\",\"from\":\"r\",\"to\":\"c.Radius\"},{\"action\":\"group_create\",\"name\":\"Ring\",\"ids\":[\"r\",\"c\"]}]'",
                     Tips = new[]
                     {
-                        "Every step is checked before anything changes. If any cannot be done, nothing is: failed lists every step at fault as {step, action, argument, error, code, candidates} (a step is checked for its arguments, then its names, then its ports, and not past the first of these that fails), and notChecked the steps that use an object a failed step would have created, with dependsOn. Correct them and send the whole batch again",
+                        "Every step is checked before anything changes. If any cannot be done, nothing is: failed lists the faults found, each as {step, action, argument, error, code, candidates}, and notChecked the steps that use an object a failed step would have created, with dependsOn. Correct them and send the whole batch again. There can be more faults than are listed: one fault in a step can hide another in it, and a refused wire can hide a loop that a later wire would close",
                         "Steps run in order, and each is checked as if the ones before it were done. step counts from 0",
                         "A step takes the arguments of the single action, with the same checks and reply: add {type, x, y, nickname, min, max, value, decimals, ref}, set {id, value}, move {id, x, y}, group_create {name, ids, color, ref}. connect takes {from, to}. An argument the step does not have is refused. Scripts, deletes and everything else are their own calls",
                         "ref names a new object for the later steps of this call: 1-64 letters, digits, '_' or '-'. Use it wherever an object is named. Refs are not kept between calls: results gives each new object's id, for later calls",
@@ -69,7 +69,7 @@ namespace Cordyceps.Tools.Unified
                         "'Python 3 Script' (and python, 'python script', ghpython) creates the dedicated Python 3 Script component (GUID 719467e6-7cf5-4848-99b0-c5dd57e5442c), which runs a plain Python body with no '#!' line. Rhino's unified 'Script' component, which has no language until its code starts with '#! python 3' or '// #! csharp', is 'Maths/Script'.",
                         "Nothing is created unless the name resolves. An ambiguous name returns code='ambiguous_name' with every match and a 'use' spelling for each; an unknown name returns code='unknown_type' with 'suggestions' (each with a 'use' spelling). Retry with one of those, or browse with action='search'.",
                         "A GUID is always exact.",
-                        "Adding a slider: pass min/max/value/decimals to configure it in one call (e.g. type='slider', min=0, max=100, value=50, decimals=2). Non-slider components ignore these.",
+                        "Adding a slider: pass min/max/value/decimals to configure it in one call (e.g. type='slider', min=0, max=100, value=50, decimals=2). For any other type they are refused (code unused_argument): give a panel, toggle or value list its value with action='set' afterwards.",
                         "value must lie within the range the call leaves the slider with: the min/max you pass, else the new slider's default 0-1. Outside it the call is refused ('Value V out of range [min, max]') and nothing is added. Same slider config as action='config'.",
                         "Adding a slider with a value replies value, the number the slider holds. A slider rounds to its decimals; when that changes the number, the reply adds requested (what you sent) and note.",
                         "A slider value that doesn't parse as a number is an error — the component is NOT added (parity with action='config').",
@@ -84,6 +84,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Remove component(s) from the canvas",
                     Required = new string[0],
                     Optional = new[] { "id", "ids" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "id") },
                     Example = "action='delete', id='abc-123' OR action='delete', ids='[\"a\",\"b\"]'",
                     Tips = new[] {
                         "Use 'id' for single, 'ids' (JSON array) for bulk",
@@ -102,9 +103,11 @@ namespace Cordyceps.Tools.Unified
                     Description = "Move component(s) to new position(s)",
                     Required = new string[0],
                     Optional = new[] { "id", "x", "y", "moves" },
+                    NotUsed = new[] { UnusedWhen.Given("moves", "id", "x", "y") },
                     Example = "action='move', id='abc', x=100, y=200",
                     Tips = new[] {
                         "Use id/x/y for single, 'moves' JSON array for bulk",
+                        "A group is refused (code wrong_kind): it has no position of its own. action='group_move' moves its members by an offset",
                         "Each id may be a GUID, an 8+ hex GUID prefix, or a unique nickname; every entry is resolved before anything moves, and failures are per-entry",
                         "The entries that move are one undo step. An object already at its target is reported as moved but records nothing; an object with no canvas attributes fails its entry. A call that moves nothing returns no undo"
                     }
@@ -135,7 +138,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "search",
                     Description = "Search available component types (not on canvas)",
                     Required = new[] { "query" },
-                    Optional = new[] { "category", "limit" },
+                    Optional = new[] { "type", "category", "limit" },
+                    Aliases = new Dictionary<string, string> { ["type"] = "query" },
                     Example = "action='search', query='circle', category='Curve'",
                     Tips = new[] { "'type' is accepted as an alias for 'query'" }
                 },
@@ -143,9 +147,10 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "list",
                     Description = "List components currently on the canvas",
-                    Optional = new[] { "category", "typeFilter", "group" },
+                    Optional = new[] { "category", "typeFilter", "type", "group" },
+                    Aliases = new Dictionary<string, string> { ["type"] = "typeFilter" },
                     Example = "action='list' OR action='list', category='Curve' OR action='list', typeFilter='Number Slider'",
-                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter. unread also names objects that are not listed because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never listed, and the reply does not mention them", "category= compares the category the reply prints, ignoring case" }
+                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter. unread also names objects that are not listed because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never listed, and the reply does not mention them", "category= compares the category the reply prints, ignoring case", "'type' is accepted as an alias for 'typeFilter'" }
                 },
                 // A method call, not a static field: static initialisers in different partial
                 // files have no defined order, so a field there could still be null here.
@@ -246,6 +251,7 @@ namespace Cordyceps.Tools.Unified
                     Optional = new[] { "min", "max", "value", "decimals", "items" },
                     Example = "action='config', id='abc', min=0, max=100, value=50",
                     Tips = new[] {
+                        "min, max, value and decimals configure a slider, items a value list; either given for the other kind is refused (code unused_argument)",
                         "For value lists, items is required: items='[{\"name\":\"A\",\"value\":\"0\"}]'. It must be a non-empty array of objects with only the keys name and value (a missing one defaults to 'Item' / '0'); one bad item refuses the whole list before the list is touched",
                         "A value list keeps its selection by item name where that item still exists; otherwise item 0 is selected",
                         "Refused before anything is applied: a non-numeric 'value' or one outside the range the call leaves the slider with ('Value V out of range [min, max]', parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
@@ -259,6 +265,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Set component preview visibility",
                     Required = new[] { "enabled" },
                     Optional = new[] { "id", "ids" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "id") },
                     Example = "action='preview', id='abc', enabled=false",
                     Tips = new[] {
                         "Returns per-id results with changedCount/failedCount; unresolvable ids or components without preview support are per-id failures and overall success is false",
@@ -272,6 +279,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Enable or disable component computation",
                     Required = new[] { "enabled" },
                     Optional = new[] { "id", "ids" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "id") },
                     Example = "action='enable', id='abc', enabled=false",
                     Tips = new[] {
                         "Returns per-id results with changedCount/failedCount; unresolvable ids or components that can't be locked are per-id failures and overall success is false",
@@ -303,6 +311,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Add components to a group",
                     Required = new[] { "ids" },
                     Optional = new[] { "id", "name", "color" },
+                    NotUsed = new[] { UnusedWhen.Given("id", "name") },
                     Example = "action='group_add', ids='[\"a\",\"b\"]', name='MyGroup'",
                     Tips = new[] { "If 'id' is provided it must resolve to an existing group (error otherwise); omit 'id' to create a new group", GroupIdTip, MembersTip, InvalidColorTip, "Ids already in the group are reported as added. A call where every id is already a member and no new color is given changes nothing and returns no undo" }
                 },
@@ -351,10 +360,11 @@ namespace Cordyceps.Tools.Unified
                     Description = "Manage zoomable/variable parameters on components",
                     Required = new[] { "id" },
                     Optional = new[] { "side", "operation", "count", "index" },
+                    NotUsed = new[] { UnusedWhen.IsNot("operation", "set_count", "count"), UnusedWhen.Is("operation", "set_count", "index") },
                     Example = "action='zoomable', id='abc', side='input', operation='add'",
                     Tips = new[] {
                         "side: 'input' or 'output' (default: 'input')",
-                        "operation: 'add', 'remove', 'set_count'",
+                        "operation: 'add' (the default), 'remove', 'set_count'",
                         "count: target number for 'set_count'",
                         "index: specific position for 'add'/'remove'",
                         "remove, and a set_count below the current count, cut the wires on the ports they remove, so they never select the component by a default nickname (one every new object of the type gets, like 'Merge'), even a unique one: pass the id the error prints. add and a growing set_count accept it",
@@ -463,8 +473,8 @@ namespace Cordyceps.Tools.Unified
             // Build params dictionary for validation
             var providedParams = UnifiedToolHelpers.BuildParams(
                 ("type", type),
-                ("x", double.IsNaN(x) ? null : (object)x),
-                ("y", double.IsNaN(y) ? null : (object)y),
+                ("x", UnifiedToolHelpers.Given(x)),
+                ("y", UnifiedToolHelpers.Given(y)),
                 ("id", id),
                 ("ids", ids),
                 ("moves", moves),
@@ -473,52 +483,42 @@ namespace Cordyceps.Tools.Unified
                 ("category", category),
                 ("typeFilter", typeFilter),
                 ("group", group),
-                ("limit", limit),
-                ("exact", exact),
+                ("limit", UnifiedToolHelpers.Given(limit, 50)),
+                ("exact", UnifiedToolHelpers.Given(exact, false)),
                 ("value", value),
                 ("layer", layer),
                 ("name", name),
-                ("padding", padding != 50 ? (object)padding : null),
-                ("centerX", double.IsNaN(centerX) ? null : (object)centerX),
-                ("centerY", double.IsNaN(centerY) ? null : (object)centerY),
-                ("zoom", double.IsNaN(zoom) ? null : (object)zoom),
+                ("padding", UnifiedToolHelpers.Given(padding, 50)),
+                ("centerX", UnifiedToolHelpers.Given(centerX)),
+                ("centerY", UnifiedToolHelpers.Given(centerY)),
+                ("zoom", UnifiedToolHelpers.Given(zoom)),
                 // Value adjustment params
-                ("min", double.IsNaN(min) ? null : (object)min),
-                ("max", double.IsNaN(max) ? null : (object)max),
-                ("decimals", decimals < 0 ? null : (object)decimals),
+                ("min", UnifiedToolHelpers.Given(min)),
+                ("max", UnifiedToolHelpers.Given(max)),
+                ("decimals", UnifiedToolHelpers.Given(decimals, -1)),
                 ("items", items),
                 ("enabled", enabled),
                 // Group params
                 ("color", color),
-                ("dx", double.IsNaN(dx) ? null : (object)dx),
-                ("dy", double.IsNaN(dy) ? null : (object)dy),
+                ("dx", UnifiedToolHelpers.Given(dx)),
+                ("dy", UnifiedToolHelpers.Given(dy)),
                 // Zoomable params
-                ("side", side),
-                ("operation", operation),
-                ("count", count >= 0 ? (object)count : null),
-                ("index", index >= 0 ? (object)index : null),
+                ("side", UnifiedToolHelpers.Given(side, "input")),
+                ("operation", UnifiedToolHelpers.Given(operation, "add")),
+                ("count", UnifiedToolHelpers.Given(count, -1)),
+                ("index", UnifiedToolHelpers.Given(index, -1)),
                 // Data modifier params
                 ("param", param),
                 ("mapping", mapping),
                 ("simplify", simplify),
                 ("reverse", reverse),
                 ("expression", expression),
-                // Outline params (0 = not given)
-                ("depth", depth != 0 ? (object)depth : null),
+                ("depth", UnifiedToolHelpers.Given(depth, 0)),
                 ("steps", steps),
                 ("timeout", timeout)
             );
 
-            // 'type' doubles as the search query (documented on the param), so let a provided
-            // 'type' satisfy the 'search' action's required 'query' — keeping the query??type
-            // fallback in the dispatch reachable.
-            if (string.Equals(action, "search", StringComparison.OrdinalIgnoreCase)
-                && !providedParams.ContainsKey("query") && type != null)
-            {
-                providedParams["query"] = type;
-            }
-
-            // Validate action and required params
+            // Validate the action and its arguments
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
             if (validationError != null)
                 return validationError;
@@ -542,8 +542,8 @@ namespace Cordyceps.Tools.Unified
                 "move" => ActionMove(id, x, y, moves),
                 "rename" => ActionRename(id, nickname),
                 "find" => ActionFind(nickname, exact),
-                "search" => ActionSearch(query ?? type, category, limit),
-                "list" => ActionList(category, typeFilter ?? type, group),
+                "search" => ActionSearch(UnifiedToolHelpers.FirstGiven(query, type), category, limit),
+                "list" => ActionList(category, UnifiedToolHelpers.FirstGiven(typeFilter, type), group),
                 "outline" => ActionOutline(id, group, depth),
                 "info" => ActionInfo(id),
                 "bounds" => ActionBounds(id),
@@ -617,8 +617,10 @@ namespace Cordyceps.Tools.Unified
         private static PlannedAdd PlanAdd(string type, double x, double y, string nickname,
             double min, double max, string value, int decimals, TypeCatalog catalog, out string argument, out string refusal)
         {
-            argument = null;
-            refusal = null;
+            var positionError = CanvasPosition.Refusal(out argument, ("x", x), ("y", y));
+            refusal = positionError == null ? null : ToolHelpers.ErrorResponse(positionError);
+            if (refusal != null) return null;
+
             var (component, resolution, typeError) = ComponentRegistry.TryCreate(type, catalog);
 
             if (component == null)
@@ -651,6 +653,17 @@ namespace Cordyceps.Tools.Unified
                     return null;
                 }
             }
+            else
+            {
+                var settings = ControlArguments.SliderSettings(min, max, value, decimals);
+                var unusable = ControlArguments.RefuseOnAdd(component.Name, settings);
+                if (unusable != null)
+                {
+                    argument = settings[0];
+                    refusal = unusable.ToString(Formatting.None);
+                    return null;
+                }
+            }
 
             return new PlannedAdd { Object = component, Resolution = resolution, Slider = sliderPlan, Value = value };
         }
@@ -665,7 +678,7 @@ namespace Cordyceps.Tools.Unified
             tx.AddObject(component);
 
             // Apply slider configuration when the caller passed min/max/value/decimals on add.
-            // Non-slider components ignore these params. Shares the plan and the apply step
+            // The plan refused them for anything else. Shares the plan and the apply step
             // with the 'config' action so add and config configure a slider identically. The
             // slider is new in this edit, so its range and value need no undo record of
             // their own.
@@ -803,6 +816,9 @@ namespace Cordyceps.Tools.Unified
                 }
                 else if (!string.IsNullOrEmpty(id) && !double.IsNaN(x) && !double.IsNaN(y))
                 {
+                    var positionError = CanvasPosition.Refusal(("x", x), ("y", y));
+                    if (positionError != null)
+                        return ToolHelpers.ErrorResponse(positionError);
                     entries = new List<MoveEntry> { new MoveEntry(id, x, y, null) };
                 }
                 else
@@ -816,7 +832,7 @@ namespace Cordyceps.Tools.Unified
                 // attributes has no position to set, so it is refused here, not partway through.
                 // Pass 2 moves only the entries that passed, as one undo step.
                 var lookup = new ObjectLookup(doc);
-                var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, ResolveIntent.Ordinary, out var resolved);
+                var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: false, ResolveIntent.Ordinary, out var resolved, worksOn: IdBatch.GroupHasNoPosition);
 
                 var pending = new List<(IGH_DocumentObject Obj, PointF Pivot)>();
                 var report = IdBatch.ReportMoves(IdBatch.RefuseMalformed(outcomes, entries), outcome =>
@@ -906,6 +922,10 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionSearch(string query, string category, int limit)
         {
+            var limitError = WholeArguments.AtLeast("limit", limit, 1, 50, "Leave it out for 50.");
+            if (limitError != null)
+                return ToolHelpers.ErrorResponse(limitError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 var results = ComponentRegistry.SearchComponents(query);
@@ -913,7 +933,7 @@ namespace Cordyceps.Tools.Unified
                 if (!string.IsNullOrEmpty(category))
                     results = results.Where(r => string.Equals(r.Category, category, StringComparison.OrdinalIgnoreCase)).ToList();
 
-                var enhanced = results.Take(limit > 0 ? limit : 50).Select(r => new
+                var enhanced = results.Take(limit).Select(r => new
                 {
                     name = r.Name,
                     description = r.Description,
@@ -1012,6 +1032,10 @@ namespace Cordyceps.Tools.Unified
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
+
+                var positionError = CanvasPosition.Refusal(("x", x), ("y", y));
+                if (positionError != null)
+                    return ToolHelpers.ErrorResponse(positionError);
 
                 var panel = new GH_Panel();
                 panel.CreateAttributes();
@@ -1217,6 +1241,10 @@ namespace Cordyceps.Tools.Unified
                         visibleRegion = new { x = visible.X, y = visible.Y, width = visible.Width, height = visible.Height }
                     });
                 }
+
+                var centerError = CanvasPosition.Refusal(("centerX", centerX), ("centerY", centerY));
+                if (centerError != null)
+                    return ToolHelpers.ErrorResponse(centerError);
 
                 // Set view parameters
                 var newCenter = canvas.Viewport.MidPoint;

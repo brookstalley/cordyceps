@@ -197,7 +197,7 @@ namespace Cordyceps.Tools.Unified
             private Func<EditTransaction, object> PlanMove(BatchStep step, out IReadOnlyList<BatchFault> faults)
             {
                 faults = null;
-                if (!ToolHelpers.TryGetUnprotectedObject(_lookup, step.Id, out var obj, out var error))
+                if (!ToolHelpers.TryGetUnprotectedComponent(_lookup, step.Id, out var obj, out var error, worksOn: IdBatch.GroupHasNoPosition))
                     return Refuse(out faults, BatchFault.Of("id", error));
                 if (obj.Attributes == null)
                     return Refuse(out faults, BatchFault.Of("id", IdBatch.NoPositionError(obj.NickName, obj.InstanceGuid)));

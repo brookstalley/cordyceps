@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Cordyceps.Core.Canvas;
+using Newtonsoft.Json.Linq;
 
 namespace Cordyceps.Core.Batch
 {
@@ -76,6 +77,8 @@ namespace Cordyceps.Core.Batch
 
         internal void Refuse(string argument, string message) => _faults.Add(BatchFault.Of(argument, message));
 
+        internal void Refuse(string argument, JObject reply) => _faults.Add(BatchFault.From(argument, reply));
+
         /// <summary>
         /// Every existing object the step names, with the argument that names it. For an address this
         /// is each text it may be naming (<see cref="BatchAddress.ObjectTexts"/>), beside the whole
@@ -102,7 +105,7 @@ namespace Cordyceps.Core.Batch
     /// <summary>
     /// Reads the <c>steps</c> of a batch. Everything that is wrong with the list by itself is found
     /// here: a list that is no list, or is too long, fails the call; a fault in one step is kept on
-    /// that step, and the rest are still read, so one reply can name them all.
+    /// that step, and the rest are still read, so one reply can name faults in several.
     /// <para>A step's arguments are converted by <see cref="JsonTypeConverter"/>, which converts the
     /// arguments of a call, so <c>"value": 1.50</c> means here what it means there.</para>
     /// </summary>
@@ -124,24 +127,48 @@ namespace Cordyceps.Core.Batch
 
         private sealed class Form
         {
-            public BatchStepKind Kind;
-            public string Action;
-            public string[] Required;
-            public string[] Optional = Array.Empty<string>();
-            public IEnumerable<string> All => new[] { "action" }.Concat(Required).Concat(Optional);
+            public readonly BatchStepKind Kind;
+            public readonly ActionInfo Info;
+
+            public Form(BatchStepKind kind, string action, string[] required, params string[] optional)
+            {
+                Kind = kind;
+                Info = new ActionInfo { Name = action, Required = required, Optional = optional };
+            }
+
+            public string Action => Info.Name;
+            public IEnumerable<string> All => new[] { "action" }.Concat(Info.Required).Concat(Info.Optional);
         }
 
         private static readonly Form[] Forms =
         {
-            new Form { Kind = BatchStepKind.Add, Action = "add", Required = new[] { "type", "x", "y" }, Optional = new[] { "nickname", "min", "max", "value", "decimals", "ref" } },
-            new Form { Kind = BatchStepKind.Set, Action = "set", Required = new[] { "id", "value" } },
-            new Form { Kind = BatchStepKind.Connect, Action = "connect", Required = new[] { "from", "to" } },
-            new Form { Kind = BatchStepKind.Move, Action = "move", Required = new[] { "id", "x", "y" } },
-            new Form { Kind = BatchStepKind.GroupCreate, Action = "group_create", Required = new[] { "name" }, Optional = new[] { "ids", "color", "ref" } },
+            new Form(BatchStepKind.Add, "add", new[] { "type", "x", "y" }, "nickname", "min", "max", "value", "decimals", "ref"),
+            new Form(BatchStepKind.Set, "set", new[] { "id", "value" }),
+            new Form(BatchStepKind.Connect, "connect", new[] { "from", "to" }),
+            new Form(BatchStepKind.Move, "move", new[] { "id", "x", "y" }),
+            new Form(BatchStepKind.GroupCreate, "group_create", new[] { "name" }, "ids", "color", "ref"),
         };
 
         /// <summary>The step actions, in the order the help lists them.</summary>
         public static IReadOnlyList<string> Actions { get; } = Forms.Select(f => f.Action).ToList();
+
+        /// <summary>
+        /// Every argument of <c>gh_canvas</c>, <c>action</c> left out, as its method declares them
+        /// (a guard test holds the two equal). A step names one of these, or one a step takes, or none.
+        /// </summary>
+        public static IReadOnlyCollection<string> ToolArguments { get; } = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "type", "x", "y", "id", "ids", "moves", "nickname", "query", "category", "typeFilter", "group", "limit",
+            "exact", "value", "layer", "name", "padding", "centerX", "centerY", "zoom", "min", "max", "decimals",
+            "items", "enabled", "color", "dx", "dy", "side", "operation", "count", "index", "param", "mapping",
+            "simplify", "reverse", "expression", "depth", "steps", "timeout"
+        };
+
+        private static readonly HashSet<string> KnownArguments =
+            new HashSet<string>(ToolArguments.Concat(Forms.SelectMany(f => f.All)), StringComparer.Ordinal);
+
+        /// <summary>What each kind of step takes, <c>action</c> itself left out.</summary>
+        public static IReadOnlyList<ActionInfo> StepArguments { get; } = Forms.Select(f => f.Info).ToList();
 
         /// <summary>
         /// Read <paramref name="json"/>. False with <paramref name="error"/> when it is not a list of
@@ -230,20 +257,29 @@ namespace Cordyceps.Core.Batch
                 if (step.Faults.All(f => f.Argument != "action"))
                     step.Refuse("action", ActionError(action));
                 // Later steps may use this one's object, by either name, and are then not blamed for its
-                // absence.
+                // absence. A ref is always the name of a new object; a nickname can be one the canvas has.
                 if (given.ContainsKey("ref")) step.Ref = ReadRef(step, given);
-                if (given.TryGetValue("nickname", out var nickname) && nickname.ValueKind == JsonValueKind.String)
-                    step.Nickname = Text(step, given, "nickname");
+                if (MeantToCreate(action, given)) step.Nickname = Text(step, given, "nickname");
                 return step;
             }
 
             step.Kind = form.Kind;
+            // A name that is no argument of gh_canvas or of any step is refused whatever its value, and
+            // with no code, as the single call refuses it: following unused_argument's advice to drop
+            // it would lose what a misspelt name was meant to set. A real argument that this step does
+            // not take is refused only when it gives something, with unused_argument.
+            var notTaken = ActionArguments.NotTaken(form.Info, Arguments(given));
             foreach (var name in given.Keys.Where(k => !form.All.Contains(k, StringComparer.Ordinal)))
-                step.Refuse(name, UnknownArgument(form, name));
+            {
+                if (!KnownArguments.Contains(name))
+                    step.Refuse(name, UnknownArgument(form, name));
+                else if (notTaken.Contains(name))
+                    step.Refuse(name, ActionArguments.Reply(new[] { name }, UnknownArgument(form, name)));
+            }
 
             step.Type = Text(step, given, "type", form);
-            step.X = Number(step, given, "x", form);
-            step.Y = Number(step, given, "y", form);
+            step.X = Coordinate(step, given, "x", form);
+            step.Y = Coordinate(step, given, "y", form);
             step.Nickname = Text(step, given, "nickname", form);
             step.Min = Number(step, given, "min", form);
             step.Max = Number(step, given, "max", form);
@@ -257,10 +293,20 @@ namespace Cordyceps.Core.Batch
             if (Has(given, "ids", form)) step.Ids = ReadIds(step, given["ids"]);
             if (Has(given, "ref", form)) step.Ref = ReadRef(step, given);
 
-            foreach (var name in form.Required.Where(r => !Has(given, r, form)))
-                step.Refuse(name, $"'{form.Action}' needs '{name}' (it takes {Arguments(form)}).");
+            foreach (var name in form.Info.Required.Where(r => !Has(given, r, form)))
+                step.Refuse(name, $"'{form.Action}' needs '{name}' (it takes {ActionArguments.Taken(form.Info)}).");
             return step;
         }
+
+        /// <summary>
+        /// Whether a step whose action is not a batch step was to create the object its nickname names:
+        /// it says what type to create, it is a misspelled 'add', or it is the action that makes a panel.
+        /// Any other, such as 'find' or 'rename', uses a nickname without creating anything.
+        /// </summary>
+        private static bool MeantToCreate(string action, Dictionary<string, JsonElement> given) =>
+            given.ContainsKey("type")
+            || string.Equals(action, "constant", StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrEmpty(action) && ToolArgumentBinder.Suggest(action, Actions) == "add");
 
         // ---- names of things ----
 
@@ -291,12 +337,8 @@ namespace Cordyceps.Core.Batch
                 var meant = ToolArgumentBinder.Suggest(name, form.All.ToList());
                 hint = meant == null ? null : $"did you mean '{meant}'?";
             }
-            return $"'{form.Action}' has no argument '{name}'{(hint == null ? "" : $" ({hint})")}. It takes {Arguments(form)}.";
+            return ActionArguments.NoSuchArgument(form.Info, new[] { name }, hint);
         }
-
-        private static string Arguments(Form form) =>
-            string.Join(", ", form.Required)
-            + (form.Optional.Length == 0 ? "" : $", and optionally {string.Join(", ", form.Optional)}");
 
         private static string KindName(JsonElement element) => element.ValueKind switch
         {
@@ -311,6 +353,11 @@ namespace Cordyceps.Core.Batch
         private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
 
         // ---- values ----
+
+        /// <summary>What the step gives beside its action, as the check of a call's own arguments reads it: null and empty text are left out.</summary>
+        private static GivenArguments Arguments(Dictionary<string, JsonElement> given) =>
+            new GivenArguments(given.Where(g => g.Key != "action" && g.Value.ValueKind != JsonValueKind.Null)
+                .ToDictionary(g => g.Key, g => (object)(g.Value.ValueKind == JsonValueKind.String ? g.Value.GetRawText().Trim('"') : g.Value.GetRawText())));
 
         private static bool Has(Dictionary<string, JsonElement> given, string name, Form form) =>
             form.All.Contains(name, StringComparer.Ordinal) && given.TryGetValue(name, out var v) && v.ValueKind != JsonValueKind.Null;
@@ -329,6 +376,14 @@ namespace Cordyceps.Core.Batch
             if (!double.IsNaN(number) && !double.IsInfinity(number)) return number;
             step.Refuse(name, $"'{name}' must be a finite number.");
             return double.NaN;
+        }
+
+        private static double Coordinate(BatchStep step, Dictionary<string, JsonElement> given, string name, Form form)
+        {
+            var number = Number(step, given, name, form);
+            var refusal = CanvasPosition.Refusal((name, number));
+            if (refusal != null) step.Refuse(name, refusal);
+            return number;
         }
 
         private static int Whole(BatchStep step, Dictionary<string, JsonElement> given, string name, Form form, int absent) =>
@@ -357,14 +412,15 @@ namespace Cordyceps.Core.Batch
                 // The single action reads empty text as no members.
                 if (string.IsNullOrEmpty(text)) return null;
                 // Read by the single action's own reader, so what it takes is taken here.
-                if (!ParseHelpers.TryDeserializeArray<string>(text, out var listed, out _) || listed.Contains(null)) return Refused();
+                if (!ParseHelpers.TryDeserializeArray<string>(text, out var listed, out var parseError)) return Refused(parseError);
+                if (listed.Contains(null)) return Refused();
                 return listed.Length > MaxGroupIds ? TooMany(listed.Length) : listed;
             }
             return value.ValueKind == JsonValueKind.Array ? ReadNames(step, value) : Refused();
 
-            IReadOnlyList<string> Refused()
+            IReadOnlyList<string> Refused(string detail = null)
             {
-                step.Refuse("ids", shape + ".");
+                step.Refuse("ids", shape + "." + (detail == null ? "" : " " + detail));
                 return null;
             }
 

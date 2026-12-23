@@ -32,7 +32,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='objects' OR action='objects', type='brep', layer='Default'",
                     Tips = new[] {
                         "types: brep, curve, mesh, point, surface, etc.",
-                        "limit defaults to 100 (clamped to >= 1); truncated=true only when more matches exist beyond the limit",
+                        "limit defaults to 100; below 1 is refused; truncated=true only when more matches exist beyond the limit",
                         "includeHidden defaults to true: hidden objects and objects on hidden layers are listed with visible=false. includeHidden=false leaves both out",
                         "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
                     }
@@ -42,6 +42,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "select",
                     Description = "Select objects by ID or filter (requires ids, type, or layer)",
                     Optional = new[] { "ids", "type", "layer", "add" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "type", "layer") },
                     Example = "action='select', ids='[\"abc\"]' OR action='select', layer='Layer01' OR action='select', type='all'",
                     Tips = new[] {
                         "add=true adds to selection, false replaces",
@@ -123,6 +124,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "hide",
                     Description = "Hide objects by ID or selection",
                     Optional = new[] { "ids", "selected" },
+                    NotUsed = new[] { UnusedWhen.Given("ids", "selected") },
                     Example = "action='hide', selected=true OR action='hide', ids='[\"abc\"]'",
                     Tips = new[] { "selected=true skips objects Rhino will not hide: success stays true, they are listed in skipped, and note says how many" }
                 },
@@ -131,6 +133,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "show",
                     Description = "Show hidden objects",
                     Optional = new[] { "ids", "all" },
+                    NotUsed = new[] { UnusedWhen.Is("all", "true", "ids") },
                     Example = "action='show', all=true",
                     Tips = new[] { "all=true skips objects Rhino will not show: success stays true, they are listed in skipped, and note says how many" }
                 },
@@ -247,30 +250,30 @@ namespace Cordyceps.Tools.Unified
                 ("type", type),
                 ("layer", layer),
                 ("objectName", objectName),
-                ("selected", selected),
-                ("includeHidden", includeHidden),
-                ("add", add),
-                ("all", all),
+                ("selected", UnifiedToolHelpers.GivenFlag(selected, false)),
+                ("includeHidden", UnifiedToolHelpers.GivenFlag(includeHidden, true)),
+                ("add", UnifiedToolHelpers.GivenFlag(add, false)),
+                ("all", UnifiedToolHelpers.GivenFlag(all, false)),
                 ("cmd", cmd),
-                ("limit", limit != 100 ? (object)limit : null),
+                ("limit", UnifiedToolHelpers.Given(limit, 100)),
                 ("name", name),
                 ("color", color),  // Used by layer_create, layer_set, and set_color
                 ("visible", visible),
                 ("parent", parent),
                 ("locked", locked),
-                ("deleteObjects", deleteObjects),
+                ("deleteObjects", UnifiedToolHelpers.GivenFlag(deleteObjects, false)),
                 // place_image params
                 ("path", path),
-                ("x", double.IsNaN(x) ? null : (object)x),
-                ("y", double.IsNaN(y) ? null : (object)y),
-                ("z", double.IsNaN(z) ? null : (object)z),
-                ("width", double.IsNaN(width) ? null : (object)width),
-                ("height", double.IsNaN(height) ? null : (object)height),
-                ("rotation", rotation != 0 ? (object)rotation : null),
-                ("replace", replace),
-                ("selfIllumination", selfIllumination),
-                ("embedBitmap", embedBitmap),
-                ("asMesh", asMesh)
+                ("x", UnifiedToolHelpers.Given(x)),
+                ("y", UnifiedToolHelpers.Given(y)),
+                ("z", UnifiedToolHelpers.Given(z)),
+                ("width", UnifiedToolHelpers.Given(width)),
+                ("height", UnifiedToolHelpers.Given(height)),
+                ("rotation", UnifiedToolHelpers.Given(rotation, 0)),
+                ("replace", UnifiedToolHelpers.GivenFlag(replace, false)),
+                ("selfIllumination", UnifiedToolHelpers.GivenFlag(selfIllumination, true)),
+                ("embedBitmap", UnifiedToolHelpers.GivenFlag(embedBitmap, false)),
+                ("asMesh", UnifiedToolHelpers.GivenFlag(asMesh, false))
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
@@ -317,13 +320,15 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionObjects(string type, string layer, string objectName, bool selectedOnly, bool includeHidden, int limit)
         {
+            var limitError = WholeArguments.AtLeast("limit", limit, 1, 100, "Leave it out for 100.");
+            if (limitError != null)
+                return ToolHelpers.ErrorResponse(limitError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
                     return ToolHelpers.ErrorResponse("No active Rhino document");
-
-                if (limit < 1) limit = 1;
 
                 var objects = new List<object>();
                 bool truncated = false;

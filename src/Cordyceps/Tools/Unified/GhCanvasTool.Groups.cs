@@ -63,8 +63,8 @@ namespace Cordyceps.Tools.Unified
             if (color.HasValue)
                 group.Colour = color.Value;
 
-            // A new group has none until it joins a document. With them, a batch can check a step that
-            // names the group before it has.
+            // A new group has none until it joins a document, and a batch's later steps can name the
+            // group before it does.
             group.CreateAttributes();
             return group;
         }
@@ -376,6 +376,10 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(groupSpec))
                     return ToolHelpers.ErrorResponse(LookupError.Named(LookupCode.IdRequired, "Group id is required"));
 
+                var offsetError = CanvasPosition.Refusal(("dx", dx), ("dy", dy));
+                if (offsetError != null)
+                    return ToolHelpers.ErrorResponse(offsetError);
+
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
@@ -416,6 +420,10 @@ namespace Cordyceps.Tools.Unified
                 // Moving nothing records no undo step.
                 if ((dx == 0 && dy == 0) || split.Movable.Count == 0)
                     return Reply();
+
+                var beyond = GroupMove.OffsetRefusal(split.Movable, member => member.Attributes.Pivot, member => member.NickName, dx, dy);
+                if (beyond != null)
+                    return ToolHelpers.ErrorResponse(beyond);
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "group_move"), tx =>
                 {
