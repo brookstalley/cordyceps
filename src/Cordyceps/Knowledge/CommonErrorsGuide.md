@@ -44,7 +44,7 @@ The reply says the same as data, so you do not have to read it out of the senten
 | `uncertain_nickname` | You named what a call removes by nickname, and another object's nickname cannot be read | The first of `candidates` is the one known to have the name; pass its `id`. Those with `nickname: null` could not be read |
 | `wrong_kind` | The name or id is a group's, and the action takes only components and parameters; or it is an object's, and the action takes a group | Use an action that takes that kind, or name an object of the other kind. `candidates` holds near misses of the kind it takes, if any |
 | `id_required` | The id was empty, or neither `id` nor `ids` was given | Pass one. (A call that leaves out an argument its action always needs is refused earlier, with `required` and no `code`) |
-| `unresolved_ids` | Some ids of a list that is all-or-nothing (`group_create`, `group_add`, `group_remove`, `outline group=[…]`, `sweep read=[…]`) did not resolve | Fix each entry in `unresolved` (`{index, id, error, code, candidates}`) and resend the whole list |
+| `unresolved_ids` | Some ids of a list that is all-or-nothing (`group_create`, `group_add`, `group_remove`, `outline group=[…]`, `sweep read=[…]`) did not resolve | Fix each entry in `unresolved` (`{index, id, error, code, candidates}`) and resend the whole list. `outline` given a single group answers with that group's own code instead |
 
 Each candidate is an object the action accepts, and `candidates` is `[]` when there is none to offer.
 At most 10 are listed, and `candidatesOmitted` counts the rest. `gh_wire` adds `argument` (`sourceId`

@@ -134,7 +134,7 @@ on: a value never changes meaning. This table is every code a tool reply can car
 | `uncertain_nickname` | A call that removes something was given a nickname while another object's cannot be read, so it may not be the only one | `candidates`: the object known to carry it, then those that may |
 | `wrong_kind` | The name or id is a group's where the action takes only components and parameters, or an object's where it takes a group | `candidates`: near misses of the kind it takes, often none |
 | `id_required` | Empty text where an id belongs, or neither of `id` and `ids`. A required argument left out altogether is an argument error: no `code`, and `required` lists what the action needs | `candidates`, empty |
-| `unresolved_ids` | Ids of a list that must resolve whole did not, and the call did nothing | `unresolved`: `[{index, id, error, code, candidates}]` |
+| `unresolved_ids` | Ids of a list that must resolve whole did not, and the call did nothing. `outline` given a single group answers with that group's own code instead | `unresolved`: `[{index, id, error, code, candidates}]` |
 | `unknown_type` | No component type has that name | `suggestions`, when there are any |
 | `unknown_category` | The category part of a type name is not installed | `suggestions`, when there are any |
 | `guid_not_installed` | No installed component type has that GUID | nothing |
