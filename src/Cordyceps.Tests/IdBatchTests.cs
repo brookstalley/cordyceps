@@ -29,10 +29,10 @@ namespace Cordyceps.Tests
             },
             infra: new[] { Bridge });
 
-        private static Func<string, (Guid? Id, string Error)> Resolver(IObjectIndex index) => text =>
+        private static Func<string, (Guid? Id, LookupError Error)> Resolver(IObjectIndex index) => text =>
         {
             var r = ObjectResolver.Resolve(index, text, ResolveScope.Objects);
-            return r.IsResolved ? (r.Entry.Id, (string)null) : ((Guid?)null, r.Error);
+            return r.IsResolved ? (r.Entry.Id, (LookupError)null) : ((Guid?)null, r.Failure);
         };
 
         private static IReadOnlyList<IdOutcome> Collect(params string[] texts) =>
@@ -77,7 +77,7 @@ namespace Cordyceps.Tests
                 + "ids[1] 'Pt': 'Pt' is the nickname of 2 objects: 00000002 Point, 00000003 Point; name one by its id; "
                 + "ids[2] 'nope': No object named 'nope'.; "
                 + $"ids[3] '{Bridge}': Component not found: {Bridge:D}",
-                error);
+                error.Message);
         }
 
         [Fact]
@@ -121,7 +121,7 @@ namespace Cordyceps.Tests
         [Fact]
         public void ResolverReturningNeitherIdNorError_IsTreatedAsNotFound()
         {
-            var outcomes = IdBatch.Collect(new[] { "x" }, _ => ((Guid?)null, (string)null));
+            var outcomes = IdBatch.Collect(new[] { "x" }, _ => ((Guid?)null, (LookupError)null));
 
             Assert.False(outcomes[0].IsResolved);
             Assert.Equal("Component not found", outcomes[0].Error);
@@ -190,10 +190,10 @@ namespace Cordyceps.Tests
                 TestCanvas.Node(A, "COUNT", "Series"),
                 TestCanvas.Node(circle, "Circle", "Circle", isDefault: true)
             });
-            Func<string, (Guid? Id, string Error)> destructive = text =>
+            Func<string, (Guid? Id, LookupError Error)> destructive = text =>
             {
                 var r = ObjectResolver.Resolve(snap, text, ResolveScope.Objects, ResolveIntent.Destructive);
-                return r.IsResolved ? (r.Entry.Id, (string)null) : ((Guid?)null, r.Error);
+                return r.IsResolved ? (r.Entry.Id, (LookupError)null) : ((Guid?)null, r.Failure);
             };
 
             var outcomes = IdBatch.Collect(new[] { "COUNT", "Circle", "00000004" }, destructive);
@@ -223,7 +223,7 @@ namespace Cordyceps.Tests
         private static string ChangesJson(string repeatFailure) =>
             "["
             + $"{{\"id\":\"{A}\",\"success\":true}},"
-            + "{\"id\":\"nope\",\"success\":false,\"error\":\"No object named 'nope'.\"},"
+            + "{\"id\":\"nope\",\"success\":false,\"error\":\"No object named 'nope'.\",\"code\":\"unknown_object\",\"candidates\":[]},"
             + $"{{\"id\":\"{A}\",\"success\":true,\"note\":\"same object as entry 0\"}},"
             + "{\"id\":\"00000002\",\"success\":false,\"error\":\"refused\"},"
             + $"{{\"id\":\"{B}\",\"success\":false,\"error\":\"same object as entry 3, {repeatFailure}\",\"note\":\"same object as entry 3\"}}"
@@ -290,7 +290,7 @@ namespace Cordyceps.Tests
             Assert.Equal(
                 "["
                 + $"{{\"success\":true,\"id\":\"{A}\",\"x\":10.0,\"y\":-2.5}},"
-                + "{\"success\":false,\"id\":\"nope\",\"error\":\"No object named 'nope'.\"},"
+                + "{\"success\":false,\"id\":\"nope\",\"error\":\"No object named 'nope'.\",\"code\":\"unknown_object\",\"candidates\":[]},"
                 + "{\"success\":false,\"id\":\"00000001\",\"error\":\"same object as entry 0: give one position per object\"},"
                 + "{\"success\":false,\"id\":\"00000002\",\"error\":\"Invalid x/y: moves[3].x must be a number\"},"
                 + $"{{\"success\":false,\"id\":\"{B}\",\"error\":\"same object as entry 3: give one position per object\"}}"
@@ -299,6 +299,57 @@ namespace Cordyceps.Tests
             Assert.Equal(new[] { 0, 3 }, acted);
             Assert.Equal(1, report.Succeeded);
             Assert.Equal(4, report.Failed);
+        }
+
+        // ---- the code and candidates of a refused name -------------------------------------------
+
+        private static readonly string PtFields =
+            "\"code\":\"ambiguous_name\",\"candidates\":["
+            + $"{{\"id\":\"{B}\",\"nickname\":\"Pt\",\"type\":\"Point\"}},{{\"id\":\"{C}\",\"nickname\":\"Pt\",\"type\":\"Point\"}}]";
+        private const string PtError = "'Pt' is the nickname of 2 objects: 00000002 Point, 00000003 Point; name one by its id";
+
+        [Fact]
+        public void Changes_AnAmbiguousEntry_CarriesItsOwnCandidates()
+        {
+            var report = IdBatch.ReportChanges(Collect("COUNT", "Pt"), IdBatch.RepeatOfFailure, _ => null);
+
+            Assert.Equal(
+                $"[{{\"id\":\"{A}\",\"success\":true}},{{\"id\":\"Pt\",\"success\":false,\"error\":\"{PtError}\",{PtFields}}}]",
+                Json(report));
+        }
+
+        [Fact]
+        public void AllOrNothing_GivesEachUnresolvedEntryItsOwnCodeAndCandidates()
+        {
+            var reply = IdBatch.AllOrNothingError(Collect("COUNT", "Pt", "nope"), "ids").ToReply();
+
+            Assert.Equal(new[] { "success", "error", "code", "unresolved" }, reply.Properties().Select(p => p.Name));
+            Assert.Equal("unresolved_ids", (string)reply["code"]);
+            Assert.Equal(
+                $"[{{\"index\":1,\"id\":\"Pt\",\"error\":\"{PtError}\",{PtFields}}},"
+                + "{\"index\":2,\"id\":\"nope\",\"error\":\"No object named 'nope'.\",\"code\":\"unknown_object\",\"candidates\":[]}]",
+                reply["unresolved"].ToString(Formatting.None));
+        }
+
+        [Fact]
+        public void DeleteReply_OfOneId_SaysWhatWasDeleted_OrWhyNotWithTheFields()
+        {
+            string Delete(string text, string refusal = null) =>
+                IdBatch.DeleteReply(IdBatch.ReportChanges(Collect(text), IdBatch.RepeatOfUndeleted, _ => refusal));
+
+            Assert.Equal($"{{\"success\":true,\"deleted\":\"{A}\",\"error\":null}}", Delete("COUNT"));
+            Assert.Equal($"{{\"success\":false,\"deleted\":null,\"error\":\"{PtError}\",{PtFields}}}", Delete("Pt"));
+            Assert.Equal("{\"success\":false,\"deleted\":null,\"error\":\"refused\"}", Delete("COUNT", "refused"));
+        }
+
+        [Fact]
+        public void DeleteReply_OfSeveralIds_HasTheFieldsOnTheEntriesOnly()
+        {
+            var report = IdBatch.ReportChanges(Collect("COUNT", "nope"), IdBatch.RepeatOfUndeleted, _ => null);
+
+            Assert.Equal(
+                $"{{\"success\":false,\"total\":2,\"succeeded\":1,\"failed\":1,\"deletedIds\":[\"{A}\"],\"results\":{Json(report)}}}",
+                IdBatch.DeleteReply(report));
         }
 
         [Fact]

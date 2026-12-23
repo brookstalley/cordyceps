@@ -48,7 +48,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "List all connections on canvas",
                     Optional = new[] { "componentId" },
                     Example = "action='list' OR action='list', componentId='abc' (filter by component)",
-                    Tips = new[] { "unread appears only when some objects threw while being read, and names them: a wire to or from one may be missing or have a null name. Every other wire is listed." }
+                    Tips = new[] { "unread appears only when the list may be short. It names objects that threw while being read: a wire to or from one may be missing or have a null name. It also counts wires that could not be placed between two objects on the canvas, with the object each one goes into and why: the source has no owner, or is no longer an output of it, or one end is an object the document holds but does not show, which an undo can leave behind. These are not listed, and they are counted whatever id you filter by. Every other wire is listed, except those of the Cordyceps component itself and of what is wired to it, which no action shows." }
                 },
                 ["clear"] = new ActionInfo
                 {
@@ -78,6 +78,7 @@ namespace Cordyceps.Tools.Unified
                 "On a component, parameters are specified by exact name or nickname, or by 0-based index; an index outside the port list is refused with the valid range rather than matched as a name. Case is ignored only when that leaves one match; a partial or ambiguous name is refused with the candidates, never guessed. sourceParam is always an output and targetParam always an input. A free-floating param object is its own single port: omit the spec (connect, validate) or give 0 or its own name or nickname; any other spec is refused",
                 "Disable solver before bulk wiring: gh_document(action='solver', enabled=false)",
                 "Ids: an object is named by its GUID, an 8+ hex GUID prefix, or its unique nickname (exact, case-sensitive). A name two objects share is refused with both ids. disconnect and clear remove wires, so a default nickname never selects their objects, even when unique; bulk connect resolves every connection before adding any wire. list with an id that names nothing is an error, not an empty list",
+                LookupError.HelpNote + " For sourceId and targetId, 'argument' says which one was refused; in bulk they are on each failed entry",
                 "Undo: each connect, disconnect or clear is one Grasshopper undo step, so a human's Ctrl+Z reverts the whole call; the reply's undo field names the step (absent when nothing changed). A call that fails partway rolls back and answers success=false with rolledBack. Agents restore state with gh_document snapshot/revert, not undo"
             }
         };
@@ -162,7 +163,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     var conn = connectionList[i];
                     WirePlan wire = null;
-                    object refusal = conn.Error != null ? new { success = false, error = conn.Error } : null;
+                    object refusal = conn.Failure?.ToReply();
                     if (refusal == null)
                         wire = PlanWire(lookup, loops, conn.SourceId, conn.SourceParam, conn.TargetId, conn.TargetParam, out refusal);
 
@@ -223,11 +224,11 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 var lookup = new ObjectLookup(doc);
-                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, ResolveIntent.Destructive, out var srcObj, out error))
-                    return ToolHelpers.ErrorResponse($"Source: {error}");
+                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, ResolveIntent.Destructive, out var srcObj, out var srcError))
+                    return ToolHelpers.ErrorResponse(InSource(srcError));
 
-                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, targetId, ResolveIntent.Destructive, out var tgtObj, out error))
-                    return ToolHelpers.ErrorResponse($"Target: {error}");
+                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, targetId, ResolveIntent.Destructive, out var tgtObj, out var tgtError))
+                    return ToolHelpers.ErrorResponse(InTarget(tgtError));
 
                 var sourceOutput = GetOutputParameter(srcObj, sourceParam, "sourceParam", out var sourceParamError);
                 if (sourceOutput == null)
@@ -294,71 +295,7 @@ namespace Cordyceps.Tools.Unified
                     filterGuid = filterObj.InstanceGuid;
                 }
 
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                var connections = new List<object>();
-                var unread = new UnreadObjects();
-
-                // The wires into one object, read together so that one that throws costs only its own.
-                List<object> WiresInto(IGH_DocumentObject obj)
-                {
-                    var wires = new List<object>();
-                    IEnumerable<IGH_Param> inputs = obj is IGH_Component comp
-                        ? comp.Params.Input
-                        : obj is IGH_Param param ? new[] { param } : Array.Empty<IGH_Param>();
-
-                    foreach (var input in inputs)
-                    {
-                        foreach (var source in input.Sources)
-                        {
-                            // Null-safe like ToolHelpers.GetActiveObjects: phantom params (left
-                            // over from undo/teardown) can have no attributes/owner — skip them.
-                            // One that throws here loses its own wire and is named itself: the object
-                            // it feeds is healthy, and so are that object's other wires.
-                            var sourceObj = unread.Read(source.InstanceGuid, () => source.Attributes?.GetTopLevel?.DocObject, null);
-                            if (sourceObj == null) continue;
-                            if (ToolHelpers.IsCordycepsInfrastructure(sourceObj, infraIds)) continue;
-
-                            if (filterGuid.HasValue &&
-                                sourceObj.InstanceGuid != filterGuid.Value &&
-                                obj.InstanceGuid != filterGuid.Value)
-                                continue;
-
-                            wires.Add(new
-                            {
-                                source = End(sourceObj, source),
-                                target = End(obj, input)
-                            });
-                        }
-                    }
-                    return wires;
-                }
-
-                // A wire whose end will not give its name is still a wire, so it is listed without it.
-                object End(IGH_DocumentObject owner, IGH_Param port) => new
-                {
-                    componentId = owner.InstanceGuid.ToString(),
-                    name = unread.Read(owner.InstanceGuid, () => owner.Name, null),
-                    param = unread.Read(owner.InstanceGuid, () => port.Name, null)
-                };
-
-                foreach (var obj in doc.Objects)
-                {
-                    if (ToolHelpers.IsCordycepsInfrastructure(obj, infraIds)) continue;
-                    connections.AddRange(unread.Read(obj.InstanceGuid, () => WiresInto(obj), new List<object>()));
-                }
-                ToolHelpers.LogReadFailures(unread.Failures);
-
-                var result = new Dictionary<string, object>
-                {
-                    ["success"] = true,
-                    ["count"] = connections.Count,
-                    ["connections"] = connections
-                };
-                if (filterGuid.HasValue) result["filteredBy"] = filterGuid.Value.ToString();
-                var unreadText = unread.Text("a wire to or from them may be missing here, or have a null name");
-                if (unreadText != null) result["unread"] = unreadText;
-
-                return JsonConvert.SerializeObject(result);
+                return WireListView.Reply(CanvasReader.Read(doc, CanvasDetail.Listing), filterGuid).ToString(Formatting.None);
             });
         }
 
@@ -419,8 +356,8 @@ namespace Cordyceps.Tools.Unified
                 // If no target specified, list possible outputs from source
                 if (string.IsNullOrEmpty(targetId))
                 {
-                    if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, out var srcObj, out error))
-                        return ToolHelpers.ErrorResponse($"Source: {error}");
+                    if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, out var srcObj, out var srcError))
+                        return ToolHelpers.ErrorResponse(InSource(srcError));
                     if (MissingPlugin.IsPlaceholder(srcObj))
                         return ToolHelpers.ErrorResponse($"Source: {WireRefusal.IsPlaceholder(sourceId, srcObj.Name)}");
 
@@ -509,14 +446,14 @@ namespace Cordyceps.Tools.Unified
         {
             refusal = null;
 
-            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, srcId, out var srcObj, out var srcError))
+            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, srcId, out var srcObj, out var srcLookup))
             {
-                refusal = new { success = false, error = $"Source: {srcError}" };
+                refusal = InSource(srcLookup).ToReply();
                 return null;
             }
-            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, tgtId, out var tgtObj, out var tgtError))
+            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, tgtId, out var tgtObj, out var tgtLookup))
             {
-                refusal = new { success = false, error = $"Target: {tgtError}" };
+                refusal = InTarget(tgtLookup).ToReply();
                 return null;
             }
 
@@ -537,6 +474,7 @@ namespace Cordyceps.Tools.Unified
             // its side. The grip is judged before the port spec: correcting the port name of an
             // object that has no such side would only lead to the second refusal.
             IGH_Param output = null, input = null;
+            string srcError, tgtError;
             if (srcObj is IGH_Param from && !ToolHelpers.GivesOutput(from))
                 srcError = WireRefusal.GivesNoOutput(srcId, srcObj.Name);
             else
@@ -607,6 +545,11 @@ namespace Cordyceps.Tools.Unified
                     : $"{names.DisplayName(id)} ({_lookup.Document.FindObject(id, true)?.Name})").ToList();
             }
         }
+
+        // A wire has two ends and the caller names both, so the reply says which name to replace.
+        private static LookupError InSource(LookupError error) => error.In("sourceId", "Source");
+
+        private static LookupError InTarget(LookupError error) => error.In("targetId", "Target");
 
         private static IGH_Param GetOutputParameter(IGH_DocumentObject obj, string paramSpec,
             string specArgName, out string error)

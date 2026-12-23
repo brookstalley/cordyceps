@@ -113,7 +113,7 @@ user that the log may hold script source before they paste it into a public issu
 | No per-call duration | A performance regression ships unnoticed, and reports carry no numbers | `elapsedMs` per tool call at level 1 (also in `nonfunctional-requirements.md`) |
 | No correlation id | With several clients, log lines cannot be tied to a call | Prefix each request's log lines with its JSON-RPC `id` |
 | Log lost on restart | A crash that takes Rhino down leaves no Cordyceps record | Optional rolling file log, off by default |
-| No machine-readable error code | Agents branch on message text (#101) | Stable `error.code` in failure replies (`api-contract.md`) |
+| No machine-readable code on a refusal that is not about a name (a port, an argument, the document pin, a busy host) | Agents branch on message text for those | The same top-level `code` beside `error` that refused names carry (`api-contract.md` → Codes) |
 | No redaction notice | Users may post script source publicly | One line in the bug-report template and the README |
 
 ## Norm candidates (not ratified)

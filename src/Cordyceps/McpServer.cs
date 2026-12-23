@@ -697,6 +697,8 @@ Key points:
   the error prints). Group actions (group_*, group=) take a group's exact name
   or id; a group name is not an object id. A name that fits two things acts on nothing and the
   error lists their ids; outline prints a usable name for every object
+- A refused object name replies code (ambiguous_name, unknown_object, default_nickname, uncertain_nickname, wrong_kind, id_required) and candidates [{id, nickname, type}]: pass one's id. In a list, look on each failed entry, or in unresolved
+- A call that removes something also refuses a nickname while another object's nickname cannot be read (code uncertain_nickname): pass the id
 - Param specs (param/sourceParam/targetParam) on a COMPONENT: a 0-based index, or the port's exact
   name or nickname (case is ignored only when that leaves one match). A partial or ambiguous name
   is refused with suggestions and the side's port list. sourceParam is always an output,

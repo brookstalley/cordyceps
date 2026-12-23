@@ -47,14 +47,17 @@ namespace Cordyceps.Tools.Unified
                 // Resolve every target first; nothing is read until all of them have been looked at.
                 // One lookup for the call, so names cost one snapshot however many targets there are.
                 var errors = new List<string>();
+                var unresolved = new List<UnresolvedId>();
                 var reads = new List<TreeRead>();
                 var lookup = new ObjectLookup(doc);
-                foreach (var target in request.Targets)
+                for (int i = 0; i < request.Targets.Count; i++)
                 {
+                    var target = request.Targets[i];
                     if (!ToolHelpers.TryGetUnprotectedComponent(lookup, target.Id, out var obj, out var error,
                             worksOn: "tree reads components and parameters"))
                     {
-                        errors.Add($"{target.Label}: {error}");
+                        errors.Add($"{target.Label}: {error.Message}");
+                        unresolved.Add(new UnresolvedId(i, target.Id, error));
                         continue;
                     }
                     var read = Guarded(target, obj, errors, () => Resolve(target, obj, request.InputSide, errors));
@@ -76,6 +79,7 @@ namespace Cordyceps.Tools.Unified
                 if (solverOff != null) result["solver"] = solverOff.Value.Text;
                 result["trees"] = trees;
                 if (errors.Count > 0) result["errors"] = new JArray(errors);
+                if (unresolved.Count > 0) result["unresolved"] = UnresolvedId.ToJson(unresolved);
                 return result.ToString(Formatting.None);
             });
         }

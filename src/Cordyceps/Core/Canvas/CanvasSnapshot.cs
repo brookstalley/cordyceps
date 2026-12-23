@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.Linq;
 
@@ -14,8 +15,37 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         Names,
 
+        /// <summary>
+        /// What the listing actions print: names, types, positions, message level, ports and wires;
+        /// no values, messages, data counts or solver state. Each part of an object is read on its
+        /// own, so one that throws costs that part only (<see cref="CanvasNode.Unread"/>).
+        /// </summary>
+        Listing,
+
         /// <summary>Everything, including ports, wires, messages, values and solver state.</summary>
         Full
+    }
+
+    /// <summary>A part of an object that <see cref="CanvasDetail.Listing"/> reads on its own.</summary>
+    public enum NodePart
+    {
+        Name,
+        NickName,
+        Position,
+
+        /// <summary>The ribbon tab and panel.</summary>
+        Category,
+        MessageLevel,
+
+        /// <summary>Which ports the object has, and their counts.</summary>
+        Ports,
+        PortNames,
+
+        /// <summary>What is wired into a port.</summary>
+        Wires,
+
+        /// <summary>A group's bounds, which are drawn from its members' own.</summary>
+        Bounds
     }
 
     /// <summary>What kind of object a node is; decides how its value is shown.</summary>
@@ -91,9 +121,26 @@ namespace Cordyceps.Core.Canvas
         public int OutputIndex { get; }
     }
 
+    /// <summary>A wire the reader found on a port but could not place on the canvas.</summary>
+    public sealed class UnplacedWire
+    {
+        public UnplacedWire(Guid targetId, string reason)
+        {
+            TargetId = targetId;
+            Reason = reason ?? string.Empty;
+        }
+
+        /// <summary>The object whose port the wire arrives at.</summary>
+        public Guid TargetId { get; }
+
+        /// <summary>The port, the source's id and why it could not be placed.</summary>
+        public string Reason { get; }
+    }
+
     /// <summary>One input or output port. On a parameter object, the parameter is its own port.</summary>
     public sealed class CanvasPort
     {
+        /// <summary>The port's name; null at Listing detail when it could not be read.</summary>
         public string Name { get; init; } = string.Empty;
         public string NickName { get; init; } = string.Empty;
         public bool Optional { get; init; }
@@ -125,6 +172,51 @@ namespace Cordyceps.Core.Canvas
                 if (Reverse) words.Add("reverse");
                 return words;
             }
+        }
+    }
+
+    /// <summary>
+    /// Where an object's type sits on the ribbon, as <c>gh_canvas</c> <c>list</c> and <c>find</c> print
+    /// it and as <c>list category=</c> compares it.
+    /// </summary>
+    public sealed class ListedType
+    {
+        /// <summary>A parameter object's tab and panel when no installed type gives them.</summary>
+        private const string ParameterTab = "Params", ParameterPanel = "Unknown";
+
+        private ListedType(string category, string subCategory, string filterCategory)
+        {
+            Category = category;
+            SubCategory = subCategory;
+            FilterCategory = filterCategory;
+        }
+
+        public string Category { get; }
+        public string SubCategory { get; }
+
+        /// <summary>
+        /// The tab <c>category=</c> compares. It never comes from a type that only shares the name, so
+        /// it can differ from <see cref="Category"/> for an object whose own type is not installed.
+        /// </summary>
+        public string FilterCategory { get; }
+
+        /// <summary>
+        /// The installed type with the object's component id comes first, then for printing the one with
+        /// its name, then what the object says of itself. A parameter object is not asked: it is under Params.
+        /// </summary>
+        public static ListedType Of(bool isParameter, (string Category, string SubCategory)? byId,
+            Func<(string Category, string SubCategory)?> byName, Func<(string Category, string SubCategory)> own)
+        {
+            if (byName == null) throw new ArgumentNullException(nameof(byName));
+            if (own == null) throw new ArgumentNullException(nameof(own));
+
+            var shown = byId ?? byName();
+            // Asked only when needed: it is third-party code.
+            (string Category, string SubCategory) fallback = isParameter
+                ? (ParameterTab, ParameterPanel)
+                : byId?.Category == null || shown?.SubCategory == null ? own() : default;
+            return new ListedType(shown?.Category ?? fallback.Category, shown?.SubCategory ?? fallback.SubCategory,
+                byId?.Category ?? fallback.Category);
         }
     }
 
@@ -182,6 +274,29 @@ namespace Cordyceps.Core.Canvas
         /// <summary>True when the nickname is empty because asking for it threw.</summary>
         public bool NickNameUnread { get; init; }
 
+        /// <summary>Listing detail: the object's place in the document, counted across objects and groups.</summary>
+        public int DocumentIndex { get; init; }
+
+        /// <summary>Listing detail: the name of the .NET class.</summary>
+        public string ClassName { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Listing detail: the type's place on the ribbon; null for an object that is neither a
+        /// component nor a parameter, and when it could not be read.
+        /// </summary>
+        public ListedType Listed { get; init; }
+
+        /// <summary>Listing detail: how many inputs a parameter object feeds, infrastructure included.</summary>
+        public int RecipientCount { get; init; }
+
+        /// <summary>
+        /// Listing detail: the parts that could not be read, each with its error. What they fill is
+        /// left at its default, and the rest of the object is as read.
+        /// </summary>
+        public IReadOnlyDictionary<NodePart, string> Unread { get; init; } = NothingUnread;
+
+        internal static readonly IReadOnlyDictionary<NodePart, string> NothingUnread = new Dictionary<NodePart, string>();
+
         public NodePhase Phase { get; init; } = NodePhase.NotComputed;
         public MessageLevel MessageLevel { get; init; }
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
@@ -205,14 +320,14 @@ namespace Cordyceps.Core.Canvas
         public bool PanelTextTruncated { get; init; }
 
         /// <summary>
-        /// Inputs in port order. A parameter object has itself as its one input when
-        /// <see cref="ParameterHasInput"/> says so.
+        /// Inputs in port order. A parameter object has itself as its one input: always at Listing
+        /// detail, and when <see cref="ParameterHasInput"/> says so at Full.
         /// </summary>
         public IReadOnlyList<CanvasPort> Inputs { get; init; } = Array.Empty<CanvasPort>();
 
         /// <summary>
-        /// Outputs in port order. A parameter object has itself as its one output when
-        /// <see cref="ParameterHasOutput"/> says so.
+        /// Outputs in port order. A parameter object has itself as its one output: always at Listing
+        /// detail, and when <see cref="ParameterHasOutput"/> says so at Full.
         /// </summary>
         public IReadOnlyList<CanvasPort> Outputs { get; init; } = Array.Empty<CanvasPort>();
 
@@ -260,6 +375,36 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>Groups directly in this group, in the group's own order.</summary>
         public IReadOnlyList<Guid> ChildGroupIds { get; init; } = Array.Empty<Guid>();
+
+        /// <summary>Listing detail: the group's place in the document, counted across objects and groups.</summary>
+        public int DocumentIndex { get; init; }
+
+        /// <summary>Listing detail: the name of the .NET class, and the type's own name.</summary>
+        public string ClassName { get; init; } = string.Empty;
+        public string TypeName { get; init; } = string.Empty;
+
+        /// <summary>Listing detail: the group's own pivot, which <c>list</c> prints for every object.</summary>
+        public PointF Pivot { get; init; }
+
+        /// <summary>
+        /// Listing detail: every id the group holds, as it holds them, Cordyceps' infrastructure left
+        /// out. Grasshopper keeps the id of a deleted object, so one may name nothing.
+        /// </summary>
+        public IReadOnlyList<Guid> ListedIds { get; init; } = Array.Empty<Guid>();
+
+        /// <summary>
+        /// Listing detail: those of <see cref="ListedIds"/> the document holds no object for, each once.
+        /// </summary>
+        public IReadOnlyList<Guid> StaleIds { get; init; } = Array.Empty<Guid>();
+
+        /// <summary>Listing detail: the colour as HTML text (<c>#96C8FF</c>, or a colour's name).</summary>
+        public string Color { get; init; } = string.Empty;
+
+        /// <summary>Listing detail: the bounds; empty when they could not be read (<see cref="Unread"/>).</summary>
+        public RectangleF Bounds { get; init; }
+
+        /// <summary>Listing detail: the parts that could not be read, each with its error.</summary>
+        public IReadOnlyDictionary<NodePart, string> Unread { get; init; } = CanvasNode.NothingUnread;
     }
 
     /// <summary>One wire between two nodes.</summary>
@@ -322,11 +467,15 @@ namespace Cordyceps.Core.Canvas
             IEnumerable<CanvasNode> nodes,
             IEnumerable<CanvasGroup> groups,
             IEnumerable<Guid> infrastructure,
-            int unreadWires = 0)
+            int unreadWires = 0,
+            IReadOnlyList<UnplacedWire> unplacedWires = null,
+            IReadOnlyList<Guid> hiddenGroupIds = null)
         {
             if (unreadWires < 0) throw new ArgumentOutOfRangeException(nameof(unreadWires), "cannot be negative");
             DocumentName = documentName ?? string.Empty;
-            UnreadWires = unreadWires;
+            UnplacedWires = unplacedWires ?? Array.Empty<UnplacedWire>();
+            UnreadWires = unplacedWires?.Count ?? unreadWires;
+            HiddenGroupIds = hiddenGroupIds ?? Array.Empty<Guid>();
             _solver = solver ?? new SolverFlags();
             Detail = detail;
             _infrastructure = new HashSet<Guid>(infrastructure ?? Enumerable.Empty<Guid>());
@@ -383,6 +532,15 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public int UnreadWires { get; }
 
+        /// <summary>The wires <see cref="UnreadWires"/> counts, one by one, when the reader gave them.</summary>
+        public IReadOnlyList<UnplacedWire> UnplacedWires { get; }
+
+        /// <summary>
+        /// Listing detail: groups the document holds but does not show on the canvas, which are not in
+        /// <see cref="Groups"/>.
+        /// </summary>
+        public IReadOnlyList<Guid> HiddenGroupIds { get; }
+
         /// <summary>The solver switches. Full detail only: a Names snapshot never read them.</summary>
         public SolverFlags Solver
         {
@@ -398,10 +556,14 @@ namespace Cordyceps.Core.Canvas
         public IReadOnlyList<CanvasGroup> Groups { get; }
 
         /// <summary>Every wire between two nodes, in node order then input order.</summary>
-        /// <remarks>Full detail only: a Names snapshot never read ports.</remarks>
+        /// <remarks>Not at Names detail, which never read ports.</remarks>
         public IReadOnlyList<CanvasWire> Wires
         {
-            get { RequireFull(nameof(Wires)); return _wires; }
+            get
+            {
+                if (Detail == CanvasDetail.Names) RequireFull(nameof(Wires));
+                return _wires;
+            }
         }
 
         /// <summary>
@@ -493,11 +655,21 @@ namespace Cordyceps.Core.Canvas
 
         // ---- construction ----
 
+        /// <summary>
+        /// Refuse a snapshot read at another detail, for a view that prints what only
+        /// <see cref="CanvasDetail.Listing"/> fills and would otherwise print defaults as if read.
+        /// </summary>
+        internal void RequireListing(string view)
+        {
+            if (Detail != CanvasDetail.Listing)
+                throw new InvalidOperationException($"{view} needs a snapshot read at Listing detail, but this one was read at {Detail} detail.");
+        }
+
         private void RequireFull(string member)
         {
             if (Detail != CanvasDetail.Full)
                 throw new InvalidOperationException(
-                    $"CanvasSnapshot.{member} needs Full detail, but this snapshot was read at Names detail.");
+                    $"CanvasSnapshot.{member} needs Full detail, but this snapshot was read at {Detail} detail.");
         }
 
         private void AddEntry(ObjectEntry e)

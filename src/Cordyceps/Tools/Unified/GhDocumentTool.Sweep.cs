@@ -54,8 +54,8 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(problem);
 
                 var lookup = new ObjectLookup(doc);
-                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, control, out var obj, out problem, worksOn: "sweep sets a control"))
-                    return ToolHelpers.ErrorResponse($"control: {problem}");
+                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, control, out var obj, out var controlError, worksOn: "sweep sets a control"))
+                    return ToolHelpers.ErrorResponse(controlError.In("control", "control"));
                 if (!GhControl.TryFor(obj, out var swept, out problem))
                     return ToolHelpers.ErrorResponse($"control: {problem}");
 
@@ -65,8 +65,8 @@ namespace Cordyceps.Tools.Unified
                 if (problem != null)
                     return ToolHelpers.ErrorResponse(problem);
 
-                if (!TryResolveReads(lookup, targets, out var reads, out problem))
-                    return ToolHelpers.ErrorResponse(problem);
+                if (!TryResolveReads(lookup, targets, out var reads, out var readError))
+                    return ToolHelpers.ErrorResponse(readError);
                 if (!SweepPlan.TryPlan(swept, texts, out steps, out problem))
                     return ToolHelpers.ErrorResponse(problem);
 
@@ -117,20 +117,28 @@ namespace Cordyceps.Tools.Unified
             public string Param;
         }
 
-        private static bool TryResolveReads(ObjectLookup lookup, IReadOnlyList<TreeTarget> targets, out List<SweepRead> reads, out string error)
+        private static bool TryResolveReads(ObjectLookup lookup, IReadOnlyList<TreeTarget> targets, out List<SweepRead> reads, out LookupError error)
         {
             reads = new List<SweepRead>();
             var errors = new List<string>();
-            foreach (var target in targets)
+            var unresolved = new List<UnresolvedId>();
+            for (int i = 0; i < targets.Count; i++)
             {
-                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, target.Id, out var obj, out var problem, worksOn: "sweep reads components and parameters"))
-                    errors.Add($"{target.Label}: {problem}");
-                else if (!TryPorts(obj, target.Param, out _, out problem))
+                var target = targets[i];
+                if (!ToolHelpers.TryGetUnprotectedComponent(lookup, target.Id, out var obj, out var refusal, worksOn: "sweep reads components and parameters"))
+                {
+                    errors.Add($"{target.Label}: {refusal.Message}");
+                    unresolved.Add(new UnresolvedId(i, target.Id, refusal));
+                }
+                else if (!TryPorts(obj, target.Param, out _, out var problem))
                     errors.Add($"{target.Label}: {problem}");
                 else
                     reads.Add(new SweepRead { Id = obj.InstanceGuid, Object = (IGH_ActiveObject)obj, Param = target.Param });
             }
-            error = errors.Count == 0 ? null : $"Nothing was changed. {string.Join("; ", errors)}";
+            var message = $"Nothing was changed. {string.Join("; ", errors)}";
+            error = errors.Count == 0 ? null
+                : unresolved.Count == 0 ? LookupError.Plain(message)
+                : LookupError.Several(message, unresolved, "read");
             return errors.Count == 0;
         }
 

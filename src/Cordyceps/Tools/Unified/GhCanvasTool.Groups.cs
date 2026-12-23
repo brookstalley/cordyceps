@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Cordyceps.Core.Edits;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -79,7 +80,7 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                if (!ToolHelpers.TryGetUnprotectedGroup(_context, id, Core.Canvas.ResolveIntent.Destructive, out var doc, out var group, out var error))
+                if (!ToolHelpers.TryGetUnprotectedGroup(_context, id, ResolveIntent.Destructive, out var doc, out var group, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
                 if (!EditTransaction.CanRemove(doc, group))
@@ -121,12 +122,15 @@ namespace Cordyceps.Tools.Unified
                     // An explicit groupId must resolve — silently creating a new group here
                     // would hide typos and duplicate groups. Omit groupId to create a group.
                     if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out group, out var groupError))
-                        return ToolHelpers.ErrorResponse(
-                            $"{groupError}{(groupError.EndsWith(".") || groupError.EndsWith("?") ? " " : ". ")}Omit 'id' (and pass 'name') to create a new group.");
+                    {
+                        var why = groupError.Message;
+                        return ToolHelpers.ErrorResponse(groupError.Reworded(
+                            $"{why}{(why.EndsWith(".") || why.EndsWith("?") ? " " : ". ")}Omit 'id' (and pass 'name') to create a new group."));
+                    }
                 }
 
-                if (!ToolHelpers.TryResolveIdArray(lookup, componentIds, "ids", out var objects, out var outcomes, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryResolveIdArray(lookup, componentIds, "ids", out var objects, out var outcomes, out var idsError))
+                    return ToolHelpers.ErrorResponse(idsError);
 
                 if (objects.Count == 0)
                     return ToolHelpers.ErrorResponse("No valid components found");
@@ -200,8 +204,8 @@ namespace Cordyceps.Tools.Unified
                 // names neither an object nor a stale member fails the call and the group is left
                 // as it was.
                 var lookup = new ObjectLookup(doc);
-                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out var group, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out var group, out var groupError))
+                    return ToolHelpers.ErrorResponse(groupError);
 
                 if (!ParseHelpers.TryDeserializeArray<string>(componentIds, out var texts, out error))
                     return ToolHelpers.ErrorResponse(error);
@@ -212,9 +216,9 @@ namespace Cordyceps.Tools.Unified
                     ToolHelpers.TryGetUnprotectedObject(lookup, text, out var obj, out var objectError)
                         ? (obj.InstanceGuid, null)
                         : ((Guid?)null, objectError));
-                error = IdBatch.AllOrNothingError(outcomes, "ids");
-                if (error != null)
-                    return ToolHelpers.ErrorResponse(error);
+                var unresolved = IdBatch.AllOrNothingError(outcomes, "ids");
+                if (unresolved != null)
+                    return ToolHelpers.ErrorResponse(unresolved);
 
                 var plan = GroupRemove.Plan(outcomes, memberIds, IsStale);
 
@@ -260,38 +264,7 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                var groups = new List<object>();
-
-                foreach (var obj in doc.Objects)
-                {
-                    if (obj is GH_Group group && !infraIds.Contains(group.InstanceGuid))
-                    {
-                        var memberIds = group.ObjectIDs?
-                            .Where(g => !infraIds.Contains(g))
-                            .Select(g => g.ToString())
-                            .ToList() ?? new List<string>();
-
-                        var bounds = group.Attributes?.Bounds ?? RectangleF.Empty;
-
-                        groups.Add(new
-                        {
-                            id = group.InstanceGuid.ToString(),
-                            name = group.NickName,
-                            color = ColorTranslator.ToHtml(group.Colour),
-                            memberCount = memberIds.Count,
-                            memberIds,
-                            bounds = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
-                        });
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    count = groups.Count,
-                    groups
-                });
+                return GroupListView.Reply(CanvasReader.Read(doc, CanvasDetail.Listing)).ToString(Formatting.None);
             });
         }
 
@@ -379,15 +352,15 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (string.IsNullOrEmpty(groupSpec))
-                    return ToolHelpers.ErrorResponse("Group id is required");
+                    return ToolHelpers.ErrorResponse(LookupError.Named(LookupCode.IdRequired, "Group id is required"));
 
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
                 // Exact name (ordinal), full GUID or 8+ hex GUID prefix; infrastructure is not found.
                 var lookup = new ObjectLookup(doc);
-                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupSpec, out var targetGroup, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupSpec, out var targetGroup, out var groupError))
+                    return ToolHelpers.ErrorResponse(groupError);
 
                 var memberIds = targetGroup.ObjectIDs?.ToList() ?? new List<Guid>();
                 if (memberIds.Count == 0)

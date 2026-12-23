@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Linq;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Cordyceps.Core.Edits;
 using Cordyceps.Core.Naming;
 using Grasshopper;
@@ -68,6 +69,7 @@ namespace Cordyceps.Tools.Unified
                         "Each id may be a GUID, an 8+ hex GUID prefix, or a unique nickname you set. Every id is resolved before anything is deleted",
                         "A default nickname (the one every new object of the type gets, like 'Circle') never selects what delete removes, even when only one object has it: the error prints the id to pass, or rename the object first (action='rename') and pass the new name",
                         "A name that fits two objects, a default nickname, an id that fits nothing, or an object that does not report itself as in this document (its removal cannot be recorded for undo), deletes nothing for that entry (an ambiguous name's error lists the candidates by id); the other entries are still deleted (per-id results)",
+                        "While some object's nickname cannot be read (it throws), no nickname selects what delete removes, because that object may carry it too: pass the id the error prints. A GUID or a prefix only one object has always works",
                         "A repeated object is deleted once; the later entry carries note 'same object as entry i'",
                         "Everything one call deletes is one undo step: Ctrl+Z brings back the objects and every wire, upstream and downstream. One solve is scheduled for the whole call",
                         "Deleting a Relay drops its wires; unlike Grasshopper's own Delete, it does not reconnect the relay's source to its targets"
@@ -105,7 +107,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "nickname" },
                     Optional = new[] { "exact" },
                     Example = "action='find', nickname='Circle'",
-                    Tips = new[] { "Matches default nicknames too (e.g. 'Circle', 'Slider') — no need to rename components to make them findable; prefer tracking the id returned from add" }
+                    Tips = new[] { "Matches default nicknames too (e.g. 'Circle', 'Slider') — no need to rename components to make them findable; prefer tracking the id returned from add", "unread appears only when some objects threw while being read, and names them: one whose nickname threw is not among the matches but may carry it, and a match has null for what it did not give" }
                 },
                 ["search"] = new ActionInfo
                 {
@@ -122,7 +124,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "List components currently on the canvas",
                     Optional = new[] { "category", "typeFilter", "group" },
                     Example = "action='list' OR action='list', category='Curve' OR action='list', typeFilter='Number Slider'",
-                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids" }
+                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter" }
                 },
                 // A method call, not a static field: static initialisers in different partial
                 // files have no defined order, so a field there could still be null here.
@@ -294,7 +296,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "group_list",
                     Description = "List all groups on canvas",
-                    Example = "action='group_list'"
+                    Example = "action='group_list'",
+                    Tips = new[] { "memberIds is every id the group lists, and memberCount counts them. Grasshopper keeps a deleted object's id in its group, so undoing the delete restores the membership; such ids are also in the group's notOnCanvas (absent when there are none). group_remove takes one out by its full GUID", "bounds is null for a group with a member that threw when asked for its own, and unread names those groups. unread also names groups that are not listed because the document holds them but does not show them, which an undo can leave behind. It is absent when there are neither" }
                 },
                 ["group_rename"] = new ActionInfo
                 {
@@ -318,7 +321,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Move every object in a group by an offset, those in nested groups included",
                     Required = new[] { "id", "dx", "dy" },
                     Example = "action='group_move', id='abc', dx=100, dy=50",
-                    Tips = new[] { GroupIdTip, "movedCount counts the objects moved, each once, those inside nested groups included; nestedGroups lists the ids of those groups (absent when there are none). Any id left behind is named in notMoved [{id, error}], which says when a nested group is the one listing it. One no longer on the canvas (Grasshopper keeps a deleted object's id in its group) leaves success true. One that is on the canvas but has no canvas attributes makes success false, with failedCount: the other members still move, as one undo step, so do not repeat the call", "dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, notMoved, offset and bounds" }
+                    Tips = new[] { GroupIdTip, "movedCount counts the objects moved, each once, those inside nested groups included; nestedGroups lists the ids of those groups (absent when there are none). Any id left behind is named in notMoved, except Cordyceps's own objects, which are never moved and are not mentioned. notMoved is [{id, error}], and says when a nested group is the one listing it. One no longer on the canvas (Grasshopper keeps a deleted object's id in its group) leaves success true. One that is on the canvas but has no canvas attributes makes success false, with failedCount: the other members still move, as one undo step, so do not repeat the call", "dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, notMoved, offset and bounds" }
                 },
                 ["zoomable"] = new ActionInfo
                 {
@@ -366,6 +369,7 @@ namespace Cordyceps.Tools.Unified
                 "Use action='zoom' before capturing to ensure all components are visible",
                 "Groups are visual containers - deleting a group doesn't delete its components. Each group action is one undo step; Ctrl+Z restores membership, name, colour and member positions",
                 "Ids: an object is named by its GUID, an 8+ hex GUID prefix, or its unique nickname (exact, case-sensitive); a group action's 'id' takes the group's name or id. Nothing is guessed: a name that fits two things acts on nothing and lists their ids, and a near miss gets a 'Did you mean'",
+                LookupError.HelpNote + " With several ids they are on each failed entry; a list that must resolve whole answers code 'unresolved_ids' with 'unresolved' [{index, id, error, code, candidates}]",
                 "Undo: every call that changes the canvas is one Grasshopper undo step, so a human's Ctrl+Z reverts the whole call. The reply's undo field names the step ('Cordyceps: gh_canvas <action>') and is absent when nothing changed. bake is a Rhino undo record instead; zoom and view change only the view. Agents restore state with gh_document snapshot/revert",
                 "A call that fails partway rolls back: success=false, error, rolledBack=true, and the canvas is as it was. rolledBack=false with rollbackFailures means some changes could not be undone: check the canvas, because Ctrl+Z does not cover that call",
                 "Per-id actions (delete, move, preview, enable): an id refused at validation is reported in results and never touched, and the rest are one undo step. An unexpected failure while applying rolls the whole call back instead",
@@ -673,7 +677,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 else
                 {
-                    return ToolHelpers.ErrorResponse("Either 'id' or 'ids' is required");
+                    return ToolHelpers.ErrorResponse(LookupError.Named(LookupCode.IdRequired, "Either 'id' or 'ids' is required"));
                 }
 
                 // Pass 1: every id resolves against one lookup before the first removal, so a bad or
@@ -682,7 +686,7 @@ namespace Cordyceps.Tools.Unified
                 // that resolved, as one edit: either all of them go, as one undo step, or an
                 // unexpected failure rolls the whole call back.
                 var lookup = new ObjectLookup(doc);
-                var outcomes = ToolHelpers.ResolveIds(lookup, idList, acceptGroups: true, Core.Canvas.ResolveIntent.Destructive, out var resolved);
+                var outcomes = ToolHelpers.ResolveIds(lookup, idList, acceptGroups: true, ResolveIntent.Destructive, out var resolved);
 
                 var toDelete = new List<IGH_DocumentObject>();
                 var report = IdBatch.ReportChanges(outcomes, IdBatch.RepeatOfUndeleted, outcome =>
@@ -695,25 +699,8 @@ namespace Cordyceps.Tools.Unified
                     toDelete.Add(target);
                     return null;
                 });
-                var deletedIds = report.Applied.Select(g => g.ToString()).ToList();
-
-                string Reply()
-                {
-                    if (idList.Count == 1)
-                    {
-                        return JsonConvert.SerializeObject(new
-                        {
-                            success = report.Succeeded == 1,
-                            deleted = deletedIds.FirstOrDefault(),
-                            error = report.FirstError
-                        });
-                    }
-
-                    return JsonConvert.SerializeObject(new { success = report.Failed == 0, total = idList.Count, succeeded = report.Succeeded, failed = report.Failed, deletedIds, results = report.Results });
-                }
-
                 if (toDelete.Count == 0)
-                    return Reply();
+                    return IdBatch.DeleteReply(report);
 
                 // Each removal records the object's wires (its inputs and every input it feeds)
                 // and then the object, so undo brings back the objects and every wire, upstream and
@@ -722,7 +709,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     foreach (var obj in toDelete)
                         tx.RemoveObject(obj);
-                    return Reply();
+                    return IdBatch.DeleteReply(report);
                 });
             });
         }
@@ -756,7 +743,7 @@ namespace Cordyceps.Tools.Unified
                 // attributes has no position to set, so it is refused here, not partway through.
                 // Pass 2 moves only the entries that passed, as one undo step.
                 var lookup = new ObjectLookup(doc);
-                var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, Core.Canvas.ResolveIntent.Ordinary, out var resolved);
+                var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, ResolveIntent.Ordinary, out var resolved);
 
                 var pending = new List<(IGH_DocumentObject Obj, PointF Pivot)>();
                 var report = IdBatch.ReportMoves(outcomes, outcome =>
@@ -808,8 +795,8 @@ namespace Cordyceps.Tools.Unified
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
-                if (!ToolHelpers.TryGetUnprotectedObject(new ObjectLookup(doc), id, out var component, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryGetUnprotectedObject(new ObjectLookup(doc), id, out var component, out var lookupError))
+                    return ToolHelpers.ErrorResponse(lookupError);
 
                 string Reply() => JsonConvert.SerializeObject(new { success = true, id = component.InstanceGuid.ToString(), nickname });
 
@@ -835,31 +822,7 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                var matches = new List<Dictionary<string, object>>();
-
-                // Use GetActiveObjects to filter out phantom/orphaned objects
-                foreach (var obj in ToolHelpers.GetActiveObjects(doc, infraIds))
-                {
-                    bool isMatch = exact
-                        ? obj.NickName == nickname
-                        : obj.NickName?.IndexOf(nickname, StringComparison.OrdinalIgnoreCase) >= 0;
-
-                    if (isMatch)
-                        matches.Add(ToolHelpers.BuildListComponentInfo(obj));
-                }
-
-                if (matches.Count == 0)
-                    return JsonConvert.SerializeObject(new { success = true, found = false, message = $"No component found with nickname '{nickname}'" });
-
-                if (matches.Count == 1)
-                {
-                    matches[0]["success"] = true;
-                    matches[0]["found"] = true;
-                    return JsonConvert.SerializeObject(matches[0]);
-                }
-
-                return JsonConvert.SerializeObject(new { success = true, found = true, count = matches.Count, components = matches });
+                return ListView.FindReply(CanvasReader.Read(doc, CanvasDetail.Listing), nickname, exact).ToString(Formatting.None);
             });
         }
 
@@ -903,8 +866,6 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-
                 HashSet<Guid> groupMemberIds = null;
                 if (!string.IsNullOrEmpty(group))
                 {
@@ -914,40 +875,7 @@ namespace Cordyceps.Tools.Unified
                     groupMemberIds = new HashSet<Guid>(targetGroup.ObjectIDs ?? new List<Guid>());
                 }
 
-                var components = new List<object>();
-                // Use GetActiveObjects to filter out phantom/orphaned objects
-                foreach (var obj in ToolHelpers.GetActiveObjects(doc, infraIds))
-                {
-                    if (groupMemberIds != null && !groupMemberIds.Contains(obj.InstanceGuid)) continue;
-
-                    string objCategory = null, objName = null;
-                    if (obj is IGH_Component comp)
-                    {
-                        var proxy = Instances.ComponentServer.ObjectProxies.FirstOrDefault(p => p.Guid == comp.ComponentGuid);
-                        objCategory = proxy?.Desc.Category ?? comp.Category;
-                        objName = comp.Name;
-                    }
-                    else if (obj is IGH_Param param)
-                    {
-                        var proxy = Instances.ComponentServer.ObjectProxies.FirstOrDefault(p => p.Guid == param.ComponentGuid);
-                        objCategory = proxy?.Desc.Category ?? "Params";
-                        objName = param.Name;
-                    }
-
-                    if (!string.IsNullOrEmpty(category) && !string.Equals(objCategory, category, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    if (!string.IsNullOrEmpty(type))
-                    {
-                        var typeLower = type.ToLowerInvariant();
-                        var nameLower = objName?.ToLowerInvariant() ?? "";
-                        if (!nameLower.Contains(typeLower)) continue;
-                    }
-
-                    components.Add(ToolHelpers.BuildListComponentInfo(obj));
-                }
-
-                return JsonConvert.SerializeObject(new { success = true, count = components.Count, components });
+                return ListView.Reply(CanvasReader.Read(doc, CanvasDetail.Listing), category, type, groupMemberIds).ToString(Formatting.None);
             });
         }
 

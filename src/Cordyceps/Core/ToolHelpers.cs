@@ -38,6 +38,14 @@ namespace Cordyceps.Core
             return false;
         }
 
+        // No document is a reason to have no object, and has no code: it is not about the name.
+        private static bool TryGetDocumentForLookup(GrasshopperContext context, out GH_Document doc, out LookupError error)
+        {
+            var ok = TryGetActiveDocument(context, out doc, out var message);
+            error = ok ? null : LookupError.Plain(message);
+            return ok;
+        }
+
         #endregion
 
         #region GUID Parsing
@@ -65,19 +73,26 @@ namespace Cordyceps.Core
         /// <param name="doc">The document to search</param>
         /// <param name="guid">The GUID to find</param>
         /// <param name="obj">Output: the found object if successful</param>
-        /// <param name="error">Output: error message if failed</param>
+        /// <param name="error">Output: why there is none if failed</param>
         /// <returns>True if component found, false otherwise</returns>
-        public static bool TryFindComponent(GH_Document doc, Guid guid, out IGH_DocumentObject obj, out string error)
+        public static bool TryFindComponent(GH_Document doc, Guid guid, out IGH_DocumentObject obj, out LookupError error)
         {
             obj = doc?.FindObject(guid, true);
             if (obj == null)
             {
-                error = $"Component not found: {guid}";
+                error = ComponentNotFound(guid);
                 return false;
             }
             error = null;
             return true;
         }
+
+        private static LookupError ComponentNotFound(Guid guid) =>
+            LookupError.Named(LookupCode.UnknownObject, $"Component not found: {guid}");
+
+        // The caller's text is echoed, whichever way it named the group.
+        private static LookupError GroupNotFound(string id) =>
+            LookupError.Named(LookupCode.UnknownObject, $"Group not found: {id}");
 
         #endregion
 
@@ -256,54 +271,57 @@ namespace Cordyceps.Core
         /// the same error whether the object does not exist or is Cordyceps' own. A full GUID builds
         /// no snapshot; any other text (a GUID prefix of 8+ hex digits, or a nickname) is resolved
         /// by <see cref="ObjectResolver"/> in the Objects scope against a names-only snapshot.
-        /// Actions that act on groups too use <see cref="TryGetUnprotectedObject(GrasshopperContext, string, out IGH_DocumentObject, out string)"/>.
+        /// Actions that act on groups too use <see cref="TryGetUnprotectedObject(GrasshopperContext, string, out IGH_DocumentObject, out LookupError)"/>.
         /// Must be called on the UI thread.
         /// </summary>
         public static bool TryGetUnprotectedComponent(GrasshopperContext context, string id,
-            out IGH_DocumentObject obj, out string error, string worksOn = null)
+            out IGH_DocumentObject obj, out LookupError error, string worksOn = null)
         {
             return TryGetUnprotectedComponentWithDoc(context, id, out _, out obj, out error, worksOn);
         }
 
         /// <summary>
-        /// <see cref="TryGetUnprotectedComponent(GrasshopperContext, string, out IGH_DocumentObject, out string, string)"/>,
+        /// <see cref="TryGetUnprotectedComponent(GrasshopperContext, string, out IGH_DocumentObject, out LookupError, string)"/>,
         /// also returning the active document.
         /// </summary>
         public static bool TryGetUnprotectedComponentWithDoc(GrasshopperContext context, string id,
-            out GH_Document doc, out IGH_DocumentObject obj, out string error, string worksOn = null) =>
+            out GH_Document doc, out IGH_DocumentObject obj, out LookupError error, string worksOn = null) =>
             TryGetUnprotectedComponentWithDoc(context, id, ResolveIntent.Ordinary, out doc, out obj, out error, worksOn);
 
         /// <summary>
-        /// <see cref="TryGetUnprotectedComponentWithDoc(GrasshopperContext, string, out GH_Document, out IGH_DocumentObject, out string, string)"/>
+        /// <see cref="TryGetUnprotectedComponentWithDoc(GrasshopperContext, string, out GH_Document, out IGH_DocumentObject, out LookupError, string)"/>
         /// with the caller's <paramref name="intent"/>. An action that removes something calls this
         /// form with <see cref="ResolveIntent.Destructive"/>; the overloads without an intent are ordinary.
         /// </summary>
         public static bool TryGetUnprotectedComponentWithDoc(GrasshopperContext context, string id, ResolveIntent intent,
-            out GH_Document doc, out IGH_DocumentObject obj, out string error, string worksOn = null)
+            out GH_Document doc, out IGH_DocumentObject obj, out LookupError error, string worksOn = null)
         {
             obj = null;
-            if (!TryGetActiveDocument(context, out doc, out error))
+            if (!TryGetDocumentForLookup(context, out doc, out error))
                 return false;
             return TryGetUnprotectedComponent(new ObjectLookup(doc), id, intent, out obj, out error, worksOn);
         }
 
         /// <summary>
-        /// The per-call-lookup form of <see cref="TryGetUnprotectedComponent(GrasshopperContext, string, out IGH_DocumentObject, out string, string)"/>,
+        /// The per-call-lookup form of <see cref="TryGetUnprotectedComponent(GrasshopperContext, string, out IGH_DocumentObject, out LookupError, string)"/>,
         /// so a loop over many ids computes infrastructure once and builds at most one snapshot.
         /// </summary>
         public static bool TryGetUnprotectedComponent(ObjectLookup lookup, string id,
-            out IGH_DocumentObject obj, out string error, string worksOn = null) =>
+            out IGH_DocumentObject obj, out LookupError error, string worksOn = null) =>
             TryGetUnprotectedComponent(lookup, id, ResolveIntent.Ordinary, out obj, out error, worksOn);
 
         /// <summary>The per-call-lookup component form with the caller's <paramref name="intent"/> (see <see cref="ResolveIntent"/>).</summary>
         public static bool TryGetUnprotectedComponent(ObjectLookup lookup, string id, ResolveIntent intent,
-            out IGH_DocumentObject obj, out string error, string worksOn = null)
+            out IGH_DocumentObject obj, out LookupError error, string worksOn = null)
         {
             if (!TryGetUnprotectedObject(lookup, id, intent, out obj, out error))
+            {
+                error = error.WithoutGroups();
                 return false;
+            }
             if (obj is GH_Group group)
             {
-                error = GroupRefusal(group, worksOn);
+                error = LookupError.Named(LookupCode.WrongKind, GroupRefusal(group, worksOn));
                 obj = null;
                 return false;
             }
@@ -320,22 +338,25 @@ namespace Cordyceps.Core
         /// the UI thread, before the first mutation.
         /// </summary>
         public static bool TryConfirmPortRemoval(GH_Document doc, string id, IGH_DocumentObject resolved,
-            PortRemoval removal, out string error)
+            PortRemoval removal, out LookupError error)
         {
             error = null;
             if (removal == null || removal.IsEmpty)
                 return true;
 
-            if (!TryGetUnprotectedComponent(new ObjectLookup(doc), id, ResolveIntent.Destructive, out var obj, out var resolverError))
+            var lookup = new ObjectLookup(doc);
+            if (!TryGetUnprotectedComponent(lookup, id, ResolveIntent.Destructive, out var obj, out var resolverError))
             {
-                error = removal.Refusal(resolverError);
+                error = resolverError.Reworded(removal.Refusal(resolverError.Message));
                 return false;
             }
             if (obj.InstanceGuid != resolved.InstanceGuid)
             {
                 // Intent changes only whether a nickname may select; a different object
                 // here means the document changed between the two lookups, so act on neither.
-                error = $"'{id}' resolved to two different objects; nothing was changed. Pass the id {resolved.InstanceGuid}.";
+                error = LookupError.Named(LookupCode.AmbiguousName,
+                    $"'{id}' resolved to two different objects; nothing was changed. Pass the id {resolved.InstanceGuid}.",
+                    new[] { resolved, obj }.Select(o => lookup.Index.Find(o.InstanceGuid)).Where(e => e != null));
                 return false;
             }
             return true;
@@ -348,22 +369,22 @@ namespace Cordyceps.Core
         /// Must be called on the UI thread.
         /// </summary>
         public static bool TryGetUnprotectedObject(GrasshopperContext context, string id,
-            out IGH_DocumentObject obj, out string error)
+            out IGH_DocumentObject obj, out LookupError error)
         {
             obj = null;
-            if (!TryGetActiveDocument(context, out var doc, out error))
+            if (!TryGetDocumentForLookup(context, out var doc, out error))
                 return false;
             return TryGetUnprotectedObject(new ObjectLookup(doc), id, out obj, out error);
         }
 
-        /// <summary>The per-call-lookup form of <see cref="TryGetUnprotectedObject(GrasshopperContext, string, out IGH_DocumentObject, out string)"/>, ordinary intent.</summary>
+        /// <summary>The per-call-lookup form of <see cref="TryGetUnprotectedObject(GrasshopperContext, string, out IGH_DocumentObject, out LookupError)"/>, ordinary intent.</summary>
         public static bool TryGetUnprotectedObject(ObjectLookup lookup, string id,
-            out IGH_DocumentObject obj, out string error) =>
+            out IGH_DocumentObject obj, out LookupError error) =>
             TryGetUnprotectedObject(lookup, id, ResolveIntent.Ordinary, out obj, out error);
 
         /// <summary>The per-call-lookup object form with the caller's <paramref name="intent"/> (see <see cref="ResolveIntent"/>).</summary>
         public static bool TryGetUnprotectedObject(ObjectLookup lookup, string id, ResolveIntent intent,
-            out IGH_DocumentObject obj, out string error)
+            out IGH_DocumentObject obj, out LookupError error)
         {
             obj = null;
             if (!TryResolveTarget(lookup, id, ResolveScope.Objects, intent, out var target, out error))
@@ -390,7 +411,7 @@ namespace Cordyceps.Core
         /// snapshot. Intent never changes the GUID path: a full GUID is precise whatever the action.
         /// </summary>
         private static bool TryResolveTarget(ObjectLookup lookup, string id, ResolveScope scope, ResolveIntent intent,
-            out Guid target, out string error)
+            out Guid target, out LookupError error)
         {
             if (lookup == null) throw new ArgumentNullException(nameof(lookup));
             target = Guid.Empty;
@@ -401,7 +422,7 @@ namespace Cordyceps.Core
                 // Check if protected BEFORE checking if it exists
                 if (lookup.Infrastructure.Contains(guid))
                 {
-                    error = scope == ResolveScope.Groups ? $"Group not found: {id}" : $"Component not found: {guid}";
+                    error = scope == ResolveScope.Groups ? GroupNotFound(id) : ComponentNotFound(guid);
                     return false;
                 }
                 target = guid;
@@ -411,7 +432,7 @@ namespace Cordyceps.Core
             var r = ObjectResolver.Resolve(lookup.Index, id, scope, intent);
             if (!r.IsResolved)
             {
-                error = r.Error;
+                error = r.Failure;
                 return false;
             }
             target = r.Entry.Id;
@@ -425,7 +446,7 @@ namespace Cordyceps.Core
         /// full GUID takes the direct path (no snapshot). Must be called on the UI thread.
         /// </summary>
         public static bool TryGetUnprotectedGroup(GrasshopperContext context, string id,
-            out GH_Document doc, out GH_Group group, out string error) =>
+            out GH_Document doc, out GH_Group group, out LookupError error) =>
             TryGetUnprotectedGroup(context, id, ResolveIntent.Ordinary, out doc, out group, out error);
 
         /// <summary>
@@ -433,20 +454,20 @@ namespace Cordyceps.Core
         /// <see cref="ResolveIntent.Destructive"/>, so the default group name never selects the group it removes.
         /// </summary>
         public static bool TryGetUnprotectedGroup(GrasshopperContext context, string id, ResolveIntent intent,
-            out GH_Document doc, out GH_Group group, out string error)
+            out GH_Document doc, out GH_Group group, out LookupError error)
         {
             group = null;
-            if (!TryGetActiveDocument(context, out doc, out error))
+            if (!TryGetDocumentForLookup(context, out doc, out error))
                 return false;
             return TryGetUnprotectedGroup(new ObjectLookup(doc), id, intent, out group, out error);
         }
 
         /// <summary>The group overload for a per-call <see cref="ObjectLookup"/>, ordinary intent.</summary>
-        public static bool TryGetUnprotectedGroup(ObjectLookup lookup, string id, out GH_Group group, out string error) =>
+        public static bool TryGetUnprotectedGroup(ObjectLookup lookup, string id, out GH_Group group, out LookupError error) =>
             TryGetUnprotectedGroup(lookup, id, ResolveIntent.Ordinary, out group, out error);
 
         /// <summary>The group overload for a per-call <see cref="ObjectLookup"/> with the caller's <paramref name="intent"/>.</summary>
-        public static bool TryGetUnprotectedGroup(ObjectLookup lookup, string id, ResolveIntent intent, out GH_Group group, out string error)
+        public static bool TryGetUnprotectedGroup(ObjectLookup lookup, string id, ResolveIntent intent, out GH_Group group, out LookupError error)
         {
             group = null;
             if (!TryResolveTarget(lookup, id, ResolveScope.Groups, intent, out var target, out error))
@@ -455,13 +476,13 @@ namespace Cordyceps.Core
             var obj = lookup.Document.FindObject(target, true);
             if (obj == null)
             {
-                error = $"Group not found: {id}";
+                error = GroupNotFound(id);
                 return false;
             }
             group = obj as GH_Group;
             if (group == null)
             {
-                error = $"Object is not a group: {id}";
+                error = LookupError.Named(LookupCode.WrongKind, $"Object is not a group: {id}");
                 return false;
             }
             return true;
@@ -484,7 +505,7 @@ namespace Cordyceps.Core
             var outcomes = IdBatch.Collect(texts, text =>
             {
                 IGH_DocumentObject obj;
-                string err;
+                LookupError err;
                 var ok = acceptGroups
                     ? TryGetUnprotectedObject(lookup, text, intent, out obj, out err)
                     : TryGetUnprotectedComponent(lookup, text, intent, out obj, out err, worksOn);
@@ -504,12 +525,15 @@ namespace Cordyceps.Core
         /// the caller's order, and <paramref name="outcomes"/> the per-entry results (for notes).
         /// </summary>
         public static bool TryResolveIdArray(ObjectLookup lookup, string json, string field,
-            out List<IGH_DocumentObject> objects, out IReadOnlyList<IdOutcome> outcomes, out string error)
+            out List<IGH_DocumentObject> objects, out IReadOnlyList<IdOutcome> outcomes, out LookupError error)
         {
             objects = null;
             outcomes = null;
-            if (!ParseHelpers.TryDeserializeArray<string>(json, out var texts, out error))
+            if (!ParseHelpers.TryDeserializeArray<string>(json, out var texts, out var parseError))
+            {
+                error = LookupError.Plain(parseError);
                 return false;
+            }
 
             outcomes = ResolveIds(lookup, texts, acceptGroups: true, ResolveIntent.Ordinary, out var found);
             error = IdBatch.AllOrNothingError(outcomes, field);
@@ -569,6 +593,15 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// The error reply for a call that has no object to act on, with <c>code</c> and
+        /// <c>candidates</c> when a name was refused.
+        /// </summary>
+        public static string ErrorResponse(LookupError error)
+        {
+            return ResponseHelpers.ErrorResponse(error);
+        }
+
+        /// <summary>
         /// Create a simple success response with just success=true.
         /// </summary>
         public static string SimpleSuccess()
@@ -613,63 +646,6 @@ namespace Cordyceps.Core
         #endregion
 
         #region Component Info Helpers
-
-        /// <summary>
-        /// Get category and subcategory information for a component from its proxy.
-        /// Uses ComponentGuid for accurate lookup with fallback to name-based lookup.
-        /// </summary>
-        /// <param name="obj">The document object</param>
-        /// <param name="category">Output: the category (may be null)</param>
-        /// <param name="subcategory">Output: the subcategory (may be null)</param>
-        /// <returns>True if proxy info was found</returns>
-        public static bool TryGetProxyInfo(IGH_DocumentObject obj, out string category, out string subcategory)
-        {
-            category = null;
-            subcategory = null;
-
-            if (obj == null) return false;
-
-            IGH_ObjectProxy proxy = null;
-
-            // Try ComponentGuid first (most accurate)
-            if (obj is IGH_ActiveObject activeObj)
-            {
-                proxy = Instances.ComponentServer.ObjectProxies
-                    .FirstOrDefault(p => p.Guid == activeObj.ComponentGuid);
-            }
-
-            // Fallback to name-based lookup
-            if (proxy == null)
-            {
-                proxy = Instances.ComponentServer.ObjectProxies
-                    .FirstOrDefault(p => p.Desc.Name == obj.Name);
-            }
-
-            if (proxy != null)
-            {
-                category = proxy.Desc.Category;
-                subcategory = proxy.Desc.SubCategory;
-                return true;
-            }
-
-            // Fallback for IGH_Component
-            if (obj is IGH_Component comp)
-            {
-                category = comp.Category;
-                subcategory = comp.SubCategory;
-                return true;
-            }
-
-            // Fallback for IGH_Param
-            if (obj is IGH_Param)
-            {
-                category = "Params";
-                subcategory = "Unknown";
-                return true;
-            }
-
-            return false;
-        }
 
         /// <summary>
         /// Build a list of parameter info objects for inputs or outputs.
@@ -861,6 +837,15 @@ namespace Cordyceps.Core
             };
         }
 
+        // By the rule list and find use, so info cannot place the same object elsewhere.
+        private static void AddRibbonPlace(Dictionary<string, object> info, IGH_DocumentObject obj)
+        {
+            var type = CanvasReader.ListedTypeOf(obj);
+            info["category"] = type.Category;
+            info["subcategory"] = type.SubCategory;
+            info["role"] = ComponentRegistry.GetRole(type.Category, type.SubCategory);
+        }
+
         /// <summary>
         /// Build full component info dictionary including inputs/outputs and category.
         /// </summary>
@@ -876,16 +861,9 @@ namespace Cordyceps.Core
                 info["success"] = true;
             }
 
-            // Get category/subcategory from proxy
-            TryGetProxyInfo(obj, out var category, out var subcategory);
-
             if (obj is IGH_Component comp)
             {
-                info["category"] = category ?? comp.Category;
-                info["subcategory"] = subcategory ?? comp.SubCategory;
-                info["role"] = ComponentRegistry.GetRole(
-                    info["category"]?.ToString(),
-                    info["subcategory"]?.ToString());
+                AddRibbonPlace(info, obj);
                 info["inputCount"] = comp.Params.Input.Count;
                 info["outputCount"] = comp.Params.Output.Count;
                 info["runtimeMessageLevel"] = comp.RuntimeMessageLevel.ToString();
@@ -894,50 +872,11 @@ namespace Cordyceps.Core
             }
             else if (obj is IGH_Param param)
             {
-                info["category"] = category ?? "Params";
-                info["subcategory"] = subcategory ?? "Unknown";
-                info["role"] = ComponentRegistry.GetRole(
-                    info["category"]?.ToString(),
-                    info["subcategory"]?.ToString());
+                AddRibbonPlace(info, obj);
                 info["sourceCount"] = param.SourceCount;
                 info["recipientCount"] = param.Recipients.Count;
                 info["dataCount"] = param.VolatileDataCount;
                 info["modifiers"] = BuildModifierInfo(param);
-            }
-
-            return info;
-        }
-
-        /// <summary>
-        /// Build component info for list views (GetAllComponents, GetComponentByNickname).
-        /// Includes category/role but not full input/output details.
-        /// </summary>
-        public static Dictionary<string, object> BuildListComponentInfo(IGH_DocumentObject obj)
-        {
-            var info = BuildBasicComponentInfo(obj);
-
-            TryGetProxyInfo(obj, out var category, out var subcategory);
-
-            if (obj is IGH_Component comp)
-            {
-                info["category"] = category ?? comp.Category;
-                info["subcategory"] = subcategory ?? comp.SubCategory;
-                info["role"] = ComponentRegistry.GetRole(
-                    info["category"]?.ToString(),
-                    info["subcategory"]?.ToString());
-                info["inputCount"] = comp.Params.Input.Count;
-                info["outputCount"] = comp.Params.Output.Count;
-                info["runtimeMessageLevel"] = comp.RuntimeMessageLevel.ToString();
-            }
-            else if (obj is IGH_Param param)
-            {
-                info["category"] = category ?? "Params";
-                info["subcategory"] = subcategory ?? "Unknown";
-                info["role"] = ComponentRegistry.GetRole(
-                    info["category"]?.ToString(),
-                    info["subcategory"]?.ToString());
-                info["sourceCount"] = param.SourceCount;
-                info["recipientCount"] = param.Recipients.Count;
             }
 
             return info;

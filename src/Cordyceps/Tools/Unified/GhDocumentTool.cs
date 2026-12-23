@@ -6,6 +6,7 @@ using System.Drawing.Imaging;
 using System.Linq;
 using System.Windows.Forms;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Cordyceps.Core.Edits;
 using Grasshopper;
 using Grasshopper.GUI.Canvas;
@@ -233,7 +234,8 @@ namespace Cordyceps.Tools.Unified
                 "Re-enable solver when done with action='solver', enabled=true",
                 "Capture supports .png, .jpg, .bmp formats",
                 "fit and transparent take true/false, 1/0 or yes/no; anything else is an error naming the argument, and nothing is captured",
-                "Undo: clear is one Grasshopper undo step a human reverts with Ctrl+Z; solver, sweep, revert and the capture actions record none. undo and redo are not callable by agents: snapshot and revert are the agent-side restore"
+                "Undo: clear is one Grasshopper undo step a human reverts with Ctrl+Z; solver, sweep, revert and the capture actions record none. undo and redo are not callable by agents: snapshot and revert are the agent-side restore",
+                LookupError.HelpNote + " In sweep, 'argument' says whether control or read was refused; read answers code 'unresolved_ids' with 'unresolved' [{index, id, error, code, candidates}]. 'id' in target is a document's, which this does not cover"
             }
         };
 

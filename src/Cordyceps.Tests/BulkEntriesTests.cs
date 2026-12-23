@@ -126,5 +126,26 @@ namespace Cordyceps.Tests
             Assert.Null(entries);
             Assert.StartsWith(error, e);
         }
+
+        [Theory]
+        [InlineData("{\"targetId\": \"T\"}", "sourceId")]
+        [InlineData("{\"sourceId\": \"S\"}", "targetId")]
+        [InlineData("{}", "sourceId")]
+        public void Connections_AMissingEnd_IsIdRequired_AndNamesTheFirstMissingArgument(string entry, string argument)
+        {
+            Assert.True(BulkEntries.TryParseConnections("[" + entry + "]", out var entries, out var error), error);
+
+            Assert.Equal(
+                "{\"success\":false,\"error\":\"Missing sourceId or targetId\",\"code\":\"id_required\",\"argument\":\"" + argument + "\",\"candidates\":[]}",
+                Assert.Single(entries).Failure.ToReply().ToString(Newtonsoft.Json.Formatting.None));
+        }
+
+        [Fact]
+        public void Connections_AnEntryThatIsNotAnObject_HasNoCode()
+        {
+            Assert.True(BulkEntries.TryParseConnections("[3]", out var entries, out var error), error);
+
+            Assert.Null(Assert.Single(entries).Failure.Code);
+        }
     }
 }
