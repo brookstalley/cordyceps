@@ -192,7 +192,9 @@ The pin refuses; it never sends a call to a tab that is not focused, because Gra
 those. It survives `revert` and a reconnect, and closing the document does not clear it. It is the
 document's id and file: after a human's Save As, or with a copy opened in its place, calls are refused
 until you pin the same id again. The one gap: a document
-pinned before it was ever saved has no file to compare, so save it first, then pin it. The `rhino_*`
+pinned before it was ever saved has no file to compare. Have the
+human save it in Grasshopper first, then pin it; your own `gh_document(action='save')` writes a copy and
+does not give the open document a file. The `rhino_*`
 tools are not refused, since they act on the Rhino document; a Rhino picture still shows the preview of
 whichever definition is focused. `gh_inspect(action='connection')` always answers, and shows the pin as
 `grasshopper.target`.
