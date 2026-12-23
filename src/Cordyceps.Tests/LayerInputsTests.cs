@@ -24,12 +24,17 @@ public class LayerInputsTests
         Assert.Null(settings.Color);
         Assert.Null(settings.Visible);
         Assert.True(settings.Locked);
+
+        Assert.True(LayerSettings.TryParse(null, "no", "1", out settings, out _));
+        Assert.False(settings.Visible);
+        Assert.True(settings.Locked);
     }
 
     [Theory]
     [InlineData("nope", "true", "true", "Invalid color: nope")]
-    [InlineData("#FF0000", "nope", "true", "Invalid visible: nope")]
-    [InlineData("#FF0000", "true", "1", "Invalid locked: 1")]
+    [InlineData("#FF0000", "nope", "true", "Invalid 'visible' value: 'nope'. Use true/false, 1/0, or yes/no.")]
+    [InlineData("#FF0000", "true", "2", "Invalid 'locked' value: '2'. Use true/false, 1/0, or yes/no.")]
+    [InlineData("#FF0000", "nope", "2", "Invalid 'visible' value: 'nope'. Invalid 'locked' value: '2'. Use true/false, 1/0, or yes/no.")]
     public void LayerSettings_OneBadValue_RefusesThemAll(string color, string visible, string locked, string expected)
     {
         Assert.False(LayerSettings.TryParse(color, visible, locked, out var settings, out var error));

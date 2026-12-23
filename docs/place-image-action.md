@@ -58,7 +58,7 @@ Guid Rhino.DocObjects.Tables.ObjectTable.AddPictureFrame(
 | `rotation` | double | no | 0 | In-plane rotation about Z, **degrees**. Plane is world-XY-parallel at the origin, rotated by this angle. |
 | `layer` | string | no | current | Destination layer; auto-create if missing (as `bake`/`set_layer` do). |
 | `name` | string | no | null | Object name; required for `replace` to match. |
-| `replace` | bool | no | false | If true and `name` is set: delete existing objects with that exact name **on the target layer** before adding (idempotent re-placement). |
+| `replace` | bool | no | false | If true and `name` is set: once the new picture has been added, delete the objects that already had that exact name **on the target layer** (idempotent re-placement). A failed add deletes nothing. |
 | `selfIllumination` | bool | no | true | Picture self-lit → visible without scene lights (preview-friendly). |
 | `embedBitmap` | bool | no | false | Link to the file (small doc) vs. embed in the .3dm. |
 | `asMesh` | bool | no | false | Surface-backed (Rhino `_PictureFrame` default) vs. mesh-backed. |
@@ -66,7 +66,9 @@ Guid Rhino.DocObjects.Tables.ObjectTable.AddPictureFrame(
 **Plane (v1, flat):** `Plane.WorldXY` translated to `(x,y,z)`, then rotated `rotation` degrees about
 its Z axis. Arbitrary normal/orientation is a later extension.
 
-**Returns:** `{ success: true, objectId, layer, replaced: <int count deleted> }`.
+**Returns:** `{ success: true, objectId, layer, replaced: <int count deleted>, notReplaced, note, warning }`.
+`notReplaced` lists up to 50 ids of same-named objects Rhino would not delete (locked, hidden, or on such
+a layer), with the full count in `note`; null when there are none.
 
 **Errors (tool-boundary `{success:false,error}`):** missing/invalid file path; non-positive
 width/height; layer create failure; `AddPictureFrame` returns `Guid.Empty` (add failed). `replace`

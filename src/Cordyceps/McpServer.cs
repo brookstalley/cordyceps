@@ -294,11 +294,13 @@ namespace Cordyceps
         /// </summary>
         private async Task ListenLoopAsync(CancellationToken ct)
         {
+            var backoff = new Core.AcceptBackoff();
             while (!ct.IsCancellationRequested && _listener?.IsListening == true)
             {
                 try
                 {
                     var httpContext = await _listener.GetContextAsync().ConfigureAwait(false);
+                    backoff.Succeeded();
                     // Track the handler so Stop() can drain it instead of detaching it.
                     var handlerTask = Task.Run(() => HandleRequestAsync(httpContext, ct), ct);
                     _inFlight.Track(handlerTask);
@@ -307,8 +309,11 @@ namespace Cordyceps
                 catch (ObjectDisposedException) { break; }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- listener-loop boundary: one connection that cannot be accepted must not end the loop, or the server would report Running while answering nobody; logged unless the server is stopping
                 {
-                    if (!ct.IsCancellationRequested)
-                        Core.DebugLog.WriteLine($"Listener error: {ex.Message}", "ERROR", 0);
+                    if (ct.IsCancellationRequested) break;
+                    var delay = backoff.Failed();
+                    Core.DebugLog.WriteLine(
+                        $"Listener error (port {_port}, {backoff.Failures} in a row, next try in {delay.TotalMilliseconds:0} ms): {ex.Message}", "ERROR", 0);
+                    if (!await Core.AcceptBackoff.WaitAsync(delay, ct).ConfigureAwait(false)) break;
                 }
             }
         }
@@ -370,8 +375,8 @@ namespace Cordyceps
             }
             catch (Exception ex) // prawduct:allow prawduct/broad-except -- request boundary: a fault while handling one request must answer that client with 500 and be logged, not vanish as an unobserved task exception and leave the client waiting
             {
-                Core.DebugLog.WriteLine($"Request error: {ex.Message}", "ERROR", 0);
-                Core.DebugLog.WriteLine($"Request error detail: {ex}", "ERROR", 1);
+                Core.DebugLog.WriteLine($"Request error (port {_port}): {ex.Message}", "ERROR", 0);
+                Core.DebugLog.WriteLine($"Request error detail (port {_port}): {ex}", "ERROR", 1);
                 try
                 {
                     response.StatusCode = 500;
@@ -381,7 +386,7 @@ namespace Cordyceps
                 {
                     // The client has gone, or the response was already sent or closed (an
                     // ObjectDisposedException is an InvalidOperationException). Nobody is left to tell.
-                    Core.DebugLog.WriteLine($"Failed to close error response: {closeEx.Message}", "WARN", 1);
+                    Core.DebugLog.WriteLine($"Failed to close error response (port {_port}): {closeEx.Message}", "WARN", 1);
                     // Still release the connection; a no-op when the response is already closed.
                     response.Abort();
                 }
@@ -403,7 +408,7 @@ namespace Cordyceps
                     var originUri = new Uri(origin);
                     if (originUri.Host != "127.0.0.1" && originUri.Host != "localhost")
                     {
-                        Core.DebugLog.WriteLine($"Rejected request from non-localhost origin: {origin}", "WARN", 1);
+                        Core.DebugLog.WriteLine($"Rejected request from non-localhost origin (port {_port}): {origin}", "WARN", 1);
                         response.StatusCode = 403;
                         response.Close();
                         isValid = false;
@@ -413,7 +418,7 @@ namespace Cordyceps
                 }
                 catch (UriFormatException)
                 {
-                    Core.DebugLog.WriteLine($"Rejected request with malformed origin: {origin}", "WARN", 1);
+                    Core.DebugLog.WriteLine($"Rejected request with malformed origin (port {_port}): {origin}", "WARN", 1);
                     response.StatusCode = 403;
                     response.Close();
                     isValid = false;
@@ -492,7 +497,7 @@ namespace Cordyceps
             var accept = request.Headers["Accept"] ?? "";
             if (!accept.Contains("application/json") && !accept.Contains("*/*") && !accept.Contains("application/*"))
             {
-                Core.DebugLog.WriteLine($"Invalid Accept header (must include application/json): {accept}", "WARN", 1);
+                Core.DebugLog.WriteLine($"Invalid Accept header (port {_port}; must include application/json): {accept}", "WARN", 1);
                 response.StatusCode = 406; // Not Acceptable
                 response.Close();
                 return;
@@ -507,14 +512,14 @@ namespace Cordyceps
             const long MAX_BODY_SIZE = 10 * 1024 * 1024;
             if (request.ContentLength64 < 0)
             {
-                Core.DebugLog.WriteLine("Request without Content-Length (chunked?) rejected: body size cap cannot be enforced", "WARN", 1);
+                Core.DebugLog.WriteLine($"Request without Content-Length (chunked?) rejected (port {_port}): body size cap cannot be enforced", "WARN", 1);
                 response.StatusCode = 411; // Length Required
                 response.Close();
                 return;
             }
             if (request.ContentLength64 > MAX_BODY_SIZE)
             {
-                Core.DebugLog.WriteLine($"Request body too large: {request.ContentLength64} bytes (max {MAX_BODY_SIZE})", "WARN", 1);
+                Core.DebugLog.WriteLine($"Request body too large (port {_port}): {request.ContentLength64} bytes (max {MAX_BODY_SIZE})", "WARN", 1);
                 response.StatusCode = 413; // Payload Too Large
                 response.Close();
                 return;
@@ -532,7 +537,7 @@ namespace Cordyceps
             // never destroy the response after the tool's side effects ran.
             if (!Core.JsonRpcRequest.TryParse(json, out var rpc, out var malformed))
             {
-                Core.DebugLog.WriteLine($"Malformed request: {malformed}", "ERROR", 0);
+                Core.DebugLog.WriteLine($"Malformed request (port {_port}): {malformed}", "ERROR", 0);
                 response.StatusCode = 400; // Bad Request
                 response.Close();
                 return;
@@ -550,7 +555,7 @@ namespace Cordyceps
             }
             catch (Exception ex) // prawduct:allow prawduct/broad-except -- dispatch boundary: whatever a protocol method throws (unknown method or tool, missing params, an internal fault) must reach the client as a JSON-RPC error carrying its request id, which an HTTP status alone would lose
             {
-                Core.DebugLog.WriteLine($"JSON-RPC method '{method}' failed: {ex}", "WARN", 1);
+                Core.DebugLog.WriteLine($"JSON-RPC method '{method}' failed (port {_port}): {ex}", "WARN", 1);
                 errorMessage = ex.Message;
                 errorCode = -32603;
             }
@@ -789,7 +794,7 @@ Resources: gh://docs/getting-started, gh://docs/canvas-outline, gh://docs/data-t
             {
                 // Log the full exception (type + stack) operator-side for root-causing; the client
                 // payload stays message-only via FormatExceptionResult.
-                Core.DebugLog.WriteLine($"Tool '{name}' threw: {ex}", "ERROR", 0);
+                Core.DebugLog.WriteLine($"Tool '{name}' threw (port {_port}): {ex}", "ERROR", 0);
                 var errorText = Core.McpResultFormatter.FormatExceptionResult(ex);
                 return new
                 {
@@ -830,7 +835,7 @@ Resources: gh://docs/getting-started, gh://docs/canvas-outline, gh://docs/data-t
             }
             catch (Exception ex) // prawduct:allow prawduct/broad-except -- the status block is advisory: whatever goes wrong deriving or injecting it, the caller must still receive the tool's own result
             {
-                Core.DebugLog.WriteLine($"Status injection failed: {ex.Message}", "WARN", 1);
+                Core.DebugLog.WriteLine($"Status injection failed (port {_port}): {ex.Message}", "WARN", 1);
                 return resultText;
             }
         }

@@ -957,7 +957,7 @@ namespace Cordyceps.Core
 
         #region Color Utilities
 
-        // ColorToHex(Color), TryParseColor, ParseBool, and TryParseBool forward to
+        // ColorToHex(Color), TryParseColor, and TryParseBool forward to
         // ParseHelpers (host-free, unit-tested there).
 
         /// <summary>
@@ -988,21 +988,9 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Parse a boolean string value with a default fallback.
-        /// Accepts: "true", "false", "1", "0" (case-insensitive)
-        /// </summary>
-        /// <param name="value">String value to parse</param>
-        /// <param name="defaultValue">Default value if parsing fails</param>
-        /// <returns>Parsed boolean or default value</returns>
-        public static bool ParseBool(string value, bool defaultValue = false)
-        {
-            return ParseHelpers.ParseBool(value, defaultValue);
-        }
-
-        /// <summary>
-        /// Strictly parse a boolean string. Accepts true/false, 1/0, yes/no (case-insensitive,
-        /// trimmed); anything else fails. Use this where an unrecognized value must surface as a
-        /// validation error; use <see cref="ParseBool"/> where a default is genuinely wanted.
+        /// Strictly parse a boolean string with the one set of accepted spellings
+        /// (<see cref="BoolArguments.TryParse"/>); anything else fails. An optional argument with a
+        /// default is read with <see cref="BoolArguments"/>, which tells "not given" from "unreadable".
         /// </summary>
         /// <param name="value">String value to parse</param>
         /// <param name="result">Output: parsed boolean if successful</param>
