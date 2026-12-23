@@ -21,8 +21,9 @@ namespace Cordyceps.Core.Canvas
         /// nicknames, default-nickname flags, groups and infrastructure only, for per-call id lookups;
         /// <see cref="CanvasDetail.Full"/> fills everything. Must be called on the UI thread.
         /// <para>An object that throws while being read fails the whole read, naming it. With
-        /// <paramref name="keepUnreadable"/>, at Full detail, it becomes a node carrying
-        /// <see cref="CanvasNode.ReadError"/> instead; pass it only for a view that reports those.</para>
+        /// <paramref name="keepUnreadable"/> it becomes a node carrying
+        /// <see cref="CanvasNode.ReadError"/> instead; pass it only to a consumer that reports those, or
+        /// that resolves names (<see cref="ObjectResolver"/> says when one could not be read).</para>
         /// </summary>
         public static CanvasSnapshot Read(GH_Document doc, CanvasDetail detail, bool keepUnreadable = false)
         {
@@ -46,7 +47,7 @@ namespace Cordyceps.Core.Canvas
                 else
                     nodes.Add(detail == CanvasDetail.Full
                         ? ReadFullNodeOrMark(obj, defaults, nodeIds, infra, dropped, failures, keepUnreadable)
-                        : ReadNamed(obj, defaults, () => ReadNameNode(obj, defaults), keepUnreadable: false));
+                        : ReadNamed(obj, defaults, () => ReadNameNode(obj, defaults), keepUnreadable, KeptBy(obj, failures)));
             }
 
             // One line per read, not per wire, so a bad document cannot flood the log.
@@ -73,11 +74,21 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>
         /// The health of a live object by the shared rule, for a caller that already holds the object
-        /// and needs no snapshot (<c>tree</c>). Must be called on the UI thread.
+        /// and needs no snapshot (<c>tree</c>). One that throws when asked is UNREADABLE, and the
+        /// exception goes to the log. Must be called on the UI thread.
         /// </summary>
         public static HealthResult Health(IGH_ActiveObject obj)
         {
             if (obj == null) throw new ArgumentNullException(nameof(obj));
+            return NodeRead.Try(() => ReadHealth(obj), ex =>
+            {
+                DebugLog.Error($"CanvasReader: the health of object {obj.InstanceGuid} ({obj.GetType().FullName}) could not be read: {ex}");
+                return new HealthResult(HealthStatus.Unreadable, new[] { NodeRead.MessageOf(ex) }, null);
+            });
+        }
+
+        private static HealthResult ReadHealth(IGH_ActiveObject obj)
+        {
             var level = ToLevel(obj.RuntimeMessageLevel);
             var comp = obj as IGH_Component;
             return ObjectHealth.Classify(
@@ -172,12 +183,15 @@ namespace Cordyceps.Core.Canvas
                     return node;
                 },
                 keepUnreadable,
-                onKept: ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex));
+                onKept: KeptBy(obj, failures));
+
+        private static Action<Exception> KeptBy(IGH_DocumentObject obj, ReadFailures failures) =>
+            ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex);
 
         // The rule for a failed read, given what names this object. Its id is the one thing that is
         // not guarded: Grasshopper itself cannot hold an object that has none.
         private static CanvasNode ReadNamed(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
-            Func<CanvasNode> read, bool keepUnreadable, Action<Exception> onKept = null) =>
+            Func<CanvasNode> read, bool keepUnreadable, Action<Exception> onKept) =>
             NodeRead.Read(obj.InstanceGuid, KindOf(obj), obj is IGH_ActiveObject, read,
                 nickName: () => obj.NickName,
                 typeName: () => obj.Name,

@@ -1,5 +1,6 @@
 // Adapted from Hyperceps (https://github.com/yang-yibinn/hyperceps) by Yibin Yang, MIT License.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
@@ -56,7 +57,7 @@ namespace Cordyceps.Tools.Unified
                         errors.Add($"{target.Label}: {error}");
                         continue;
                     }
-                    var read = Resolve(target, obj, request.InputSide, errors);
+                    var read = Guarded(target, obj, errors, () => Resolve(target, obj, request.InputSide, errors));
                     if (read != null) reads.Add(read);
                 }
 
@@ -67,7 +68,8 @@ namespace Cordyceps.Tools.Unified
 
                 var trees = new JArray();
                 foreach (var read in reads)
-                    foreach (var tree in DescribeTrees(read, request, solverOff?.Reason, lastAborted))
+                    foreach (var tree in Guarded(read.Target, read.Object, errors,
+                                 () => DescribeTrees(read, request, solverOff?.Reason, lastAborted)) ?? new List<JObject>())
                         trees.Add(tree);
 
                 var result = new JObject { ["success"] = errors.Count == 0 };
@@ -77,6 +79,18 @@ namespace Cordyceps.Tools.Unified
                 return result.ToString(Formatting.None);
             });
         }
+
+        /// <summary>
+        /// What <paramref name="read"/> returns. When the object throws, null, and the error is that
+        /// target's alone: the caller asked for the others too.
+        /// </summary>
+        private static T Guarded<T>(TreeTarget target, IGH_DocumentObject obj, List<string> errors, Func<T> read) where T : class =>
+            NodeRead.Try(read, ex =>
+            {
+                DebugLog.Error($"tree: object {obj.InstanceGuid} ({obj.GetType().FullName}) could not be read: {ex}");
+                errors.Add($"{target.Label}: the object threw while being read: {NodeRead.MessageOf(ex)}");
+                return null;
+            });
 
         private static TreeRead Resolve(TreeTarget target, IGH_DocumentObject obj, bool inputSide, List<string> errors)
         {
@@ -119,9 +133,12 @@ namespace Cordyceps.Tools.Unified
             };
         }
 
-        private static IEnumerable<JObject> DescribeTrees(TreeRead read, TreeRequest request, string solverOffReason, bool lastSolutionAborted)
+        private static List<JObject> DescribeTrees(TreeRead read, TreeRequest request, string solverOffReason, bool lastSolutionAborted)
         {
             var described = new List<(JObject Tree, LabeledTree Labeled)>();
+            // The level and its messages come from the shared health rule, as status and outline read
+            // them. It is the owner's, so it is the same for every port.
+            var health = CanvasReader.Health(read.Owner);
             foreach (var port in read.Ports)
             {
                 var branches = DataTreeReader.ReadBranches(port.VolatileData);
@@ -144,12 +161,17 @@ namespace Cordyceps.Tools.Unified
                 foreach (var kv in TreeSummary.Describe(branches, request.MaxRuns))
                     tree[kv.Key] = kv.Value;
 
-                // A warning or error on the owner usually explains an empty or odd tree. The level
-                // and its messages come from the shared health rule, as status and outline read them.
-                var health = CanvasReader.Health(read.Owner);
-                if (health.Status == HealthStatus.Error || health.Status == HealthStatus.Warning)
+                // A warning or error on the owner usually explains an empty or odd tree. Messages that
+                // could not be read are said to be, or the tree would look like a healthy owner's.
+                var levelName = health.Status switch
                 {
-                    var levelName = health.Status == HealthStatus.Error ? "Error" : "Warning";
+                    HealthStatus.Error => "Error",
+                    HealthStatus.Warning => "Warning",
+                    HealthStatus.Unreadable => "Messages could not be read",
+                    _ => null
+                };
+                if (levelName != null)
+                {
                     var text = TreeStatusText.FormatMessage(levelName, health.Messages.ToList());
                     if (text != null) tree["message"] = text;
                 }
@@ -171,7 +193,7 @@ namespace Cordyceps.Tools.Unified
                 }
             }
 
-            return described.Select(d => d.Tree);
+            return described.Select(d => d.Tree).ToList();
         }
 
         private static string PortLabel(IGH_Param port)

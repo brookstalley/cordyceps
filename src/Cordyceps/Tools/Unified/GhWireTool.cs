@@ -47,7 +47,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "list",
                     Description = "List all connections on canvas",
                     Optional = new[] { "componentId" },
-                    Example = "action='list' OR action='list', componentId='abc' (filter by component)"
+                    Example = "action='list' OR action='list', componentId='abc' (filter by component)",
+                    Tips = new[] { "unread appears only when some objects threw while being read, and names them: a wire to or from one may be missing or have a null name. Every other wire is listed." }
                 },
                 ["clear"] = new ActionInfo
                 {
@@ -295,16 +296,15 @@ namespace Cordyceps.Tools.Unified
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
                 var connections = new List<object>();
+                var unread = new UnreadObjects();
 
-                foreach (var obj in doc.Objects)
+                // The wires into one object, read together so that one that throws costs only its own.
+                List<object> WiresInto(IGH_DocumentObject obj)
                 {
-                    if (ToolHelpers.IsCordycepsInfrastructure(obj, infraIds)) continue;
-
+                    var wires = new List<object>();
                     IEnumerable<IGH_Param> inputs = obj is IGH_Component comp
                         ? comp.Params.Input
-                        : obj is IGH_Param param ? new[] { param } : null;
-
-                    if (inputs == null) continue;
+                        : obj is IGH_Param param ? new[] { param } : Array.Empty<IGH_Param>();
 
                     foreach (var input in inputs)
                     {
@@ -321,14 +321,30 @@ namespace Cordyceps.Tools.Unified
                                 obj.InstanceGuid != filterGuid.Value)
                                 continue;
 
-                            connections.Add(new
+                            wires.Add(new
                             {
-                                source = new { componentId = sourceObj.InstanceGuid.ToString(), name = sourceObj.Name, param = source.Name },
-                                target = new { componentId = obj.InstanceGuid.ToString(), name = obj.Name, param = input.Name }
+                                source = End(sourceObj, source),
+                                target = End(obj, input)
                             });
                         }
                     }
+                    return wires;
                 }
+
+                // A wire whose end will not give its name is still a wire, so it is listed without it.
+                object End(IGH_DocumentObject owner, IGH_Param port) => new
+                {
+                    componentId = owner.InstanceGuid.ToString(),
+                    name = unread.Read(owner.InstanceGuid, () => owner.Name, null),
+                    param = unread.Read(owner.InstanceGuid, () => port.Name, null)
+                };
+
+                foreach (var obj in doc.Objects)
+                {
+                    if (ToolHelpers.IsCordycepsInfrastructure(obj, infraIds)) continue;
+                    connections.AddRange(unread.Read(obj.InstanceGuid, () => WiresInto(obj), new List<object>()));
+                }
+                ToolHelpers.LogReadFailures(unread.Failures);
 
                 var result = new Dictionary<string, object>
                 {
@@ -337,6 +353,8 @@ namespace Cordyceps.Tools.Unified
                     ["connections"] = connections
                 };
                 if (filterGuid.HasValue) result["filteredBy"] = filterGuid.Value.ToString();
+                var unreadText = unread.Text("a wire to or from them may be missing here, or have a null name");
+                if (unreadText != null) result["unread"] = unreadText;
 
                 return JsonConvert.SerializeObject(result);
             });

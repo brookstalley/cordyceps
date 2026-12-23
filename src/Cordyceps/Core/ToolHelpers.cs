@@ -1118,6 +1118,7 @@ namespace Cordyceps.Core
 
         public HashSet<Guid> Infrastructure => _infrastructure ??= ToolHelpers.GetCordycepsInfrastructureIds(Document);
 
-        public IObjectIndex Index => _snapshot ??= CanvasReader.Read(Document, CanvasDetail.Names);
+        /// <summary>An object whose nickname threw is in it by id, so it costs no other object its lookup.</summary>
+        public IObjectIndex Index => _snapshot ??= CanvasReader.Read(Document, CanvasDetail.Names, keepUnreadable: true);
     }
 }

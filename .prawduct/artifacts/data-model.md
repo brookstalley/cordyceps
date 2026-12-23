@@ -116,7 +116,9 @@ document once per call into a `CanvasSnapshot` (`Core/Canvas/CanvasReader.cs`) a
 A node whose read threw holds only its identity and `ReadError`; all three keep such nodes and report
 them.
 The other listing actions (`list`, `group_list` and `gh_wire list`, which #99 will move, and `find`,
-`gh_inspect` `disconnected` and `reports`) walk the document themselves.
+`gh_inspect` `disconnected` and `reports`) walk the document themselves. `gh_wire list`, `disconnected`
+and `reports` name an object that throws in `unread` (`UnreadObjects` in `Core/Canvas/NodeRead.cs`);
+`list`, `find` and `gh_document` `info` still fail on one.
 
 ## Norm candidates (not ratified)
 

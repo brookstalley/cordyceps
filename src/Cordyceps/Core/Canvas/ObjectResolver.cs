@@ -104,7 +104,9 @@ namespace Cordyceps.Core.Canvas
         /// <summary>
         /// The call removes something (an object, a group, wires). A nickname reading that lands on
         /// a default nickname is refused even when it is unique: it names whichever object of that
-        /// type happens to be alone right now. A GUID, a GUID prefix and a chosen nickname resolve.
+        /// type happens to be alone right now. So is any nickname while some object's own nickname
+        /// cannot be read, because that object may carry it too. A GUID, a GUID prefix and otherwise a
+        /// chosen nickname resolve.
         /// </summary>
         Destructive
     }
@@ -180,7 +182,8 @@ namespace Cordyceps.Core.Canvas
     /// <item>Under <see cref="ResolveIntent.Destructive"/>, a name reading that lands on a default
     /// nickname (or the default group name) is refused even when it is unique, with an error that
     /// prints the id to pass instead. When the prefix reading names the same object, it resolves
-    /// by prefix.</item>
+    /// by prefix. A nickname is refused the same way while the index holds an object whose nickname
+    /// could not be read (<see cref="ObjectEntry.NickNameUnread"/>).</item>
     /// </list>
     /// </summary>
     public static class ObjectResolver
@@ -265,6 +268,7 @@ namespace Cordyceps.Core.Canvas
             NotAGroup,
             AmbiguousName,
             DefaultName,
+            NameInDoubt,
             AmbiguousPrefix,
             TwoReadings,
             NotFound
@@ -327,13 +331,16 @@ namespace Cordyceps.Core.Canvas
 
             if (byName != null)
             {
-                bool refused = intent == ResolveIntent.Destructive && byName.IsDefaultNickName;
+                // Another object may carry the same nickname without being able to say so. Groups are
+                // Grasshopper's own and always give their name.
+                bool refused = intent == ResolveIntent.Destructive
+                    && (byName.IsDefaultNickName || (scope == ResolveScope.Objects && Unnamed(index).Count > 0));
                 if (refused && byPrefix == null)
                 {
-                    o.Failure = Failure.DefaultName;
+                    o.Failure = byName.IsDefaultNickName ? Failure.DefaultName : Failure.NameInDoubt;
                     return o;
                 }
-                // A default name that is also a prefix of the same object's id resolves by the prefix.
+                // A refused name that is also a prefix of the same object's id resolves by the prefix.
                 Resolve(o, byName, refused ? MatchedBy.GuidPrefix
                     : scope == ResolveScope.Objects ? MatchedBy.Nickname : MatchedBy.GroupName);
                 return o;
@@ -365,6 +372,10 @@ namespace Cordyceps.Core.Canvas
             {
                 case Failure.DefaultName:
                     return DefaultNameRefusal(display, text, o.Names[0]);
+                case Failure.NameInDoubt:
+                    var unnamed = Unnamed(index);
+                    return $"'{text}' is the nickname of {Candidate(display, o.Names[0])}, but {unnamed.Count} object(s) could not be read and may carry it too ({Ids(unnamed)}), "
+                           + $"so it does not select what this action removes. Pass id '{display.DisplayId(o.Names[0].Id)}'";
                 case Failure.AmbiguousName when intent == ResolveIntent.Destructive && o.Names.All(e => e.IsDefaultNickName):
                     return scope == ResolveScope.Objects
                         ? $"'{text}' is the default nickname of {o.Names.Count} objects: {Candidates(display, o.Names)}. "

@@ -82,7 +82,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "disconnected",
                     Description = "Find all disconnected required inputs",
                     Optional = new[] { "type" },
-                    Example = "action='disconnected' OR action='disconnected', type='script'"
+                    Example = "action='disconnected' OR action='disconnected', type='script'",
+                    Tips = new[] { "unread appears only when some components threw while being read, and names them: their inputs are not in the list. Every other component is covered." }
                 },
                 ["geometry"] = new ActionInfo
                 {
@@ -113,7 +114,7 @@ namespace Cordyceps.Tools.Unified
                         "A parameter object (slider, panel, free parameter) has one tree, so side does not apply to it and its side reads 'parameter'. Omit param, or give 0 or the object's own name or nickname; any other param is an error.",
                         "limit: path groups per tree, 1-500 (default 20 when omitted or 0). An out-of-range value is an error, never adjusted.",
                         "paths are runs: '{0;0}..{0;9}: 1 each' is ten consecutive branches of one item; '{0;3}: 4' is one branch of four. items includes nulls; invalid counts non-null items whose IsValid is false.",
-                        "A group is an error. Trees that resolve are returned alongside errors (success=false). solver appears only when the solver is off; a tree whose owner has not computed says why in note."
+                        "A group is an error. Trees that resolve are returned alongside errors (success=false), also when one of the objects threw while being read. solver appears only when the solver is off; a tree whose owner has not computed says why in note."
                     }
                 },
                 ["reports"] = new ActionInfo
@@ -121,7 +122,7 @@ namespace Cordyceps.Tools.Unified
                     Name = "reports",
                     Description = "Get debug reports from script components",
                     Example = "action='reports'",
-                    Tips = new[] { "Reads each script component's first output whose name contains 'Report' or is 'out'. A script wired to the Cordyceps component is left out, as in every other listing." }
+                    Tips = new[] { "Reads each script component's first output whose name contains 'Report' or is 'out'. A script wired to the Cordyceps component is left out, as in every other listing.", "unread appears only when some scripts threw while being read, and names them." }
                 },
                 ["categories"] = new ActionInfo
                 {
@@ -284,40 +285,52 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                var disconnected = new List<object>();
+                var unread = new UnreadObjects();
+                var disconnected = doc.Objects.OfType<IGH_Component>()
+                    .Where(comp => !ToolHelpers.IsCordycepsInfrastructure(comp, infraIds))
+                    .SelectMany(comp => unread.Read(comp.InstanceGuid, () => MissingInputs(comp, type), new List<object>()))
+                    .ToList();
+                ToolHelpers.LogReadFailures(unread.Failures);
 
-                foreach (var obj in doc.Objects)
-                {
-                    if (!(obj is IGH_Component comp)) continue;
-                    if (ToolHelpers.IsCordycepsInfrastructure(comp, infraIds)) continue;
-
-                    bool include = string.IsNullOrEmpty(type) || type == "all"
-                        || (type == "script" && (comp.Name.Contains("Script") || comp.GetType().Name.Contains("Script")))
-                        || comp.Name.IndexOf(type, StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (!include) continue;
-
-                    // The missing-input rule is ObjectHealth's, the one status and outline use. It is
-                    // applied per input whatever the component's message level, as this action always has.
-                    var inputs = CanvasReader.HealthInputs(comp);
-                    for (int i = 0; i < inputs.Count; i++)
-                    {
-                        if (ObjectHealth.IsMissing(inputs[i]))
-                        {
-                            var input = comp.Params.Input[i];
-                            disconnected.Add(new
-                            {
-                                componentId = comp.InstanceGuid.ToString(),
-                                componentName = comp.NickName ?? comp.Name,
-                                inputName = input.Name,
-                                inputIndex = comp.Params.Input.IndexOf(input),
-                                inputType = input.TypeName
-                            });
-                        }
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new { success = true, count = disconnected.Count, disconnected });
+                return ListingReply("disconnected", disconnected, unread.Text("their disconnected inputs, if any, are not listed"));
             });
+        }
+
+        /// <summary>A listing's reply: the entries, and <c>unread</c> only when some objects could not be read.</summary>
+        private static string ListingReply(string name, List<object> entries, string unread)
+        {
+            var reply = new Dictionary<string, object> { ["success"] = true, ["count"] = entries.Count, [name] = entries };
+            if (unread != null) reply["unread"] = unread;
+            return JsonConvert.SerializeObject(reply);
+        }
+
+        private static List<object> MissingInputs(IGH_Component comp, string type)
+        {
+            var disconnected = new List<object>();
+            bool include = string.IsNullOrEmpty(type) || type == "all"
+                || (type == "script" && (comp.Name.Contains("Script") || comp.GetType().Name.Contains("Script")))
+                || comp.Name.IndexOf(type, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!include) return disconnected;
+
+            // The missing-input rule is ObjectHealth's, the one status and outline use. It is
+            // applied per input whatever the component's message level, as this action always has.
+            var inputs = CanvasReader.HealthInputs(comp);
+            for (int i = 0; i < inputs.Count; i++)
+            {
+                if (ObjectHealth.IsMissing(inputs[i]))
+                {
+                    var input = comp.Params.Input[i];
+                    disconnected.Add(new
+                    {
+                        componentId = comp.InstanceGuid.ToString(),
+                        componentName = comp.NickName ?? comp.Name,
+                        inputName = input.Name,
+                        inputIndex = comp.Params.Input.IndexOf(input),
+                        inputType = input.TypeName
+                    });
+                }
+            }
+            return disconnected;
         }
 
         private string ActionGeometry(string id)
@@ -378,32 +391,31 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                var reports = new List<object>();
+                var unread = new UnreadObjects();
+                var reports = doc.Objects.OfType<IGH_Component>()
+                    .Where(comp => !ToolHelpers.IsCordycepsInfrastructure(comp, infraIds)
+                                   && (comp.GetType().Name.Contains("Script") || comp.GetType().Name.Contains("Python")))
+                    .Select(comp => unread.Read(comp.InstanceGuid, () => ReportOf(comp), null))
+                    .Where(report => report != null)
+                    .ToList();
+                ToolHelpers.LogReadFailures(unread.Failures);
 
-                foreach (var obj in doc.Objects)
-                {
-                    if (!(obj is IGH_Component comp)) continue;
-                    if (ToolHelpers.IsCordycepsInfrastructure(comp, infraIds)) continue;
-                    if (!comp.GetType().Name.Contains("Script") && !comp.GetType().Name.Contains("Python")) continue;
-
-                    var reportParam = comp.Params.Output.FirstOrDefault(p =>
-                        p.Name.Contains("Report") || p.Name == "out");
-
-                    var report = reportParam == null ? null : ValuePreview.ReportText(DataTreeReader.ReadValues(reportParam));
-                    if (report != null)
-                    {
-                        reports.Add(new
-                        {
-                            componentId = comp.InstanceGuid.ToString(),
-                            componentName = comp.NickName ?? comp.Name,
-                            param = reportParam.Name,
-                            report
-                        });
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new { success = true, count = reports.Count, reports });
+                return ListingReply("reports", reports, unread.Text("their reports, if any, are not listed"));
             });
+        }
+
+        /// <summary>A script component's report entry; null when it has none.</summary>
+        private static object ReportOf(IGH_Component comp)
+        {
+            var reportParam = comp.Params.Output.FirstOrDefault(p => p.Name.Contains("Report") || p.Name == "out");
+            var report = reportParam == null ? null : ValuePreview.ReportText(DataTreeReader.ReadValues(reportParam));
+            return report == null ? null : new
+            {
+                componentId = comp.InstanceGuid.ToString(),
+                componentName = comp.NickName ?? comp.Name,
+                param = reportParam.Name,
+                report
+            };
         }
 
         private string ActionCategories()

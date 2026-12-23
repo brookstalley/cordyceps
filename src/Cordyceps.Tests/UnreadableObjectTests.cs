@@ -305,6 +305,70 @@ namespace Cordyceps.Tests
             Assert.True(Go(() => "BAD", () => throw new Exception()).IsDefaultNickName);
         }
 
+        // 'a' can be read; B threw when asked its nickname, so it may be called 'a' too.
+        private static CanvasSnapshot WithANamelessObject() => TestCanvas.Snap(new[]
+        {
+            Good(A, "a"), ReadThrowing(new Exception("no name"), keep: true, nick: () => throw new Exception("no name"))
+        }, new[] { TestCanvas.Group(TestCanvas.Id(0x101), "LEFT", new[] { A }) });
+
+        [Fact]
+        public void ANickname_StillResolvesForAReadOrAnEdit_ThoughAnotherObjectsNicknameThrows()
+        {
+            Assert.Equal(A, ObjectResolver.Resolve(WithANamelessObject(), "a", ResolveScope.Objects).Entry?.Id);
+        }
+
+        [Fact]
+        public void ANickname_DoesNotSelectWhatIsRemoved_WhileAnotherObjectsNicknameThrows()
+        {
+            var snap = WithANamelessObject();
+            Resolution Remove(string text, ResolveScope scope = ResolveScope.Objects) =>
+                ObjectResolver.Resolve(snap, text, scope, ResolveIntent.Destructive);
+
+            Assert.Equal(
+                $"'a' is the nickname of 00000001 Addition, but 1 object(s) could not be read and may carry it too ({B}), "
+                + "so it does not select what this action removes. Pass id '00000001'",
+                Remove("a").Error);
+            // The id it prints works, the unreadable object can be removed by its own, and a group's
+            // name is never in doubt.
+            Assert.Equal(A, Remove("00000001").Entry?.Id);
+            Assert.Equal(B, Remove(B.ToString()).Entry?.Id);
+            Assert.True(Remove("LEFT", ResolveScope.Groups).IsResolved);
+        }
+
+        [Fact]
+        public void ANickname_SelectsWhatIsRemoved_WhenTheUnreadableObjectGaveItsOwn()
+        {
+            var snap = TestCanvas.Snap(new[] { Good(A, "a"), Bad(B) });
+            Assert.Equal(A, ObjectResolver.Resolve(snap, "a", ResolveScope.Objects, ResolveIntent.Destructive).Entry?.Id);
+        }
+
+        [Fact]
+        public void UnreadObjects_NameEachObjectOnce_AndKeepTheOthersAnswers()
+        {
+            var unread = new UnreadObjects();
+            Assert.Equal("fine", unread.Read(A, () => "fine", null));
+            Assert.Null(unread.Text("x"));
+
+            Assert.Null(unread.Read<string>(B, () => throw new Exception("first"), null));
+            Assert.Null(unread.Read<string>(B, () => throw new Exception("second"), null));
+            Assert.Equal($"1 object(s) threw while being read, so they are not listed: {B}: first", unread.Text("they are not listed"));
+            Assert.Contains("second", unread.Failures.LogText()); // the log keeps both
+        }
+
+        [Fact]
+        public void UnreadObjects_NameTen_AndCountTheRest()
+        {
+            var unread = new UnreadObjects();
+            for (int i = 1; i <= NodeRead.NamedCap + 2; i++)
+                unread.Read<string>(TestCanvas.Id(i), () => throw new Exception($"e{i}"), null);
+
+            var text = unread.Text("x");
+            Assert.StartsWith("12 object(s) threw", text);
+            Assert.Contains(": e10;", text);
+            Assert.DoesNotContain("e11", text);
+            Assert.EndsWith("; +2 more, which gh_inspect(action='status') lists", text);
+        }
+
         [Fact]
         public void UnreadableText_NamesTen_CountsTheRest_AndIsNullForNone()
         {

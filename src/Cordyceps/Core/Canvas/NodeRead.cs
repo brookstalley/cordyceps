@@ -124,4 +124,40 @@ namespace Cordyceps.Core.Canvas
             return $"{_items.Count} canvas read(s) failed: " + string.Join(Environment.NewLine, lines);
         }
     }
+
+    /// <summary>
+    /// The objects a listing that walks the live canvas could not describe, for its <c>unread</c>
+    /// field: such a listing answers for every other object and names these.
+    /// </summary>
+    public sealed class UnreadObjects
+    {
+        private readonly List<(Guid Id, string Error)> _objects = new List<(Guid, string)>();
+
+        /// <summary>The exceptions themselves, for the log.</summary>
+        public ReadFailures Failures { get; } = new ReadFailures();
+
+        /// <summary>
+        /// What <paramref name="read"/> returns, or <paramref name="fallback"/> when it throws. An
+        /// object is named once however many of its reads throw, with the first error.
+        /// </summary>
+        public T Read<T>(Guid id, Func<T> read, T fallback) => NodeRead.Try(read, ex =>
+        {
+            Failures.Add($"object {id}", ex);
+            if (_objects.All(o => o.Id != id)) _objects.Add((id, NodeRead.MessageOf(ex)));
+            return fallback;
+        });
+
+        /// <summary>
+        /// The <c>unread</c> field: <paramref name="consequence"/> and the objects with their errors,
+        /// up to <see cref="NodeRead.NamedCap"/>. Null when every object was read.
+        /// </summary>
+        public string Text(string consequence)
+        {
+            if (_objects.Count == 0) return null;
+            var named = _objects.Take(NodeRead.NamedCap).Select(o => $"{o.Id}: {o.Error}").ToList();
+            if (_objects.Count > NodeRead.NamedCap)
+                named.Add($"+{_objects.Count - NodeRead.NamedCap} more, which gh_inspect(action='status') lists");
+            return $"{_objects.Count} object(s) threw while being read, so {consequence}: {string.Join("; ", named)}";
+        }
+    }
 }
