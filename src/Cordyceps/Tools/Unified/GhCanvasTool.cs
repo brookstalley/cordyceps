@@ -673,7 +673,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 else
                 {
-                    return ToolHelpers.ErrorResponse("Either 'id' or 'ids' is required");
+                    return ToolHelpers.ErrorResponse(Core.Canvas.LookupError.Named(Core.Canvas.LookupCode.IdRequired, "Either 'id' or 'ids' is required"));
                 }
 
                 // Pass 1: every id resolves against one lookup before the first removal, so a bad or
@@ -695,25 +695,8 @@ namespace Cordyceps.Tools.Unified
                     toDelete.Add(target);
                     return null;
                 });
-                var deletedIds = report.Applied.Select(g => g.ToString()).ToList();
-
-                string Reply()
-                {
-                    if (idList.Count == 1)
-                    {
-                        return JsonConvert.SerializeObject(new
-                        {
-                            success = report.Succeeded == 1,
-                            deleted = deletedIds.FirstOrDefault(),
-                            error = report.FirstError
-                        });
-                    }
-
-                    return JsonConvert.SerializeObject(new { success = report.Failed == 0, total = idList.Count, succeeded = report.Succeeded, failed = report.Failed, deletedIds, results = report.Results });
-                }
-
                 if (toDelete.Count == 0)
-                    return Reply();
+                    return IdBatch.DeleteReply(report);
 
                 // Each removal records the object's wires (its inputs and every input it feeds)
                 // and then the object, so undo brings back the objects and every wire, upstream and
@@ -722,7 +705,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     foreach (var obj in toDelete)
                         tx.RemoveObject(obj);
-                    return Reply();
+                    return IdBatch.DeleteReply(report);
                 });
             });
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cordyceps.Core.Canvas;
 
 namespace Cordyceps.Core
 {
@@ -42,7 +43,7 @@ namespace Cordyceps.Core
         /// <param name="isStale">Whether a listed id names nothing on the canvas. False for a
         /// protected object, which must stay "not found" here as everywhere.</param>
         public static IReadOnlyList<IdOutcome> Resolve(IReadOnlyList<string> texts, IReadOnlyCollection<Guid> memberIds,
-            Func<Guid, bool> isStale, Func<string, (Guid? Id, string Error)> resolveObject)
+            Func<Guid, bool> isStale, Func<string, (Guid? Id, LookupError Error)> resolveObject)
         {
             if (isStale == null) throw new ArgumentNullException(nameof(isStale));
             if (resolveObject == null) throw new ArgumentNullException(nameof(resolveObject));

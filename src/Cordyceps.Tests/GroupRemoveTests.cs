@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Xunit;
 
 namespace Cordyceps.Tests
@@ -20,11 +21,11 @@ namespace Cordyceps.Tests
         // As the tool asks it: a protected object is on the canvas, so it is never stale.
         private static bool IsStale(Guid id) => id == Stale || id == Unknown;
 
-        private static (Guid?, string) ResolveObject(string text)
+        private static (Guid?, LookupError) ResolveObject(string text)
         {
             if (text == "LIVE" || text == Live.ToString()) return (Live, null);
             if (text == Outsider.ToString()) return (Outsider, null);
-            return (null, $"Component not found: {text}");
+            return (null, LookupError.Named(LookupCode.UnknownObject, $"Component not found: {text}"));
         }
 
         private static IReadOnlyList<IdOutcome> Resolve(params string[] texts) =>
@@ -46,7 +47,7 @@ namespace Cordyceps.Tests
         public void AnIdThatIsNeitherAnObjectNorAMember_StillFailsTheCall()
         {
             var error = IdBatch.AllOrNothingError(Resolve(Stale.ToString(), Unknown.ToString()), "ids");
-            Assert.Equal($"Nothing was changed: 1 of 2 ids did not resolve. ids[1] '{Unknown}': Component not found: {Unknown}", error);
+            Assert.Equal($"Nothing was changed: 1 of 2 ids did not resolve. ids[1] '{Unknown}': Component not found: {Unknown}", error.Message);
         }
 
         [Fact]

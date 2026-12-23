@@ -128,8 +128,8 @@ namespace Cordyceps.Tools.Unified
                     }
                 }
 
-                if (!ToolHelpers.TryResolveIdArray(lookup, componentIds, "ids", out var objects, out var outcomes, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ToolHelpers.TryResolveIdArray(lookup, componentIds, "ids", out var objects, out var outcomes, out var idsError))
+                    return ToolHelpers.ErrorResponse(idsError);
 
                 if (objects.Count == 0)
                     return ToolHelpers.ErrorResponse("No valid components found");
@@ -214,10 +214,10 @@ namespace Cordyceps.Tools.Unified
                 var outcomes = GroupRemove.Resolve(texts, memberIds, IsStale, text =>
                     ToolHelpers.TryGetUnprotectedObject(lookup, text, out var obj, out var objectError)
                         ? (obj.InstanceGuid, null)
-                        : ((Guid?)null, objectError.Message));
-                error = IdBatch.AllOrNothingError(outcomes, "ids");
-                if (error != null)
-                    return ToolHelpers.ErrorResponse(error);
+                        : ((Guid?)null, objectError));
+                var unresolved = IdBatch.AllOrNothingError(outcomes, "ids");
+                if (unresolved != null)
+                    return ToolHelpers.ErrorResponse(unresolved);
 
                 var plan = GroupRemove.Plan(outcomes, memberIds, IsStale);
 
@@ -382,7 +382,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (string.IsNullOrEmpty(groupSpec))
-                    return ToolHelpers.ErrorResponse("Group id is required");
+                    return ToolHelpers.ErrorResponse(Core.Canvas.LookupError.Named(Core.Canvas.LookupCode.IdRequired, "Group id is required"));
 
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);

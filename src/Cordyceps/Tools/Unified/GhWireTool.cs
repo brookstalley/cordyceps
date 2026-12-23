@@ -162,7 +162,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     var conn = connectionList[i];
                     WirePlan wire = null;
-                    object refusal = conn.Error != null ? new { success = false, error = conn.Error } : null;
+                    object refusal = conn.Failure?.ToReply();
                     if (refusal == null)
                         wire = PlanWire(lookup, loops, conn.SourceId, conn.SourceParam, conn.TargetId, conn.TargetParam, out refusal);
 

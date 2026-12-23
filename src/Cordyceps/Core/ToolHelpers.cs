@@ -510,7 +510,7 @@ namespace Cordyceps.Core
                     ? TryGetUnprotectedObject(lookup, text, intent, out obj, out err)
                     : TryGetUnprotectedComponent(lookup, text, intent, out obj, out err, worksOn);
                 if (!ok)
-                    return (null, err.Message);
+                    return (null, err);
                 found[obj.InstanceGuid] = obj;
                 return (obj.InstanceGuid, null);
             });
@@ -525,12 +525,15 @@ namespace Cordyceps.Core
         /// the caller's order, and <paramref name="outcomes"/> the per-entry results (for notes).
         /// </summary>
         public static bool TryResolveIdArray(ObjectLookup lookup, string json, string field,
-            out List<IGH_DocumentObject> objects, out IReadOnlyList<IdOutcome> outcomes, out string error)
+            out List<IGH_DocumentObject> objects, out IReadOnlyList<IdOutcome> outcomes, out LookupError error)
         {
             objects = null;
             outcomes = null;
-            if (!ParseHelpers.TryDeserializeArray<string>(json, out var texts, out error))
+            if (!ParseHelpers.TryDeserializeArray<string>(json, out var texts, out var parseError))
+            {
+                error = LookupError.Plain(parseError);
                 return false;
+            }
 
             outcomes = ResolveIds(lookup, texts, acceptGroups: true, ResolveIntent.Ordinary, out var found);
             error = IdBatch.AllOrNothingError(outcomes, field);

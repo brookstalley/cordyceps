@@ -182,7 +182,9 @@ namespace Cordyceps.Core.Canvas
                     {
                         error = GroupTexts.Count == 1
                             ? failures[0].Resolution.Failure
-                            : LookupError.Plain(string.Join("; ", failures.Select(f => $"group[{I(f.Index)}]: {f.Resolution.Error}")));
+                            : LookupError.Several(
+                                string.Join("; ", failures.Select(f => $"group[{I(f.Index)}]: {f.Resolution.Error}")),
+                                failures.Select(f => new UnresolvedId(f.Index, f.Text, f.Resolution.Failure)).ToList());
                         return false;
                     }
                     var ids = resolved.Where(e => !e.DuplicateOf.HasValue).Select(e => e.Resolution.Entry.Id).ToList();

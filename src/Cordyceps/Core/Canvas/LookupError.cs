@@ -36,6 +36,12 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>No text was given where an id belongs.</summary>
         public const string IdRequired = "id_required";
+
+        /// <summary>
+        /// A call that needs every id in a list was given some that do not resolve, and did nothing.
+        /// <c>unresolved</c> says which, each with its own code and candidates.
+        /// </summary>
+        public const string UnresolvedIds = "unresolved_ids";
     }
 
     /// <summary>One object a refused name could have meant.</summary>
@@ -70,6 +76,29 @@ namespace Cordyceps.Core.Canvas
         };
     }
 
+    /// <summary>One id of a list that did not resolve.</summary>
+    public sealed class UnresolvedId
+    {
+        public UnresolvedId(int index, string text, LookupError error)
+        {
+            Index = index;
+            Text = text;
+            Error = error ?? throw new ArgumentNullException(nameof(error));
+        }
+
+        /// <summary>The entry's 0-based position in the caller's list.</summary>
+        public int Index { get; }
+
+        /// <summary>The caller's text, unchanged.</summary>
+        public string Text { get; }
+
+        public LookupError Error { get; }
+
+        /// <summary>The <c>unresolved</c> field: <c>[{index, id, error, code, candidates}]</c>.</summary>
+        public static JArray ToJson(IEnumerable<UnresolvedId> entries) => new JArray(entries.Select(e =>
+            e.Error.AddTo(new JObject { ["index"] = e.Index, ["id"] = e.Text, ["error"] = e.Error.Message })));
+    }
+
     /// <summary>
     /// Why a call has no object to act on. A refused name carries a <see cref="Code"/> and the
     /// <see cref="Candidates"/> it could have meant; any other reason (no document, a malformed list)
@@ -80,12 +109,16 @@ namespace Cordyceps.Core.Canvas
     {
         private static readonly IReadOnlyList<LookupCandidate> NoCandidates = Array.Empty<LookupCandidate>();
 
-        private LookupError(string message, string code, IReadOnlyList<LookupCandidate> candidates, string argument)
+        private readonly IReadOnlyList<UnresolvedId> _unresolved;
+
+        private LookupError(string message, string code, IReadOnlyList<LookupCandidate> candidates, string argument,
+            IReadOnlyList<UnresolvedId> unresolved = null)
         {
             Message = message ?? throw new ArgumentNullException(nameof(message));
             Code = code;
             Candidates = candidates ?? NoCandidates;
             Argument = argument;
+            _unresolved = unresolved;
         }
 
         /// <summary>The sentence for the reply's <c>error</c>.</summary>
@@ -108,29 +141,39 @@ namespace Cordyceps.Core.Canvas
         public static LookupError Plain(string message) => new LookupError(message, null, null, null);
 
         /// <summary>A refused name.</summary>
-        public static LookupError Named(string code, string message, IEnumerable<ObjectEntry> candidates = null)
+        public static LookupError Named(string code, string message, IEnumerable<ObjectEntry> candidates = null, string argument = null)
         {
             if (string.IsNullOrEmpty(code)) throw new ArgumentException("a code is required", nameof(code));
-            return new LookupError(message, code, candidates?.Select(e => new LookupCandidate(e)).ToList(), null);
+            return new LookupError(message, code, candidates?.Select(e => new LookupCandidate(e)).ToList(), argument);
+        }
+
+        /// <summary>
+        /// Ids of a list that a call needs whole. One code cannot say why several failed, so each
+        /// keeps its own in <c>unresolved</c> and there are no <c>candidates</c> beside it.
+        /// </summary>
+        public static LookupError Several(string message, IReadOnlyList<UnresolvedId> unresolved)
+        {
+            if (unresolved == null || unresolved.Count == 0) throw new ArgumentException("at least one id is required", nameof(unresolved));
+            return new LookupError(message, LookupCode.UnresolvedIds, null, null, unresolved);
         }
 
         /// <summary>The same failure in a caller's own sentence, which should contain this one.</summary>
-        public LookupError Reworded(string message) => new LookupError(message, Code, Candidates, Argument);
+        public LookupError Reworded(string message) => new LookupError(message, Code, Candidates, Argument, _unresolved);
 
         /// <summary>The same failure, saying which argument held the name; the sentence starts with <paramref name="label"/>.</summary>
-        public LookupError In(string argument, string label) => new LookupError($"{label}: {Message}", Code, Candidates, argument);
+        public LookupError In(string argument, string label) => new LookupError($"{label}: {Message}", Code, Candidates, argument, _unresolved);
 
         /// <summary>The same failure for an action that takes no groups, so none is offered.</summary>
         public LookupError WithoutGroups() =>
             Candidates.Any(c => c.IsGroup)
-                ? new LookupError(Message, Code, Candidates.Where(c => !c.IsGroup).ToList(), Argument)
+                ? new LookupError(Message, Code, Candidates.Where(c => !c.IsGroup).ToList(), Argument, _unresolved)
                 : this;
 
         /// <summary>
         /// Add <c>code</c>, <c>argument</c> (when there is one), <c>candidates</c> and, when the list
         /// was capped, <c>candidatesOmitted</c> to a reply or an entry of one. Adds nothing when the
         /// failure is not about a name. <c>candidates</c> is there whenever <c>code</c> is, empty when
-        /// there is nothing to offer.
+        /// there is nothing to offer, except that <see cref="Several"/> writes <c>unresolved</c> instead.
         /// </summary>
         public JObject AddTo(JObject reply)
         {
@@ -139,6 +182,11 @@ namespace Cordyceps.Core.Canvas
 
             reply["code"] = Code;
             if (Argument != null) reply["argument"] = Argument;
+            if (_unresolved != null)
+            {
+                reply["unresolved"] = UnresolvedId.ToJson(_unresolved);
+                return reply;
+            }
             reply["candidates"] = new JArray(Candidates.Take(ObjectResolver.MaxCandidatesListed).Select(c => c.ToJson()));
             int omitted = Candidates.Count - ObjectResolver.MaxCandidatesListed;
             if (omitted > 0) reply["candidatesOmitted"] = omitted;

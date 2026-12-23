@@ -1,18 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cordyceps.Core.Canvas;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Cordyceps.Core
 {
-    /// <summary>One entry of a many-id call after resolution: an object id or a caller-facing error, never both.</summary>
+    /// <summary>One entry of a many-id call after resolution: an object id or why there is none, never both.</summary>
     public sealed class IdOutcome
     {
-        public IdOutcome(int index, string text, Guid? id, string error, int? duplicateOf)
+        public IdOutcome(int index, string text, Guid? id, LookupError failure, int? duplicateOf)
         {
             Index = index;
             Text = text;
             Id = id;
-            Error = error;
+            Failure = failure;
             DuplicateOf = duplicateOf;
         }
 
@@ -25,8 +28,11 @@ namespace Cordyceps.Core
         /// <summary>The resolved object; null when the entry failed.</summary>
         public Guid? Id { get; }
 
-        public string Error { get; }
-        public bool IsResolved => Error == null;
+        /// <summary>Why the entry failed, with the code and candidates of a refused name; null when it resolved.</summary>
+        public LookupError Failure { get; }
+
+        public string Error => Failure?.Message;
+        public bool IsResolved => Failure == null;
 
         /// <summary>The 0-based position of an earlier entry that resolved to the same object; null otherwise.</summary>
         public int? DuplicateOf { get; }
@@ -41,12 +47,12 @@ namespace Cordyceps.Core
     /// <summary>What an action that reports on each entry has to say: one result per entry, and the counts.</summary>
     public sealed class EntryReport
     {
-        public EntryReport(IReadOnlyList<object> results, int succeeded, IReadOnlyList<Guid> applied, string firstError)
+        public EntryReport(IReadOnlyList<object> results, int succeeded, IReadOnlyList<Guid> applied, LookupError firstFailure)
         {
             Results = results;
             Succeeded = succeeded;
             Applied = applied;
-            FirstError = firstError;
+            FirstFailure = firstFailure;
         }
 
         /// <summary>One serialisable result per entry, in the caller's order.</summary>
@@ -60,8 +66,11 @@ namespace Cordyceps.Core
         /// <summary>The objects acted on, each once, in the caller's order.</summary>
         public IReadOnlyList<Guid> Applied { get; }
 
+        /// <summary>Why the first failed entry failed; null when none did.</summary>
+        public LookupError FirstFailure { get; }
+
         /// <summary>The first failed entry's error; null when none failed.</summary>
-        public string FirstError { get; }
+        public string FirstError => FirstFailure?.Message;
     }
 
     /// <summary>
@@ -74,10 +83,10 @@ namespace Cordyceps.Core
     public static class IdBatch
     {
         /// <summary>
-        /// Resolve every text with <paramref name="resolve"/>, which returns either an id or an error.
+        /// Resolve every text with <paramref name="resolve"/>, which returns either an id or why there is none.
         /// Call this before the first mutation.
         /// </summary>
-        public static IReadOnlyList<IdOutcome> Collect(IReadOnlyList<string> texts, Func<string, (Guid? Id, string Error)> resolve)
+        public static IReadOnlyList<IdOutcome> Collect(IReadOnlyList<string> texts, Func<string, (Guid? Id, LookupError Error)> resolve)
         {
             if (resolve == null) throw new ArgumentNullException(nameof(resolve));
             var outcomes = new List<IdOutcome>();
@@ -86,7 +95,7 @@ namespace Cordyceps.Core
             {
                 var (id, error) = resolve(texts[i]);
                 if (error == null && !id.HasValue)
-                    error = "Component not found";
+                    error = LookupError.Named(LookupCode.UnknownObject, "Component not found");
                 if (error != null)
                 {
                     outcomes.Add(new IdOutcome(i, texts[i], null, error, null));
@@ -103,14 +112,17 @@ namespace Cordyceps.Core
 
         /// <summary>
         /// For an all-or-nothing action: null when every entry resolved, else one message naming every
-        /// entry that did not, by position and text, and saying that nothing was changed.
+        /// entry that did not, by position and text, and saying that nothing was changed. The reply's
+        /// <c>unresolved</c> has each one's own code and candidates.
         /// </summary>
-        public static string AllOrNothingError(IReadOnlyList<IdOutcome> outcomes, string field)
+        public static LookupError AllOrNothingError(IReadOnlyList<IdOutcome> outcomes, string field)
         {
             var failed = (outcomes ?? Array.Empty<IdOutcome>()).Where(o => !o.IsResolved).ToList();
             if (failed.Count == 0) return null;
             var parts = failed.Select(o => $"{field}[{o.Index}] '{o.Text}': {o.Error}");
-            return $"Nothing was changed: {failed.Count} of {outcomes.Count} {field} did not resolve. {string.Join("; ", parts)}";
+            return LookupError.Several(
+                $"Nothing was changed: {failed.Count} of {outcomes.Count} {field} did not resolve. {string.Join("; ", parts)}",
+                failed.Select(o => new UnresolvedId(o.Index, o.Text, o.Failure)).ToList());
         }
 
         /// <summary>
@@ -127,7 +139,7 @@ namespace Cordyceps.Core
             if (string.IsNullOrEmpty(reason)) throw new ArgumentException("a reason is required", nameof(reason));
             return (outcomes ?? Array.Empty<IdOutcome>())
                 .Select(o => o.DuplicateOf.HasValue && o.IsResolved
-                    ? new IdOutcome(o.Index, o.Text, null, $"{o.Note}: {reason}", o.DuplicateOf)
+                    ? new IdOutcome(o.Index, o.Text, null, LookupError.Plain($"{o.Note}: {reason}"), o.DuplicateOf)
                     : o)
                 .ToList();
         }
@@ -147,7 +159,8 @@ namespace Cordyceps.Core
         /// report each as <c>{id, success}</c>. An unresolved entry reports its error; a repeat
         /// reports what happened to the first entry for the object, with a note; every other entry
         /// is handed to <paramref name="act"/>, which returns null once it has acted or why it
-        /// cannot. A failure echoes the caller's text; a success names the resolved id.
+        /// cannot. A failure echoes the caller's text; a success names the resolved id. A refused name
+        /// has its code and candidates on its entry; any other failure has the error alone.
         /// </summary>
         public static EntryReport ReportChanges(IReadOnlyList<IdOutcome> outcomes, string repeatFailure,
             Func<IdOutcome, string> act)
@@ -160,8 +173,30 @@ namespace Cordyceps.Core
                     var error = act(outcome);
                     return error == null ? (new { id = outcome.Id.Value.ToString(), success = true }, null) : ((object)null, error);
                 },
-                (text, error) => new { id = text, success = false, error },
+                text => new JObject { ["id"] = text, ["success"] = false },
                 repeatFailure);
+        }
+
+        /// <summary>
+        /// The reply of <c>delete</c>. One id answers with what became of it, a refused name's code
+        /// and candidates included; several answer with one result each.
+        /// </summary>
+        public static string DeleteReply(EntryReport report)
+        {
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            var deletedIds = report.Applied.Select(g => g.ToString()).ToList();
+            if (report.Results.Count == 1)
+            {
+                var reply = new JObject
+                {
+                    ["success"] = report.Succeeded == 1,
+                    ["deleted"] = deletedIds.FirstOrDefault(),
+                    ["error"] = report.FirstError
+                };
+                report.FirstFailure?.AddTo(reply);
+                return reply.ToString(Formatting.None);
+            }
+            return JsonConvert.SerializeObject(new { success = report.Failed == 0, total = report.Results.Count, succeeded = report.Succeeded, failed = report.Failed, deletedIds, results = report.Results });
         }
 
         /// <summary>
@@ -180,33 +215,40 @@ namespace Cordyceps.Core
                     var (x, y, error) = act(outcome);
                     return error == null ? (new { success = true, id = outcome.Id.Value.ToString(), x, y }, null) : ((object)null, error);
                 },
-                (text, error) => new { success = false, id = text, error },
+                text => new JObject { ["success"] = false, ["id"] = text },
                 repeatFailure: null); // no repeat reaches the walk as one: each is already a failed entry
         }
 
-        /// <summary>The one loop over resolved entries: unresolved, repeat of an earlier entry, act.</summary>
+        /// <summary>
+        /// The one loop over resolved entries: unresolved, repeat of an earlier entry, act.
+        /// <paramref name="failed"/> starts a failed entry; its error, and a refused name's code and
+        /// candidates, are added here.
+        /// </summary>
         private static EntryReport Walk(IReadOnlyList<IdOutcome> outcomes,
             Func<IdOutcome, (object Result, string Error)> act,
-            Func<string, string, object> failure,
+            Func<string, JObject> failed,
             string repeatFailure)
         {
             var results = new List<object>();
             var applied = new List<Guid>();
             var done = new HashSet<Guid>();
             int succeeded = 0;
-            string firstError = null;
+            LookupError firstFailure = null;
 
-            void Fail(object result, string error)
+            JObject Fail(string text, LookupError error)
             {
-                results.Add(result);
-                firstError ??= error;
+                var result = failed(text);
+                result["error"] = error.Message;
+                results.Add(error.AddTo(result));
+                firstFailure ??= error;
+                return result;
             }
 
             foreach (var outcome in outcomes ?? Array.Empty<IdOutcome>())
             {
                 if (!outcome.IsResolved)
                 {
-                    Fail(failure(outcome.Text, outcome.Error), outcome.Error);
+                    Fail(outcome.Text, outcome.Failure);
                 }
                 else if (!outcome.ActOn)
                 {
@@ -218,8 +260,7 @@ namespace Cordyceps.Core
                     }
                     else
                     {
-                        var error = $"{outcome.Note}, {repeatFailure}";
-                        Fail(new { id = outcome.Text, success = false, error, note = outcome.Note }, error);
+                        Fail(outcome.Text, LookupError.Plain($"{outcome.Note}, {repeatFailure}"))["note"] = outcome.Note;
                     }
                 }
                 else
@@ -227,7 +268,7 @@ namespace Cordyceps.Core
                     var (result, error) = act(outcome);
                     if (error != null)
                     {
-                        Fail(failure(outcome.Text, error), error);
+                        Fail(outcome.Text, LookupError.Plain(error));
                         continue;
                     }
                     results.Add(result);
@@ -236,7 +277,7 @@ namespace Cordyceps.Core
                     applied.Add(outcome.Id.Value);
                 }
             }
-            return new EntryReport(results, succeeded, applied, firstError);
+            return new EntryReport(results, succeeded, applied, firstFailure);
         }
 
         /// <summary>Why a move cannot take an object that has no canvas attributes.</summary>

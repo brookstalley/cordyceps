@@ -300,6 +300,28 @@ namespace Cordyceps.Tests
             Is(groupError, "ambiguous_name", New1, New2);
         }
 
+        [Fact]
+        public void Outline_WithSeveralGroups_SaysWhichDidNotResolve_AndWithOneOfThem_AnswersForThatOne()
+        {
+            LookupError Refuse(string group)
+            {
+                Assert.True(OutlineRequest.TryParse(null, group, 0, out var req, out var parse), parse);
+                Assert.False(req.TryResolve(Canvas(), out _, out var error));
+                return error;
+            }
+
+            var one = Refuse("[\"POST\"]");
+            Is(one, "unknown_object", Posts);
+
+            var several = Refuse("[\"POSTS\", \"Group\", \"POST\"]").ToReply();
+            Assert.Equal("unresolved_ids", (string)several["code"]);
+            Assert.Null(several["candidates"]);
+            Assert.Equal(new[] { 1, 2 }, several["unresolved"].Select(u => (int)u["index"]));
+            Assert.Equal(new[] { "Group", "POST" }, several["unresolved"].Select(u => (string)u["id"]));
+            Assert.Equal(new[] { "ambiguous_name", "unknown_object" }, several["unresolved"].Select(u => (string)u["code"]));
+            Assert.Equal(new[] { 2, 1 }, several["unresolved"].Select(u => u["candidates"].Count()));
+        }
+
         // ---- one vocabulary -----------------------------------------------------------------------
 
         [Fact]
