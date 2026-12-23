@@ -50,6 +50,22 @@ namespace Cordyceps.Tools.Unified
                         "solverEnabled is this document's own solver switch (gh_document(action='solver') sets it). solutionsLocked is Grasshopper's global switch: true when the solver is locked in Grasshopper (or Rhino is mid-command), which Cordyceps never changes. A solve runs only when solverEnabled is true and solutionsLocked is false."
                     }
                 },
+                ["target"] = new ActionInfo
+                {
+                    Name = "target",
+                    Description = "Pin your work to one Grasshopper document, so that a call made after the human switched tabs is refused instead of acting on another definition. Without id: show the pin, the focused document and every open document with its id",
+                    Optional = new[] { "id" },
+                    Example = "action='target' (list), then action='target', id='<document id>' (pin or move the pin), and action='target', id='none' when done (clear)",
+                    Tips = new[]
+                    {
+                        "Tools always work on the focused document. The pin never sends a call to a document that is not focused; it refuses the call, with an error naming the pinned and the focused document and what to do.",
+                        "Reply: {pinned, focused, callsAllowed, documents: [{id, name, filePath, focused, pinned}], note}. callsAllowed is there while a pin is set; note is there while calls would be refused.",
+                        "id is a full document id from this list, or 'none'. You may pin a document that is not focused: calls are refused until the human focuses its tab, which no tool can do.",
+                        "Refused while pinned elsewhere, reads included: every action that uses the canvas or a canvas object, and capture_viewport, which shows the focused definition's preview. Still answered: target, snapshots, capture_views, undo/redo and help here; gh_inspect connection, log, categories and docs; gh_canvas search; every rhino_* tool, since those act on the Rhino document.",
+                        "The pin is shared by every client and every Cordyceps component in this Rhino, and lasts until it is cleared or Rhino closes. It survives revert and a reconnect. Closing the document does not clear it: calls are refused until the file is opened again or the pin is moved or cleared.",
+                        "Two open documents can share an id (a Save As copy, or new documents made from a template file). An id that two open documents share cannot be pinned, and calls are refused while a copy of the pinned document is open."
+                    }
+                },
                 ["save"] = new ActionInfo
                 {
                     Name = "save",
@@ -202,7 +218,7 @@ namespace Cordyceps.Tools.Unified
             _context = context;
         }
 
-        [McpServerTool, Description("Document operations. Actions: info|save|clear|solver|recompute|undo|redo|snapshot|revert|snapshots|snapshot_delete|capture_canvas|capture_viewport|capture_region|capture_views|help")]
+        [McpServerTool, Description("Document operations. Actions: info|target|save|clear|solver|recompute|undo|redo|snapshot|revert|snapshots|snapshot_delete|capture_canvas|capture_viewport|capture_region|capture_views|help")]
         public string GhDocument(
             [Description("Action to perform")] string action,
             [Description("File path for save/capture")] string path = null,
@@ -219,7 +235,8 @@ namespace Cordyceps.Tools.Unified
             [Description("Region yMin")] double yMin = double.NaN,
             [Description("Region xMax")] double xMax = double.NaN,
             [Description("Region yMax")] double yMax = double.NaN,
-            [Description("recompute, solver (enabled=true) and revert: seconds to wait for the solve, 1-300 (default 30)")] string timeout = null)
+            [Description("recompute, solver (enabled=true) and revert: seconds to wait for the solve, 1-300 (default 30)")] string timeout = null,
+            [Description("target only: full id of the open document to pin your work to, or 'none' to clear the pin (omit to list the open documents)")] string id = null)
         {
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
@@ -242,12 +259,17 @@ namespace Cordyceps.Tools.Unified
                 ("yMin", double.IsNaN(yMin) ? null : (object)yMin),
                 ("xMax", double.IsNaN(xMax) ? null : (object)xMax),
                 ("yMax", double.IsNaN(yMax) ? null : (object)yMax),
-                ("timeout", timeout)
+                ("timeout", timeout),
+                ("id", id)
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
             if (validationError != null)
                 return validationError;
+
+            var misplacedId = DocumentTarget.MisplacedId(action, id);
+            if (misplacedId != null)
+                return ToolHelpers.ErrorResponse(misplacedId);
 
             // Parse enabled strictly for solver ('enabled' is required for it): an unrecognized
             // string must be a validation error, not silently coerced to false.
@@ -270,6 +292,7 @@ namespace Cordyceps.Tools.Unified
             return action.ToLowerInvariant() switch
             {
                 "info" => ActionInfo(),
+                "target" => ActionTarget(id),
                 "save" => ActionSave(path),
                 "clear" => ActionClear(),
                 "solver" => ActionSolver(enabledBool, timeoutSeconds),
@@ -317,6 +340,31 @@ namespace Cordyceps.Tools.Unified
                     // This document's snapshots: the only ones revert can use here.
                     snapshotCount = _snapshots.NamesFor(doc.DocumentID).Count
                 });
+            });
+        }
+
+        /// <summary>
+        /// Read, set, move or clear the document pin (rules: <see cref="DocumentTarget"/>). The pin
+        /// never refuses this action: it is the way out of one.
+        /// </summary>
+        private string ActionTarget(string id)
+        {
+            return _context.ExecuteOnUiThread(() =>
+            {
+                var open = _context.OpenDocuments(out var focused);
+                var before = DocumentPin.Shared.Current;
+
+                var error = DocumentTarget.Apply(DocumentPin.Shared, id, open);
+                if (error != null)
+                    return ToolHelpers.ErrorResponse(error);
+
+                // Every client in this Rhino shares the pin, so a change is logged for whoever
+                // later wonders why calls are refused.
+                var pinned = DocumentPin.Shared.Current;
+                if (pinned?.Id != before?.Id)
+                    DebugLog.WriteLine($"Document pin: {before?.ToString() ?? "none"} -> {pinned?.ToString() ?? "none"}", "INFO", 0);
+
+                return DocumentTarget.Reply(pinned, focused, open);
             });
         }
 

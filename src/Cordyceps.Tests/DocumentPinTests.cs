@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Cordyceps.Tests
@@ -134,6 +135,175 @@ namespace Cordyceps.Tests
         public void Pin_CannotBeSetToNothing()
         {
             Assert.Throws<ArgumentNullException>(() => new DocumentPin().Set(null));
+        }
+
+        // --- gh_document(action='target') ---
+
+        private static readonly DocumentRef[] BothOpen = { Wall, Roof };
+
+        private static DocumentPin PinnedTo(DocumentRef document)
+        {
+            var pin = new DocumentPin();
+            pin.Set(document);
+            return pin;
+        }
+
+        [Fact]
+        public void Target_WithoutAnId_ReadsAndChangesNothing()
+        {
+            var pin = PinnedTo(Wall);
+            Assert.Null(DocumentTarget.Apply(pin, null, BothOpen));
+            Assert.Same(Wall, pin.Current);
+        }
+
+        [Fact]
+        public void Target_WithAnOpenDocumentsId_SetsThenMovesThePin()
+        {
+            var pin = new DocumentPin();
+            Assert.Null(DocumentTarget.Apply(pin, Wall.Id.ToString(), BothOpen));
+            Assert.Same(Wall, pin.Current);
+            Assert.Null(DocumentTarget.Apply(pin, $" {Roof.Id.ToString().ToUpperInvariant()} ", BothOpen));
+            Assert.Same(Roof, pin.Current);
+        }
+
+        [Theory]
+        [InlineData("none")]
+        [InlineData("None")]
+        public void Target_None_Clears_EvenWithNothingOpen(string word)
+        {
+            var pin = PinnedTo(Wall);
+            Assert.Null(DocumentTarget.Apply(pin, word, Array.Empty<DocumentRef>()));
+            Assert.Null(pin.Current);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("wall-study")]
+        [InlineData("aaaaaaaa")]
+        [InlineData("cccccccc-0000-0000-0000-000000000003")]
+        public void Target_AnIdThatNamesNoOpenDocument_IsAnError_AndLeavesThePin(string id)
+        {
+            var pin = PinnedTo(Wall);
+
+            var error = DocumentTarget.Apply(pin, id, BothOpen);
+
+            Assert.Contains("The pin was not changed", error);
+            Assert.Contains(Roof.ToString(), error);
+            Assert.Same(Wall, pin.Current);
+        }
+
+        [Fact]
+        public void Target_AnIdTwoOpenDocumentsShare_IsAnError_AndLeavesThePin()
+        {
+            var pin = PinnedTo(Roof);
+            var copy = new DocumentRef(Wall.Id, "wall-study-copy");
+
+            var error = DocumentTarget.Apply(pin, Wall.Id.ToString(), new[] { Wall, copy, Roof });
+
+            Assert.Contains("'wall-study', 'wall-study-copy'", error);
+            Assert.Contains("The pin was not changed", error);
+            Assert.Same(Roof, pin.Current);
+        }
+
+        [Fact]
+        public void TargetReply_WithoutAPin_ListsTheOpenDocuments()
+        {
+            var reply = JObject.Parse(DocumentTarget.Reply(null, Roof, new[] { Wall, Roof, new DocumentRef(Guid.NewGuid(), "unnamed*") }));
+
+            Assert.True((bool)reply["success"]);
+            Assert.Equal(JTokenType.Null, reply["pinned"].Type);
+            Assert.Equal(Roof.Id.ToString(), (string)reply["focused"]["id"]);
+            Assert.Null(reply["callsAllowed"]);
+            Assert.Null(reply["note"]);
+            Assert.Equal(new[] { "wall-study", "roof", "unnamed" }, reply["documents"].Select(d => (string)d["name"]));
+            Assert.Equal(new[] { false, true, false }, reply["documents"].Select(d => (bool)d["focused"]));
+            Assert.Equal("/work/roof.gh", (string)reply["documents"][1]["filePath"]);
+            Assert.Null(reply["documents"][2]["filePath"]);
+        }
+
+        [Fact]
+        public void TargetReply_SaysWhetherCallsAreAllowedNow()
+        {
+            var matching = JObject.Parse(DocumentTarget.Reply(Wall, Wall, BothOpen));
+            Assert.True((bool)matching["callsAllowed"]);
+            Assert.Null(matching["note"]);
+            Assert.Equal(new[] { true, false }, matching["documents"].Select(d => (bool)d["pinned"]));
+
+            var elsewhere = JObject.Parse(DocumentTarget.Reply(Wall, Roof, BothOpen));
+            Assert.True((bool)elsewhere["success"]);
+            Assert.False((bool)elsewhere["callsAllowed"]);
+            Assert.Contains("focus the 'wall-study' tab", (string)elsewhere["note"]);
+        }
+
+        [Fact]
+        public void TargetReply_MarksOneOfTwoCopiesAsFocused()
+        {
+            var copy = new DocumentRef(Wall.Id, Wall.Name, Wall.FilePath);
+            var reply = JObject.Parse(DocumentTarget.Reply(null, copy, new[] { Wall, copy }));
+            Assert.Equal(new[] { false, true }, reply["documents"].Select(d => (bool)d["focused"]));
+        }
+
+        [Theory]
+        [InlineData("revert")]
+        [InlineData("SAVE")]
+        [InlineData("info")]
+        public void AnIdOnAnotherAction_IsRefused_NotIgnored(string action)
+        {
+            var error = DocumentTarget.MisplacedId(action, Wall.Id.ToString());
+            Assert.Contains("only for action='target'", error);
+            Assert.Contains("nothing was run", error);
+            Assert.NotNull(DocumentTarget.MisplacedId(action, ""));
+        }
+
+        [Fact]
+        public void AnIdOnTarget_OrNoId_IsFine()
+        {
+            Assert.Null(DocumentTarget.MisplacedId("Target", Wall.Id.ToString()));
+            Assert.Null(DocumentTarget.MisplacedId("revert", null));
+        }
+
+        // --- the liveness probe ---
+
+        private static HostStatus Focus(DocumentRef document, bool heartbeat = true) => new HostStatus
+        {
+            DocumentId = document?.Id,
+            DocumentName = document?.Name,
+            LastHeartbeatUtc = heartbeat ? DateTime.UtcNow : (DateTime?)null,
+        };
+
+        private static JToken ProbeTarget(DocumentRef pinned, HostStatus status) =>
+            JObject.Parse(StatusEnvelope.ProbeResult(status, DocumentTarget.ProbeField(pinned, status)))["grasshopper"]["target"];
+
+        [Fact]
+        public void Probe_WithoutAPin_IsUnchanged()
+        {
+            var status = Focus(Wall);
+            Assert.Equal(StatusEnvelope.ProbeResult(status),
+                StatusEnvelope.ProbeResult(status, DocumentTarget.ProbeField(null, status)));
+        }
+
+        [Fact]
+        public void Probe_ReportsThePin_AndWhetherTheFocusedDocumentMatches()
+        {
+            var match = ProbeTarget(Wall, Focus(Wall));
+            Assert.Equal(Wall.Id.ToString(), (string)match["id"]);
+            Assert.Equal("wall-study", (string)match["name"]);
+            Assert.True((bool)match["focused_matches"]);
+            Assert.Null(match["hint"]);
+
+            var mismatch = ProbeTarget(Wall, Focus(Roof));
+            Assert.False((bool)mismatch["focused_matches"]);
+            Assert.Contains("id='none'", (string)mismatch["hint"]);
+
+            Assert.False((bool)ProbeTarget(Wall, Focus(null))["focused_matches"]);
+        }
+
+        [Fact]
+        public void Probe_BeforeTheFirstHeartbeat_DoesNotCallItAMismatch()
+        {
+            var target = ProbeTarget(Wall, Focus(null, heartbeat: false));
+            Assert.Equal(JTokenType.Null, target["focused_matches"].Type);
+            Assert.Null(target["hint"]);
         }
     }
 }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Cordyceps.Core
 {
@@ -106,6 +108,127 @@ namespace Cordyceps.Core
                 + $"{recover}; or {move}; or {ClearHint}.";
         }
 
-        private const string ClearHint = "clear the pin with gh_document(action='target', id='none')";
+        internal const string ClearHint = "clear the pin with gh_document(action='target', id='none')";
+    }
+
+    /// <summary>
+    /// <c>gh_document(action='target')</c>: reads, sets, moves and clears the pin, and describes it.
+    /// Host-free; the tool passes in the open documents. This action is never refused by the pin,
+    /// so an agent can always get out of one.
+    /// </summary>
+    public static class DocumentTarget
+    {
+        /// <summary>The <c>id</c> that clears the pin.</summary>
+        public const string ClearWord = "none";
+
+        /// <summary>
+        /// Act on the caller's <paramref name="id"/>: null only reads, <see cref="ClearWord"/>
+        /// clears, and an open document's full id sets or moves the pin. Returns the error, or null.
+        /// On an error the pin is as it was.
+        ///
+        /// <para>There is no way to pin "whatever is focused": the focus can change between the
+        /// agent's last read and this call, which is the accident the pin is for.</para>
+        /// </summary>
+        public static string Apply(DocumentPin pin, string id, IReadOnlyList<DocumentRef> open)
+        {
+            if (id == null) return null;
+
+            var text = id.Trim();
+            if (string.Equals(text, ClearWord, StringComparison.OrdinalIgnoreCase))
+            {
+                pin.Clear();
+                return null;
+            }
+
+            if (!Guid.TryParse(text, out var guid))
+                return $"Invalid document id: '{id}'. Pass the full id of an open document, or '{ClearWord}' to clear the pin. "
+                    + $"The pin was not changed. {OpenList(open)}";
+
+            var matches = open.Where(d => d.Id == guid).ToList();
+            if (matches.Count == 0)
+                return $"No open document has the id {guid}. The pin was not changed. {OpenList(open)}";
+            if (matches.Count > 1)
+                return $"{matches.Count} open documents have the id {guid} ({string.Join(", ", matches.Select(d => $"'{d.Name}'"))}): "
+                    + "a copy of a definition keeps its id, so a pin could not tell which one is meant. "
+                    + "The pin was not changed. Ask the human to close the others first.";
+
+            pin.Set(matches[0]);
+            return null;
+        }
+
+        /// <summary>
+        /// The action's reply: the pin, the focused document and every open document.
+        /// <paramref name="focused"/> is the entry of <paramref name="open"/> on the canvas, or null.
+        /// While calls would be refused, <c>note</c> says why and what to do.
+        /// </summary>
+        public static string Reply(DocumentRef pinned, DocumentRef focused, IReadOnlyList<DocumentRef> open)
+        {
+            var reply = new JObject
+            {
+                ["success"] = true,
+                ["pinned"] = pinned == null ? JValue.CreateNull() : Identity(pinned),
+                ["focused"] = focused == null ? JValue.CreateNull() : Identity(focused),
+            };
+
+            var refusal = DocumentPinRule.Refusal(pinned, focused, () => open);
+            if (pinned != null)
+                reply["callsAllowed"] = refusal == null;
+
+            reply["documents"] = new JArray(open.Select(d =>
+            {
+                var entry = Identity(d);
+                if (d.FilePath != null) entry["filePath"] = d.FilePath;
+                // By reference: copies share an id, and only one of them is on the canvas.
+                entry["focused"] = ReferenceEquals(d, focused);
+                entry["pinned"] = pinned != null && d.Id == pinned.Id;
+                return entry;
+            }));
+
+            if (refusal != null)
+                reply["note"] = "The pin is set, and until this is put right a call that uses a Grasshopper document answers: " + refusal;
+            return reply.ToString(Formatting.None);
+        }
+
+        /// <summary>
+        /// The error for an <c>id</c> given to another <c>gh_document</c> action, or null. Those
+        /// actions work on the focused document; ignoring the id would let <c>revert</c> with
+        /// one document's id replace another.
+        /// </summary>
+        public static string MisplacedId(string action, string id) =>
+            id == null || string.Equals(action, "target", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : $"'id' is only for action='target'. '{action}' works on the focused document and cannot be given another; nothing was run. "
+                  + $"To be sure which document that is, pin it first: gh_document(action='target', id='...').";
+
+        /// <summary>
+        /// What the liveness probe says about the pin; null when nothing is pinned. Reads the cached
+        /// status only, so it answers while the UI thread is stuck, and is up to a heartbeat old.
+        /// </summary>
+        public static JObject ProbeField(DocumentRef pinned, HostStatus status)
+        {
+            if (pinned == null || status == null) return null;
+
+            // Before the first heartbeat nothing is known about the focus, which is not a mismatch.
+            bool? matches = status.LastHeartbeatUtc == null ? (bool?)null : status.DocumentId == pinned.Id;
+            var field = new JObject
+            {
+                ["name"] = pinned.Name,
+                ["id"] = pinned.Id.ToString(),
+                ["focused_matches"] = matches,
+            };
+            if (matches == false)
+                field["hint"] = "Calls that use a Grasshopper document are refused: the pinned document is not the focused one. "
+                    + "gh_document(action='target') lists the open documents; focus the pinned one, move the pin, or " + DocumentPinRule.ClearHint + ".";
+            return field;
+        }
+
+        private static JObject Identity(DocumentRef document) => new JObject
+        {
+            ["id"] = document.Id.ToString(),
+            ["name"] = document.Name,
+        };
+
+        private static string OpenList(IReadOnlyList<DocumentRef> open) =>
+            open.Count == 0 ? "No Grasshopper document is open." : $"Open documents: {string.Join(", ", open)}.";
     }
 }

@@ -162,7 +162,64 @@ Closes #46.
   `src/Cordyceps/McpServer.cs`, `src/Cordyceps/Knowledge/GettingStartedGuide.md`,
   `src/Cordyceps/Knowledge/CommonErrorsGuide.md`, `README.md`, `docs/architecture.md`,
   `.prawduct/artifacts/api-contract.md`, `.prawduct/artifacts/architecture.md`,
-  `.prawduct/artifacts/data-model.md`, `.prawduct/changes/document-target.md`.
+  `.prawduct/artifacts/data-model.md`, `.prawduct/artifacts/observability-strategy.md`,
+  `.prawduct/changes/document-target.md`.
 
 Done when: the tests pass, every surface that says tools follow the focused tab also names the pin,
 and the live check is written under "Held for the wave records commit".
+
+## Held for the wave records commit
+
+Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
+`.prawduct/operator-verification.md`. Several PRs of one wave appending to those two files at once
+collide at merge, so the coordinator applies every track's entries in one records commit after the
+wave merges.
+
+### `CHANGELOG.md`, under `[Unreleased]`
+
+**Added**
+
+- **`gh_document(action='target')`: pin an agent's work to one definition** - Tools work on whichever canvas tab is focused, so after a tab switch an agent's next call could edit another definition, with only `status.document` to show it. `target` lists the open documents with their ids; `id='<document id>'` pins one, `id='none'` clears it. While another document is focused, every call that reads or changes a Grasshopper document is refused, and the error names both documents and says what to do. The pin never sends a call to an unfocused tab, which Grasshopper would not solve. It is shared by every client in that Rhino, survives `revert` and a reconnect, and stays set when the document is closed. The `rhino_*` tools are not affected. `gh_inspect(action='connection')` shows the pin as `grasshopper.target`. Nothing changes until a pin is set ([#46](https://github.com/brookstalley/cordyceps/issues/46)).
+
+### `.prawduct/operator-verification.md`
+
+## VRF-NNN — document-target Chunks 01–02 — a pinned agent is refused on another definition
+
+**Status:** pending
+**Added:** 2026-12-22 (document-target)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use two definitions saved to
+disk, A.gh and B.gh, each with a slider, a component with a visible preview, and **its own Cordyceps
+component on the default port**. The client reconnects on its next call after a tab switch.
+
+**Why this needs a human:** the rule, the replies and the source guard are tested without Rhino. That a
+tab switch hands the port to the other definition's bridge, that `DocumentID` survives a revert and a
+reopen, and that a "Save As" copy shares it, were read from decompiled Grasshopper and not run.
+
+**Verify:**
+
+1. **The hazard, unpinned:** focus A, call `gh_document(action='info')`; focus B, call it again. The
+   second succeeds and names B. If it fails to connect instead, record that: the silent case this pin
+   is for did not occur.
+2. **Pin:** focus A. `gh_document(action='target')` lists A and B with different ids, A `focused: true`,
+   `pinned: null`. Then `target` with A's id: `callsAllowed: true`. `gh_canvas(action='outline')` works.
+3. **Refused:** focus B. Each of these is refused with an error naming A and B, and B is unchanged:
+   `gh_canvas` `outline`, `add`, `zoom`, `view`; `gh_wire` `list`; `gh_script` `get`; `gh_inspect`
+   `status`; `gh_document` `info`, `save`, `clear`, `recompute`, `snapshot`, `capture_canvas`,
+   `capture_region`, `capture_viewport`. No file is written by `save` or the captures.
+4. **Still answered with B focused:** `gh_inspect(action='connection')` has `grasshopper.target` with
+   `focused_matches: false` and a hint (allow a second after the switch); `gh_document(action='snapshots')`,
+   `gh_canvas(action='search')` and `rhino_scene(action='layers')` succeed.
+5. **Back to A:** focus A. The same calls work again without touching the pin, and
+   `focused_matches: true`.
+6. **Revert keeps the pin:** in A, `snapshot`, move the slider, `revert`. The next call is not refused.
+   (The revert's own reply may be lost: #121.)
+7. **Close and reopen:** close A. A call is refused with "which is not open". Open A.gh again: calls
+   work with the pin untouched.
+8. **A copy:** duplicate A.gh in the file manager and open the copy beside A. Calls are refused with
+   "2 open documents have that id", whichever of the two is focused, and `target` with that id is
+   refused. Close the copy: calls work.
+9. **Cluster editor:** with A pinned, open a cluster in A for editing. If a bridge still answers, calls are
+   refused and name the cluster's document. Record whether the connection drops instead.
+10. **Move and clear:** `target` with B's id while A is focused answers `callsAllowed: false` with a
+    `note`; focus B and calls work. `target` with `id='none'`: `pinned: null`, and calls follow the tab
+    again. `gh_inspect(action='log')` shows a `Document pin:` line for each change.

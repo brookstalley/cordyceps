@@ -188,7 +188,7 @@ namespace Cordyceps.Core
         /// </summary>
         internal bool TryCheckPin(out string error)
         {
-            error = DocumentPinRule.Refusal(DocumentPin.Shared.Current, Describe(FocusedDocumentIgnoringPin()), OpenDocuments);
+            error = DocumentPinRule.Refusal(DocumentPin.Shared.Current, Describe(FocusedDocumentIgnoringPin()), () => OpenDocuments(out _));
             return error == null;
         }
 
@@ -200,9 +200,11 @@ namespace Cordyceps.Core
 
         /// <summary>
         /// Every open document, one entry each even when two share an id. The focused one is added
-        /// when the document server does not list it. Must be called on the UI thread.
+        /// when the document server does not list it, and <paramref name="focusedEntry"/> is its entry
+        /// (null when none is focused). Reports only, so the pin is not asked. Must be called on the
+        /// UI thread.
         /// </summary>
-        internal IReadOnlyList<DocumentRef> OpenDocuments()
+        internal IReadOnlyList<DocumentRef> OpenDocuments(out DocumentRef focusedEntry)
         {
             var documents = Instances.DocumentServer is IEnumerable<GH_Document> server
                 ? server.Where(d => d != null).ToList()
@@ -210,7 +212,10 @@ namespace Cordyceps.Core
             var focused = FocusedDocumentIgnoringPin();
             if (focused != null && !documents.Any(d => ReferenceEquals(d, focused)))
                 documents.Add(focused);
-            return documents.Select(Describe).ToList();
+
+            var entries = documents.Select(Describe).ToList();
+            focusedEntry = focused == null ? null : entries[documents.FindIndex(d => ReferenceEquals(d, focused))];
+            return entries;
         }
 
         /// <summary>A document as the pin sees it; null for none.</summary>

@@ -120,10 +120,14 @@ namespace Cordyceps.Core
         /// The tool result for a deliberate liveness probe: <c>success:true</c> plus the full
         /// three-layer block. Always a success, however unhealthy the host is — the probe's job is
         /// to <em>report</em> a wedged host, so reporting one is the probe working, not failing.
+        /// <paramref name="target"/>, when given, is the document pin
+        /// (<see cref="DocumentTarget.ProbeField"/>) and goes beside the focused document.
         /// </summary>
-        public static string ProbeResult(HostStatus status)
+        public static string ProbeResult(HostStatus status, JObject target = null)
         {
             var payload = ToFullJson(status) ?? new JObject();
+            if (target != null && payload["grasshopper"] is JObject grasshopper)
+                grasshopper["target"] = target;
             payload.AddFirst(new JProperty("success", true));
             return payload.ToString(Formatting.None);
         }

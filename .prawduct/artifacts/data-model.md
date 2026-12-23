@@ -22,7 +22,7 @@ that consumers depend on, so they get the most care below.
 
 | Entity | Owner | How Cordyceps names it on the wire |
 |---|---|---|
-| Grasshopper document (`GH_Document`) | Grasshopper / the human | Implicitly: the **focused canvas tab**. Every reply's `status.document` names the `.gh` file the call acted on |
+| Grasshopper document (`GH_Document`) | Grasshopper / the human | Implicitly: the **focused canvas tab**. Every reply's `status.document` names the `.gh` file the call acted on. Only `gh_document(action='target')` takes a document by id (`DocumentID`), to pin work to it |
 | Canvas object (component, parameter, slider, panel, scribble…) | Grasshopper | GUID, 8+ hex GUID prefix, or unique case-sensitive nickname. One resolver: `Core/Canvas/ObjectResolver.cs` |
 | Group | Grasshopper | Exact name, GUID or prefix, in the Groups scope only (a group name is never an object id) |
 | Port (component input/output) | the component | 0-based index, or exact name or nickname (case ignored only when that leaves one match). A free-floating parameter is its own single port: no spec, `0`, or its own name or nickname, and nothing else. `Core/ParamSpecLookup.cs` |
@@ -35,6 +35,7 @@ that consumers depend on, so they get the most care below.
 | Entity | Fields | Bound | Lives in |
 |---|---|---|---|
 | **Snapshot** | key (`documentId`, `name`): the document's Grasshopper `DocumentID` and a string; `documentName` (display name when taken), `data` (binary `GH_Archive` of a whole document), `createdAtUtc`, `sizeBytes` | 20 across all documents, oldest evicted first whichever document holds it; evictions reported in the reply and the log | `Core/SnapshotStore.cs`, one static store per Rhino process |
+| **Document pin** | `id` (the document's `DocumentID`), `name` and `filePath` when pinned | 0 or 1 per Rhino process, shared by every client and server | `Core/DocumentPin.cs` |
 | **Log entry** | `timestamp`, `level` (INFO/WARN/ERROR/DEBUG), `message` | 500, ring buffer | `Core/LogBuffer.cs` via `Core/DebugLog.cs` |
 | **Document solve state** | `documentId`, `documentName`, solving since, depth, last finished solve, aborted | one per watched document | `Core/SolverState.cs` |
 | **Server state** | `ServerState` (Stopped / Starting / Running / Stopping / Failed), port, start error, command count, last command, in-flight count | one per server (per port) | `McpServer.cs`, `Core/ServerState.cs` |
@@ -96,6 +97,9 @@ document_closed`, plus `scheduled` for a solve an edit or `clear` started withou
   focused document's snapshots; a name held only by other documents is refused, naming them (#120).
   Two tabs can share a `DocumentID` (a "Save As" copy keeps it), and then a snapshot of one can be
   reverted into the other; both are the same definition's lineage, so that is accepted.
+- **A pin refuses, never redirects.** While a document is pinned, a call that uses a Grasshopper
+  document runs only when the focused document has the pinned id and no other open document shares
+  it. Closing the pinned document keeps the pin; only `target` moves or clears it (#46).
 - **Snapshots do not survive Rhino.** They are memory-only; a crash or restart loses all 20.
 
 ## Access Paths

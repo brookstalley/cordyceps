@@ -646,7 +646,7 @@ counts and problems in one call; then group='NAME' or id='NAME' for detail (gh:/
 UNIFIED TOOLS (use action='help' for details):
 - gh_canvas: add, delete, move, rename, find, search, list, outline, info, bounds, validate, constant, bake, zoom, view, get, set, config, preview, enable, group_create, group_delete, group_add, group_remove, group_list, group_rename, group_color, group_move, zoomable, modifier
 - gh_wire: connect, disconnect, list, clear, validate
-- gh_document: info (solverEnabled, solutionsLocked), save, clear, solver, recompute (waits up to timeout=1-300s, default 30, and reports solve.state: completed | aborted | over_budget | not_started | solver_disabled | solutions_locked | not_watched | document_closed; rejected while a solution is running), undo, redo (not callable by agents: a human uses Ctrl+Z; you use snapshot/revert), snapshot, revert, snapshots, snapshot_delete (a snapshot belongs to the document it was taken of: revert and snapshot_delete use only the focused document's; max 20 kept across documents, oldest evicted), capture_canvas, capture_viewport, capture_region, capture_views
+- gh_document: info (solverEnabled, solutionsLocked), target (pin your work to one document), save, clear, solver, recompute (waits up to timeout=1-300s, default 30, and reports solve.state: completed | aborted | over_budget | not_started | solver_disabled | solutions_locked | not_watched | document_closed; rejected while a solution is running), undo, redo (not callable by agents: a human uses Ctrl+Z; you use snapshot/revert), snapshot, revert, snapshots, snapshot_delete (a snapshot belongs to the document it was taken of: revert and snapshot_delete use only the focused document's; max 20 kept across documents, oldest evicted), capture_canvas, capture_viewport, capture_region, capture_views
 - gh_script: get, set, configure, info (set/configure rebuild the component whenever they changed its source OR its ports, and every response reports rebuilt/verified — or names why neither happened; runScriptWarning = C# code that only defines RunScript and so runs nothing; gh_canvas zoomable on a script component rebuilds and reports the same way; compile errors surface on the component — check gh_inspect(action='status') after writing code)
 - gh_inspect: connection, status, outputs, trace, disconnected, geometry, log, tree (a data tree's shape without its data), reports, categories, docs
 - rhino_scene: objects, select, deselect, set_layer, set_name, layers, layer_create, layer_set, layer_delete, hide, show, delete, set_color, bbox, place_image, script
@@ -655,6 +655,8 @@ UNIFIED TOOLS (use action='help' for details):
 STATUS BLOCK: every tool response carries a compact ""status"" object — {document, ui, solving}, plus
 solving_since / modal_inferred / solving_document / hint when something is off. ""document"" is the
 .gh file the call acted on; check it, because tools follow whichever canvas tab the human focused.
+To be refused instead of following, pin the document: gh_document(action='target') lists the open
+ones, id='<document id>' pins one, id='none' clears. A refusal says how to proceed.
 ""solving_document"" appears only when a DIFFERENT open definition is the one holding the solver.
 
 BUSY IS NOT DEAD. If a call is slow or silent, call gh_inspect(action='connection') — it answers from

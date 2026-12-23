@@ -91,6 +91,8 @@ When something is off it also carries `solving_since`, `modal_inferred`, `solvin
 focused, so check it if results look like they belong to another file. `solving_document` appears
 only when a *different* open definition is the one holding the solver: all open definitions share
 the single Rhino UI thread, so a heavy solve in a file you are not touching still blocks you.
+To have calls refused after a tab switch instead of following it, pin the document with
+`gh_document(action='target')`.
 
 If a call is slow, times out, or returns nothing at all, call `gh_inspect(action='connection')`.
 It answers from cached state and never touches the Grasshopper document, so it replies even when
@@ -103,6 +105,7 @@ every other call is stuck.
 | `modal_inferred: true` | The UI thread is stuck with nothing solving — a modal dialog is open in Rhino | **Only a human can clear it.** Stop retrying and tell the user to check Rhino for a dialog |
 | `ui: "blocked"`, `solving: false`, no `modal_inferred`, hint "A Cordyceps operation…" | A Cordyceps call holds the UI thread (a bake, capture or save), which also keeps `modal_inferred` from seeing a dialog | **Wait.** Once the thread has been silent for more than a minute the hint says a dialog may be open; then ask a human to check Rhino |
 | `ui: "unknown"` | No heartbeat recorded yet (the component was just placed) | Retry in a second |
+| `grasshopper.target` with `focused_matches: false` | Work is pinned to a document that is not the focused one, so calls that use a Grasshopper document are refused. The host may be fine | See the "Cordyceps is pinned to" rows under [Other Errors](#other-errors) |
 
 `gh_document(action='recompute')` refuses while a solution is running — or while a modal dialog holds the UI thread — rather than queueing or
 blocking, and returns `success: false` with `solving: true` and `solving_since`. That is not a
@@ -235,6 +238,10 @@ Numeric parameters (e.g., `x`, `y`, `lens`, `wait`, `timeout`, `azimuth`) accept
 | "Unknown argument: 'x' (did you mean 'y'?). Valid parameters: …" (one wrong name) or "Unknown arguments: 'x' (did you mean 'y'?), 'z'. Valid parameters: …" (several) | An argument name is not a parameter of that tool. Names are exact and case-sensitive (`sourceid` is not `sourceId`). Nothing was run | Every unknown name is listed in one response with the closest valid parameter where one is near; fix the names and resend. When `arguments` is not a JSON object the error is "Invalid arguments: 'arguments' must be a JSON object…" instead |
 | "Component not found" / "No object named …" for the Cordyceps component | Cordyceps' own bridge component and the objects wired to it are hidden from every tool | Work with other components |
 | "No active document" | GH/Rhino not ready | Ensure document open, `gh_document(action='info')` |
+| "This call was not run. Cordyceps is pinned to 'A' (…), and the focused Grasshopper document is 'B' (…)" | Work is pinned to A (`gh_document(action='target')`), and the human focused another tab or opened a cluster editor. Nothing was read or changed | Ask the human to focus A. Move the pin (`id='<B's id>'`) only if B is what you should be working on. Clear it with `id='none'` |
+| "… pinned to 'A' (…), which is not open …" | The pinned document was closed. The pin is kept, so that your next call does not land on whatever tab Grasshopper moved to | Ask the human to open the file again (it keeps its id, so the pin fits at once), or move or clear the pin. An unsaved document that was closed is gone |
+| "… pinned to 'A' (…), but N open documents have that id" | A copy of A is open too. A "Save As" copy keeps the id, and so do new documents made from a Grasshopper template file | Ask the human to close the copy, or move or clear the pin |
+| "'id' is only for action='target'" (`gh_document`) | An `id` was given to another `gh_document` action, which always works on the focused document. Nothing was run | Drop `id`. To be sure which document is meant, pin it first |
 | "Snapshot 'v' was taken of 'A', not of 'B'" (`revert`, `snapshot_delete`) | A snapshot belongs to the document it was taken of, and a different document has focus | Ask the human to focus that document in Grasshopper, or take a snapshot of the focused one. `gh_document(action='snapshots')` shows each snapshot's `document` and `focused` |
 | "Snapshot not found: v. Snapshots of 'B': …" | No document holds that name (typo, deleted, or evicted under the 20-snapshot cap) | Use a name from the list; snapshot names are case-sensitive |
 | "No bakeable outputs" | Non-geometry component | Only geometry types can bake |

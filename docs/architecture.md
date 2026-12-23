@@ -93,7 +93,7 @@ Grasshopper tools:
   zoomable parameter management, per-parameter data modifiers (flatten/graft/simplify/reverse)
 - **GhWireTool** (`gh_wire`) - Connect/disconnect components, bulk wiring, validate connections
 - **GhDocumentTool** (`gh_document`) - Save, clear documents; snapshots; solver control; capture
-  canvas/viewport
+  canvas/viewport; pin work to one document (`target`)
 - **GhScriptTool** (`gh_script`) - Configure C#/Python script components
 - **GhInspectTool** (`gh_inspect`) - Non-blocking connection/liveness probe, component status,
   data-tree shape (`tree`), trace data flow, retrieve debug output
