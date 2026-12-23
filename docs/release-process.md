@@ -139,17 +139,24 @@ creates the GitHub Release (attaching the `.gha`), and pushes to yak.
 
 ### What each step does, in order
 
-**`prep`** (on `develop`): guards branch + clean tree → resolves the version → renames
-`CHANGELOG [Unreleased]` → bumps `csproj` + root `manifest.yml` → `dotnet build -c Release`
+**`prep`** (on `develop`): guards branch + clean tree → checks `HEAD` is `origin/develop`'s head →
+resolves the version → renames `CHANGELOG [Unreleased]` → bumps `csproj` + root `manifest.yml` → `dotnet build -c Release`
 (verifies the bumped version compiles; the `.gha` lands in the gitignored `releases/`) → commits
 `csproj`, `manifest.yml` and `CHANGELOG.md` as `Release vX.Y.Z` → pushes `develop` → opens the
 `develop → main` PR with the CHANGELOG section as the body.
 
 **`publish`** (on `main`, after the PR merged + pulled): guards branch + clean tree →
-verifies `main`'s csproj is at the version → checks that tag `vX.Y.Z` is free or already names this
-commit → `dotnet build -c Release` → prepares `dist/` (`.gha`, `manifest.yml`, `icon.png`) →
+checks `HEAD` is `origin/main`'s head → verifies `main`'s csproj is at the version → checks that
+tag `vX.Y.Z` is free or already names this commit → `dotnet build -c Release` → prepares `dist/` (`.gha`, `manifest.yml`, `icon.png`) →
 `yak build` → tags `vX.Y.Z` and pushes **only the tag** → `gh release create` (`.gha` + notes,
 `--latest`) → `yak push`.
+
+`prep` and `publish` fetch their branch from origin and stop unless `HEAD` is exactly its head,
+printing both commits; `--dry-run` does this too. A checkout behind origin needs `git pull`. One
+with commits of its own would release what was never merged (`prep` would push them to `develop`),
+so the refusal lists them. Look at them first and put any worth keeping on another branch
+(`git branch <name>`); only then `git reset --keep origin/<branch>`, which takes them off this one.
+`git pull` alone leaves them there. `prerelease` has no such rule, because it builds whichever commit you name.
 
 The tag check reads both origin and the local clone, and `--dry-run` runs it too. If `vX.Y.Z` names
 another commit, `publish` stops before building and prints both commits: attaching this build to
@@ -162,6 +169,12 @@ that Release rather than skipping it — `gh release upload --clobber` re-attach
 `gh release edit --latest --draft=false` publishes it if an interrupted run left a draft and
 re-marks it latest, and either failing aborts the run. Skipping would
 leave a Release with no asset, and the README's manual-install link resolves to that asset.
+
+A `publish` that stopped partway is finished by re-running it while `main` is unmoved. Once `main`
+has moved, that version is not finished: the later version contains everything in it, so publish
+that one. There is deliberately no flag to publish an older commit, because it would mark the older
+Release latest and point the README's download link at it. The runbook's "If `publish` stopped
+partway" lists what each failure leaves behind and what to do.
 
 `publish` builds rather than reusing whatever is in `releases/`, so the binary it ships to both
 GitHub and Yak is provably compiled from the commit being released, and a fresh clone of `main`
@@ -181,8 +194,8 @@ of the script in a throwaway copy of the repo layout, with an empty environment 
 holding only stub `git`, `gh`, `dotnet` and `yak` and a few text utilities. A command the stubs do
 not expect fails the case. The cases cover the points where a run has to stop: a failed build, no
 built `.gha`, an existing Release, a failed asset upload, a failed `--latest`, a failed tag push,
-and a version tag that names another commit. For `prerelease` they also cover that the build comes
-from the tagged commit, that it is never marked latest, and that nothing reaches Yak, `main` or a
+a version tag that names another commit, and a checkout that is not at its origin branch's head.
+For `prerelease` they also cover that the build comes from the tagged commit, that it is never marked latest, and that nothing reaches Yak, `main` or a
 tracked file.
 
 The script runs a command only when executed. Sourcing it defines its functions and does nothing
@@ -209,8 +222,9 @@ Pass one `--scope` per shipping fragment (its filename stem), or write
 `--scope`. Without either, the cut refuses with `no-release-plan`. For each shipping fragment it
 writes an entry tagged `release=vX.Y.Z` into `.prawduct/change-log-archive/YYYY-MM.md`, then
 removes the fragment. A fragment left out stays pending for the next release. The cut writes
-nothing on any refusal. Never hand-write a `release=` tag, because any value at all drops the
-scope out of `prawduct-hook check-releasability`'s pending set.
+nothing on any refusal. Never hand-write a `release=` tag: the cut writes it, and
+`prawduct-hook check-releasability` counts only the fragments as pending, so a tag added to
+`.prawduct/change-log.md` releases nothing.
 
 Then archive the build plans this release shipped:
 
