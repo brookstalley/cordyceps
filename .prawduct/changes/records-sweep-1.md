@@ -16,9 +16,10 @@ checks nobody was queued to run.
   slider bullet, and the strict-names bullet no longer says `Python 3 Script` creates the unified component.
 - `.prawduct/operator-verification.md` gains VRF-027 to VRF-036. VRF-006 is replaced, and VRF-018 items 5
   and 11 name the components the pins create now.
-- Three held texts were corrected against the merged code: a bulk Rhino call with one stale id
+- Held texts were corrected against the merged code: a bulk Rhino call with one stale id
   answers `success: false` (VRF-032 step 6); `target` with a shared id lists names, not files (VRF-036
-  step 8); and a bad base color on `material_create` keeps its older error text (CHANGELOG).
+  step 8); a bad base color on `material_create` keeps its older error text (CHANGELOG); and a slider reply
+  gives the fitted range and the stored value since the `expressions` track (VRF-027 steps 8 and 9).
 - `scripts/smoke/vrf_map.py` lists the new entries' steps. No check covers them yet, so every one is marked
   as left for a person.
 - Each plan's held section, and the one in the `release-followups` fragment, now says it was applied.
@@ -27,8 +28,8 @@ checks nobody was queued to run.
   failed in a worktree that was never restored. Without it, a pool run and a local fallback in such a
   worktree both passed the whole suite. testament serves none of this suite's results from its cache, so nothing is lost there.
 
-Not included: the two tracks of the sweep that had not merged (`feature/expressions`,
-`fix/canvas-followups`); their entries wait for the next records commit.
+Not included: the `expressions` track, which merged while this was being written, and
+`fix/canvas-followups`, which had not merged. Their entries wait for the next records commit.
 
 ## Consumer note
 none: records only; each track's own fragment holds its note

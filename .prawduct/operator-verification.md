@@ -1095,11 +1095,12 @@ members and the four actions' calls into the shared loop are host code that has 
    `changedCount` counting objects once. `delete ids=[x, x]` reports `succeeded:2` with one
    `deletedIds` entry. `move id=x x=10 y=10` replies `{success, id, x, y}`.
 8. **An inverted range and a long bound:** from a C# script component set a slider's
-   `Slider.Minimum` to 10 and `Slider.Maximum` to 1. `config value='3'` succeeds and its reply's
-   `value` is 1, the number the slider shows. On a slider whose maximum is 123456789.12345678,
+   `Slider.Minimum` to 10 and `Slider.Maximum` to 1. `config value='3'` succeeds. Expect Grasshopper to
+   raise the maximum to the minimum, so the reply has `min`, `max` and `value` 10 with `requested: "3"`
+   and a `note`; whatever the numbers, they match what the slider shows after a solve. On a slider whose maximum is 123456789.12345678,
    `config value='123456789.12345678'` is accepted.
 9. **Record, not pass or fail:** `add` a slider with `min=0, max=10, decimals=0, value='2.5'`: which
-   number does it hold? The reply carries no value today.
+   number does it hold? The reply's `value` must be that number, with `requested: "2.5"` and a `note`.
 
 ## VRF-028 — wire-ports Chunks 01–03 — connect refuses wires that cannot work, and every port spec is checked
 
