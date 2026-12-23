@@ -110,7 +110,7 @@ namespace Cordyceps.Tools.Unified
                         "Give exactly one of id (one object) or ids (a JSON array of 1-50 entries, each an id string or {\"id\": \"...\", \"param\": \"...\"} with no other keys).",
                         "param (only with id): one port, by name, nickname or 0-based index. Without it every port on the side is read.",
                         "side: 'output' (default) or 'input'. side='input' shows the tree as the component receives it; with no param, a note names inputs whose branch counts or paths differ.",
-                        "A parameter object (slider, panel, free parameter) has one tree, so param and side do not apply to it; its side reads 'parameter'.",
+                        "A parameter object (slider, panel, free parameter) has one tree, so side does not apply to it and its side reads 'parameter'. Omit param, or give 0 or the object's own name or nickname; any other param is an error.",
                         "limit: path groups per tree, 1-500 (default 20 when omitted or 0). An out-of-range value is an error, never adjusted.",
                         "paths are runs: '{0;0}..{0;9}: 1 each' is ten consecutive branches of one item; '{0;3}: 4' is one branch of four. items includes nulls; invalid counts non-null items whose IsValid is false.",
                         "A group is an error. Trees that resolve are returned alongside errors (success=false). solver appears only when the solver is off; a tree whose owner has not computed says why in note."

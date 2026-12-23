@@ -82,41 +82,41 @@ namespace Cordyceps.Tools.Unified
         {
             // A group never gets here: the lookup refuses it in tree's own words.
 
-            // A parameter object has one tree, so side and param do not apply to it.
-            if (obj is IGH_Param standalone && !(obj is IGH_Component))
-                return new TreeRead
-                {
-                    Target = target, Object = obj, Owner = standalone,
-                    IsParameterObject = true, Ports = new List<IGH_Param> { standalone }
-                };
-
-            if (obj is IGH_Component comp)
+            // A parameter object has one tree, whichever side is asked for.
+            var floating = obj as IGH_Param;
+            var comp = obj as IGH_Component;
+            if (floating == null && comp == null)
             {
-                var sideName = inputSide ? "input" : "output";
-                var all = (inputSide ? comp.Params.Input : comp.Params.Output).ToList();
-                if (all.Count == 0)
-                {
-                    errors.Add($"{target.Label}: {comp.NickName} has no {sideName} parameters");
-                    return null;
-                }
-
-                var ports = all;
-                if (target.Param != null)
-                {
-                    var identities = all.Select(p => new ParamIdentity(p.Name, p.NickName)).ToList();
-                    var found = ParamSpecLookup.Resolve(target.Param, identities, inputSide, comp.NickName);
-                    if (!found.IsResolved)
-                    {
-                        errors.Add($"{target.Label}: {found.Error}");
-                        return null;
-                    }
-                    ports = new List<IGH_Param> { all[found.Index] };
-                }
-                return new TreeRead { Target = target, Object = obj, Owner = comp, Ports = ports };
+                errors.Add($"{target.Label}: {obj.NickName} is neither a component nor a parameter");
+                return null;
             }
 
-            errors.Add($"{target.Label}: {obj.NickName} is neither a component nor a parameter");
-            return null;
+            var ports = floating != null
+                ? new List<IGH_Param> { floating }
+                : (inputSide ? comp.Params.Input : comp.Params.Output).ToList();
+            if (ports.Count == 0)
+            {
+                errors.Add($"{target.Label}: {comp.NickName} has no {(inputSide ? "input" : "output")} parameters");
+                return null;
+            }
+
+            if (target.Param != null)
+            {
+                // The rule every tool reads a port spec by, so a spec gh_wire refuses is refused here.
+                var port = ToolHelpers.ResolveParamOnObject(obj, target.Param, inputSide, "read", "param", out var error);
+                if (port == null)
+                {
+                    errors.Add($"{target.Label}: {error}");
+                    return null;
+                }
+                ports = new List<IGH_Param> { port };
+            }
+
+            return new TreeRead
+            {
+                Target = target, Object = obj, Owner = (IGH_ActiveObject)obj,
+                IsParameterObject = floating != null, Ports = ports
+            };
         }
 
         private static IEnumerable<JObject> DescribeTrees(TreeRead read, TreeRequest request, string solverOffReason, bool lastSolutionAborted)
