@@ -32,7 +32,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new string[0],
                     Optional = new[] { "sourceId", "sourceParam", "targetId", "targetParam", "connections" },
                     Example = "action='connect', sourceId='a', sourceParam='0', targetId='b', targetParam='R'",
-                    Tips = new[] { "Name a port by its exact name or nickname, or by 0-based index. Case is ignored only when that leaves one match; partial names are never matched, and the error suggests the port you probably meant and lists every port on that side", "On a component, an index that does not exist is refused with the valid range — it never falls back to a name match. A free-floating param object is its own single port: give 0 or its own name or nickname; any other spec is refused", "For bulk: connections='[{sourceId,sourceParam,targetId,targetParam},...]'", "Bulk: an entry that fails to resolve is reported in results and never wired; the wires that are made are one undo step", "A wire that already exists changes nothing and records nothing, so a call that adds no new wire returns no undo", "Refused before anything is wired: a target that takes no input (slider, toggle, value list, button; a panel does take input), a source that gives no output, and a wire that would make an object depend on itself, directly or through others. The error names the loop. In bulk, entries are judged in order and each counts the ones accepted before it, so of two entries that only loop together the first is wired and the second refused: success=false, with one result per entry in the order sent. There is no override; a person can draw a loop by hand for a feedback component that needs one" }
+                    Tips = new[] { "Name a port by its exact name or nickname, or by 0-based index. Case is ignored only when that leaves one match; partial names are never matched, and the error suggests the port you probably meant and lists every port on that side", "On a component, an index that does not exist is refused with the valid range — it never falls back to a name match. A free-floating param object is its own single port: give 0 or its own name or nickname; any other spec is refused", "For bulk: connections='[{sourceId,sourceParam,targetId,targetParam},...]'", "Bulk: an entry that fails to resolve is reported in results and never wired; the wires that are made are one undo step", "A wire that already exists changes nothing and records nothing, so a call that adds no new wire returns no undo", "Refused before anything is wired: a target that takes no input (slider, toggle, value list, button; a panel does take input), a source that gives no output, either end being the placeholder Grasshopper shows for an object whose plugin is not loaded, and a wire that would make an object depend on itself, directly or through others. The error names the loop. In bulk, entries are judged in order and each counts the ones accepted before it, so of two entries that only loop together the first is wired and the second refused: success=false, with one result per entry in the order sent. There is no override; a person can draw a loop by hand for a feedback component that needs one" }
                 },
                 ["disconnect"] = new ActionInfo
                 {
@@ -401,6 +401,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, out var srcObj, out error))
                         return ToolHelpers.ErrorResponse($"Source: {error}");
+                    if (MissingPlugin.IsPlaceholder(srcObj))
+                        return ToolHelpers.ErrorResponse($"Source: {WireRefusal.IsPlaceholder(sourceId, srcObj.Name)}");
 
                     return JsonConvert.SerializeObject(new
                     {
@@ -475,8 +477,9 @@ namespace Cordyceps.Tools.Unified
         }
 
         /// <summary>
-        /// Judge one wire without making it: both objects and ports exist, the source gives output,
-        /// the target takes input, and the wire closes no loop. Returns null with
+        /// Judge one wire without making it: both objects and ports exist, neither object stands in
+        /// for a missing plugin's, the source gives output, the target takes input, and the wire
+        /// closes no loop. Returns null with
         /// <paramref name="refusal"/>, the entry's reply, when any of that fails. <c>connect</c> and
         /// <c>validate</c> both answer from here, so they cannot disagree. <c>disconnect</c> does
         /// not: a wire that should never have been made must still be removable.
@@ -494,6 +497,19 @@ namespace Cordyceps.Tools.Unified
             if (!ToolHelpers.TryGetUnprotectedComponent(lookup, tgtId, out var tgtObj, out var tgtError))
             {
                 refusal = new { success = false, error = $"Target: {tgtError}" };
+                return null;
+            }
+
+            // Judged before the grips and the ports: a placeholder has both, and none of them works.
+            // It has no port names either, so its own refusal is the only useful one.
+            if (MissingPlugin.IsPlaceholder(srcObj))
+            {
+                refusal = new { success = false, error = $"Source: {WireRefusal.IsPlaceholder(srcId, srcObj.Name)}" };
+                return null;
+            }
+            if (MissingPlugin.IsPlaceholder(tgtObj))
+            {
+                refusal = new { success = false, error = $"Target: {WireRefusal.IsPlaceholder(tgtId, tgtObj.Name)}" };
                 return null;
             }
 
