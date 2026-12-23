@@ -1,6 +1,6 @@
 ---
 schema: 1
-type: feat
+type: feature
 scope: per-action-arguments
 date: 2026-12-22
 title: a call uses every argument it is given, or is refused naming the ones it does not
@@ -48,5 +48,24 @@ changes:
   entry), `group_move` (`dx`/`dy`, and their sum with any member's position, before any member moves),
   `view` (`centerX`/`centerY`), `capture_region` (each bound and the width and height), and the `add` and
   `move` steps of a batch (`Core/CanvasPosition.cs`, `GroupMove.OffsetRefusal`).
-- A negative `decimals` other than -1 (on `add` or `config`) and a negative zoomable `index` other than -1:
-  refused. They were read as "not given" and as "the last port" (`Core/PortIndex.cs`).
+- A whole number below what its argument can mean: a negative `decimals` other than -1 (on `add` or
+  `config`), a negative zoomable `index` other than -1, `gh_canvas search` and `rhino_scene objects`
+  `limit` below 1, `capture_viewport` `width`/`height` below 0, `rhino_render render` `wait` below 0 and
+  `timeout` below 1. They were read as "not given" (the last port, the default limit, the viewport's size, no
+  wait) or clamped (`Core/WholeArguments.cs`). A `timeout` above about 24 days no longer overflows to none.
+
+### Also refused, and the batch's unknown names
+- `config` given the settings of the other kind of control (`items` on a slider, `min`/`max`/`value`/`decimals`
+  on a value list) is refused with `unused_argument`. This came in with Chunk 03 and is breaking like the rest.
+- In a batch, a step's name that is no argument of `gh_canvas` or of any step (a misspelling such as
+  `nicknam`) is refused whatever its value and with no `code`, as a single call refuses it; only a real
+  argument the step does not take gets `unused_argument`, and only when it gives something.
+- A number given to an action is compared as written under any Rhino locale.
+
+## Consumer note
+Breaking, for any client that sends arguments an action does not use: such a call now fails with
+`code: "unused_argument"` and `unused: [...]` instead of succeeding, and nothing runs. The same holds for
+`add` with slider settings on another type, `config` with the other kind of control's settings, a batch
+step, and whole numbers below what their argument can mean. `move` given a group fails with
+`wrong_kind`; a canvas coordinate beyond ±3.4E+38 is refused wherever one is taken. Drop the argument, or
+send the call the reply names. `action='help'` lists each action's `required`, `optional` and `conditions`.

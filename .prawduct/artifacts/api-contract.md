@@ -74,7 +74,8 @@ argument is another name for which. Not given, and so never refused: `null`, emp
 to the argument's documented default, because a tool cannot tell that from an argument left out. A boolean
 without a default (leaving it out means "leave this as it is") counts whenever it is sent. `action='help'`
 is not checked. So making an action stop taking an argument is breaking, and so is giving an argument a
-default that was not there. What depends on the object is refused by the action, before it changes
+default that was not there. A whole number below what its argument can mean is refused, not read as left
+out or clamped (`Core/WholeArguments.cs`). What depends on the object is refused by the action, before it changes
 anything, with the same code: `add` given `min`, `max`, `value` or `decimals` for anything but a Number
 Slider, `config` given the settings of the other kind of control (`Core/ControlArguments.cs`). Under the
 same rule `move` refuses a group (`wrong_kind`: it has no position of its own; `group_move` moves its
@@ -195,7 +196,7 @@ the common errors guide.
 `gh_canvas batch` takes `steps`, a JSON array of single edits, and is all or nothing.
 
 - **A step** is `{"action": …}` with the arguments of that single action, converted and checked as a
-  call's are; a repeated argument is refused, and one the step does not take is refused with `unused_argument`. `connect` is the exception: `from` and `to`,
+  call's are; a repeated argument is refused, and one the step does not take is refused with `unused_argument` when it gives something. A name that is no argument of `gh_canvas` or of any step is refused whatever its value, with no `code`, as a single call refuses it. `connect` is the exception: `from` and `to`,
   each `OBJECT.PORT`. Adding a kind of step or an optional argument is non-breaking.
 - **`ref`** names an object for later steps of the same call and is not kept after it. Real ids come back
   in `results`.

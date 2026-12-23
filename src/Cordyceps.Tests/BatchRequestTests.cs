@@ -179,6 +179,20 @@ namespace Cordyceps.Tests
         }
 
         [Theory]
+        [InlineData("\"b\"")]
+        [InlineData("null")]
+        [InlineData("\"\"")]
+        public void ANameThatIsNoArgument_IsRefused_WhateverItsValue_AndWithNoCode(string value)
+        {
+            // unused_argument would say "send it again without it", which loses the nickname meant.
+            var step = Assert.Single(Read(@"[{""action"":""add"",""type"":""Panel"",""x"":0,""y"":0,""nicknam"":" + value + "}]"));
+            var fault = Assert.Single(step.Faults);
+            Assert.Equal("nicknam", fault.Argument);
+            Assert.Contains("(did you mean 'nickname'?)", fault.Error);
+            Assert.Null(fault.ToJson(step, detailed: true)["code"]);
+        }
+
+        [Theory]
         [InlineData(@"{""action"":""move"",""id"":""a"",""x"":1e39,""y"":0}", "x")]
         [InlineData(@"{""action"":""add"",""type"":""Panel"",""x"":0,""y"":-1e39}", "y")]
         public void APositionTheCanvasCannotHold_IsRefused(string step, string argument)

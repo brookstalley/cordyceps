@@ -922,6 +922,10 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionSearch(string query, string category, int limit)
         {
+            var limitError = WholeArguments.AtLeast("limit", limit, 1, 50, "Leave it out for 50.");
+            if (limitError != null)
+                return ToolHelpers.ErrorResponse(limitError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 var results = ComponentRegistry.SearchComponents(query);
@@ -929,7 +933,7 @@ namespace Cordyceps.Tools.Unified
                 if (!string.IsNullOrEmpty(category))
                     results = results.Where(r => string.Equals(r.Category, category, StringComparison.OrdinalIgnoreCase)).ToList();
 
-                var enhanced = results.Take(limit > 0 ? limit : 50).Select(r => new
+                var enhanced = results.Take(limit).Select(r => new
                 {
                     name = r.Name,
                     description = r.Description,

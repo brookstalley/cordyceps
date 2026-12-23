@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Cordyceps.Core;
 using Newtonsoft.Json.Linq;
@@ -142,6 +143,22 @@ namespace Cordyceps.Tests
             Assert.Equal(new[] { "type: another name for query" }, actions["search"]["conditions"].Select(c => (string)c));
             Assert.Equal(new[] { "id, x, y: not used when 'moves' is given" }, actions["move"]["conditions"].Select(c => (string)c));
             Assert.Null(actions["info"]["conditions"]);
+        }
+
+        [Fact]
+        public void ANumberReadsAsItWasWritten_UnderAnyLocale()
+        {
+            // A Rhino running in German would otherwise read 1.5 as "1,5" and see two different values.
+            var saved = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+                Assert.Equal("1.5", new GivenArguments(new Dictionary<string, object> { ["zoom"] = 1.5 }).Text("zoom"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = saved;
+            }
         }
     }
 }

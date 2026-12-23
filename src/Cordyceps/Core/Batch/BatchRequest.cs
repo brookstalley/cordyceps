@@ -152,6 +152,21 @@ namespace Cordyceps.Core.Batch
         /// <summary>The step actions, in the order the help lists them.</summary>
         public static IReadOnlyList<string> Actions { get; } = Forms.Select(f => f.Action).ToList();
 
+        /// <summary>
+        /// Every argument of <c>gh_canvas</c>, <c>action</c> left out, as its method declares them
+        /// (a guard test holds the two equal). A step names one of these, or one a step takes, or none.
+        /// </summary>
+        public static IReadOnlyCollection<string> ToolArguments { get; } = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "type", "x", "y", "id", "ids", "moves", "nickname", "query", "category", "typeFilter", "group", "limit",
+            "exact", "value", "layer", "name", "padding", "centerX", "centerY", "zoom", "min", "max", "decimals",
+            "items", "enabled", "color", "dx", "dy", "side", "operation", "count", "index", "param", "mapping",
+            "simplify", "reverse", "expression", "depth", "steps", "timeout"
+        };
+
+        private static readonly HashSet<string> KnownArguments =
+            new HashSet<string>(ToolArguments.Concat(Forms.SelectMany(f => f.All)), StringComparer.Ordinal);
+
         /// <summary>What each kind of step takes, <c>action</c> itself left out.</summary>
         public static IReadOnlyList<ActionInfo> StepArguments { get; } = Forms.Select(f => f.Info).ToList();
 
@@ -249,8 +264,18 @@ namespace Cordyceps.Core.Batch
             }
 
             step.Kind = form.Kind;
-            foreach (var name in ActionArguments.NotTaken(form.Info, Arguments(given)))
-                step.Refuse(name, ActionArguments.Reply(new[] { name }, UnknownArgument(form, name)));
+            // A name that is no argument of gh_canvas or of any step is refused whatever its value, and
+            // with no code, as the single call refuses it: following unused_argument's advice to drop
+            // it would lose what a misspelt name was meant to set. A real argument that this step does
+            // not take is refused only when it gives something, with unused_argument.
+            var notTaken = ActionArguments.NotTaken(form.Info, Arguments(given));
+            foreach (var name in given.Keys.Where(k => !form.All.Contains(k, StringComparer.Ordinal)))
+            {
+                if (!KnownArguments.Contains(name))
+                    step.Refuse(name, UnknownArgument(form, name));
+                else if (notTaken.Contains(name))
+                    step.Refuse(name, ActionArguments.Reply(new[] { name }, UnknownArgument(form, name)));
+            }
 
             step.Type = Text(step, given, "type", form);
             step.X = Coordinate(step, given, "x", form);

@@ -13,7 +13,7 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionZoomable(string id, string side, string operation, int count, int index)
         {
-            var indexError = PortIndex.Refusal(index);
+            var indexError = WholeArguments.PortIndex(index);
             if (indexError != null)
                 return ToolHelpers.ErrorResponse(indexError);
 

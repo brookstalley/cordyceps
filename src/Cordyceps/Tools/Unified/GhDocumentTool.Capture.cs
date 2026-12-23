@@ -97,6 +97,11 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionCaptureViewport(string path, string view, int width, int height, bool transparent)
         {
+            var sizeError = WholeArguments.AtLeast("width", width, 1, 0, "Leave it out for the viewport's own width.")
+                ?? WholeArguments.AtLeast("height", height, 1, 0, "Leave it out for the viewport's own height.");
+            if (sizeError != null)
+                return ToolHelpers.ErrorResponse(sizeError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 // The viewport is Rhino's, but what an agent reads in the picture is the focused

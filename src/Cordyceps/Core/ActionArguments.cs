@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Cordyceps.Core.Canvas;
 using Newtonsoft.Json.Linq;
@@ -32,7 +33,8 @@ namespace Cordyceps.Core
                 || (BoolArguments.TryParse(text, out var given) && BoolArguments.TryParse(value, out var wanted) && given == wanted);
         }
 
-        internal string Text(string name) => _values.TryGetValue(name, out var value) ? value?.ToString() ?? "" : "";
+        // Invariant: a number is compared with another, or with a literal, as it was written, under any Rhino locale.
+        internal string Text(string name) => _values.TryGetValue(name, out var value) ? Convert.ToString(value, CultureInfo.InvariantCulture) ?? "" : "";
     }
 
     /// <summary>

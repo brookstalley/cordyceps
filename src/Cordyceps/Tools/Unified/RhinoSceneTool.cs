@@ -32,7 +32,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='objects' OR action='objects', type='brep', layer='Default'",
                     Tips = new[] {
                         "types: brep, curve, mesh, point, surface, etc.",
-                        "limit defaults to 100 (clamped to >= 1); truncated=true only when more matches exist beyond the limit",
+                        "limit defaults to 100; below 1 is refused; truncated=true only when more matches exist beyond the limit",
                         "includeHidden defaults to true: hidden objects and objects on hidden layers are listed with visible=false. includeHidden=false leaves both out",
                         "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
                     }
@@ -320,13 +320,15 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionObjects(string type, string layer, string objectName, bool selectedOnly, bool includeHidden, int limit)
         {
+            var limitError = WholeArguments.AtLeast("limit", limit, 1, 100, "Leave it out for 100.");
+            if (limitError != null)
+                return ToolHelpers.ErrorResponse(limitError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null)
                     return ToolHelpers.ErrorResponse("No active Rhino document");
-
-                if (limit < 1) limit = 1;
 
                 var objects = new List<object>();
                 bool truncated = false;

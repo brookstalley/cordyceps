@@ -69,7 +69,7 @@
     <Compile Include="..\Cordyceps\Core\ActionArguments.cs" Link="ActionArguments.cs" />
     <Compile Include="..\Cordyceps\Core\ControlArguments.cs" Link="ControlArguments.cs" />
     <Compile Include="..\Cordyceps\Core\CanvasPosition.cs" Link="CanvasPosition.cs" />
-    <Compile Include="..\Cordyceps\Core\PortIndex.cs" Link="PortIndex.cs" />
+    <Compile Include="..\Cordyceps\Core\WholeArguments.cs" Link="WholeArguments.cs" />
     <Compile Include="..\Cordyceps\Core\PlaceImageValidation.cs" Link="PlaceImageValidation.cs" />
     <Compile Include="..\Cordyceps\Core\LayerInputs.cs" Link="LayerInputs.cs" />
     <Compile Include="..\Cordyceps\Core\LayerReplies.cs" Link="LayerReplies.cs" />

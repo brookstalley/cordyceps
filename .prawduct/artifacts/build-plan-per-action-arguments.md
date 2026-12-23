@@ -54,6 +54,18 @@ Critic mode: one `cumulative` review at the end (Chunk 04 is `cumulative-final`)
      given; a list of names per action cannot say this, so the metadata carries these conditions as well and
      the help prints them. Only conditions the call alone decides are included, except where the
      brief asks for one that depends on the object (`add`).
+- **Decisions made at integration**, after the cumulative review:
+  8. *`config` refuses the other kind of control's settings* (Chunk 03's delegate wrote it, for the same
+     reason `add` refuses slider settings on another type). Kept, and recorded as breaking.
+  9. *The whole-number class is closed, not only `decimals` and `index`.* Every int argument whose code read
+     a value below its bound as "not given" or clamped it now refuses it (`Core/WholeArguments.cs`):
+     `limit` (search, rhino objects), `width`/`height` (capture_viewport), `wait`/`timeout` (render).
+  10. *A batch step's name that is no argument at all keeps the code-less, value-blind refusal.*
+     `unused_argument`'s advice ("send it again without it") would lose what a misspelt name meant to set.
+  11. *Deferred:* moving each tool's `ToolInfo` into a host-free `Core/` file, so the guard reads the real
+     metadata instead of re-parsing C# source (`ToolSource`). The review found the source parser covers only
+     part of the metadata's forms. It is a refactor of all seven tool classes and does not change behaviour,
+     so it is not done on this breaking branch; it is for a backlog item.
 - **Not in scope:** checking every batch step for every fault at once (#180's scope-out); a code for
   undeclared argument names; host-dependent leftovers that the reply already tells the caller about.
 - **Level:** high for the check; medium for the audit, because the tools cannot be loaded in a test. The
@@ -121,7 +133,7 @@ completed in Chunk 04.
 
 ### CHANGELOG.md, under `## [Unreleased]` → `### Changed`, beside the strict argument names bullet
 
-- **Breaking: a call uses every argument it is given, or is refused** - Each of the seven tools takes one list of arguments for all its actions, and an argument the chosen action does not use was ignored under `success: true`: `timeout` on `save`, `x` on `bounds`, `id` beside `ids`, `count` on a `zoomable` add. Such a call is now refused before anything runs, with `code: "unused_argument"`, `unused` (every argument at fault) and what the action takes (`required`, `optional`, `example`). `action='help'` lists each action's `conditions`, the cases where another argument of the same call rules one out (`id` when `ids` is given, `timeout` when the solver is being turned off). Not counted as given, and so never refused: JSON `null`, empty text, and a value equal to the argument's documented default, because a tool cannot tell it from an argument left out; a boolean whose omission means "leave this as it is" (`enabled`, `visible`, `locked`) counts whenever it is sent. The same check runs on every step of a `batch`. Four refusals depend on the object or the value rather than the action: `add` given `min`, `max`, `value` or `decimals` for anything but a Number Slider (give a panel, toggle or value list its value with `set` afterwards); `move` given a group (`code: "wrong_kind"`: a group has no position of its own, and the move used to answer success and move nothing; use `group_move`); a canvas coordinate beyond ±3.4E+38, which Grasshopper turned into infinity, refused in `add`, `constant`, `move`, `group_move` (the offset and its sum with each member's position), `view` and `capture_region`; and a negative `decimals` or zoomable `index` other than -1, which were read as "not given" and "the last port". `gh_document`'s own refusal of an `id` on an action other than `target` is replaced by this one. There is no lenient mode ([#114](https://github.com/brookstalley/cordyceps/issues/114)).
+- **Breaking: a call uses every argument it is given, or is refused** - Each of the seven tools takes one list of arguments for all its actions, and an argument the chosen action does not use was ignored under `success: true`: `timeout` on `save`, `x` on `bounds`, `id` beside `ids`, `count` on a `zoomable` add. Such a call is now refused before anything runs, with `code: "unused_argument"`, `unused` (every argument at fault) and what the action takes (`required`, `optional`, `example`). `action='help'` lists each action's `conditions`, the cases where another argument of the same call rules one out (`id` when `ids` is given, `timeout` when the solver is being turned off). Not counted as given, and so never refused: JSON `null`, empty text, and a value equal to the argument's documented default, because a tool cannot tell it from an argument left out; a boolean whose omission means "leave this as it is" (`enabled`, `visible`, `locked`) counts whenever it is sent. The same check runs on every step of a `batch`. Other refusals depend on the object or the value rather than the action: `add` given `min`, `max`, `value` or `decimals` for anything but a Number Slider (give a panel, toggle or value list its value with `set` afterwards); `config` given `items` on a slider, or `min`, `max`, `value` or `decimals` on a value list; `move` given a group (`code: "wrong_kind"`: a group has no position of its own, and the move used to answer success and move nothing; use `group_move`); a canvas coordinate beyond ±3.4E+38, which Grasshopper turned into infinity, refused in `add`, `constant`, `move`, `group_move` (the offset and its sum with each member's position), `view` and `capture_region`; and a whole number below what its argument can mean, which was read as left out or clamped: a negative `decimals` or zoomable `index` other than -1, a `gh_canvas search` or `rhino_scene objects` `limit` below 1, a `capture_viewport` `width` or `height` below 0, and a `rhino_render render` `wait` below 0 or `timeout` below 1. In a `batch`, a step's name that is no argument at all (a misspelling) is refused whatever its value, as a single call refuses it. `gh_document`'s own refusal of an `id` on an action other than `target` is replaced by this one. There is no lenient mode ([#114](https://github.com/brookstalley/cordyceps/issues/114)).
 
 ### CHANGELOG.md, under `## [Unreleased]` → `### Fixed` (the section has one)
 
@@ -165,4 +177,7 @@ position set on a group, and that a `float` coordinate beyond range really becom
    is refused naming step 0's `min`, and nothing is added.
 8. **Zoomable index:** on a Merge component, `zoomable` with `operation='add', index=-3` is refused; the
    component keeps its inputs. Leaving `index` out adds an input at the end.
+9. **config, the other kind:** add a Number Slider and a Value List. `config` on the slider with
+   `items='[{"name":"A","value":"1"}]'` and `config` on the value list with `min=0` are both refused with
+   `unused_argument`, and neither changes.
 ```

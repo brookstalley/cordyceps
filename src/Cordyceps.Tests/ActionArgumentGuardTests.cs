@@ -51,6 +51,14 @@ namespace Cordyceps.Tests
             Assert.Empty(tool.Given.Select(g => WrongValue(tool.Parameters.Single(p => p.Name == g.Name), g.Expression)).Where(e => e != null).ToList());
         }
 
+        [Fact]
+        public void TheBatchKnowsEveryArgumentOfTheCanvasTool()
+        {
+            // A step's name outside this list is refused as no argument at all, so the list must not lag the tool.
+            Assert.Equal(Tool("gh_canvas").Parameters.Select(p => p.Name).Where(n => n != "action").OrderBy(n => n, StringComparer.Ordinal),
+                BatchRequest.ToolArguments.OrderBy(n => n, StringComparer.Ordinal));
+        }
+
         [Theory]
         [MemberData(nameof(ToolNames))]
         public void ARequiredArgument_HasNoDefault_ThatWouldReadAsMissing(string name)

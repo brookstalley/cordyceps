@@ -710,6 +710,11 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionRender(string view, int wait, int timeout)
         {
+            var countError = WholeArguments.AtLeast("wait", wait, 1, 0, "Leave it out to read the render's status without waiting.")
+                ?? WholeArguments.AtLeast("timeout", timeout, 1, 30, "Leave it out for 30 seconds.");
+            if (countError != null)
+                return ToolHelpers.ErrorResponse(countError);
+
             if (wait > 0)
             {
                 // Validate up front (single UI-thread hop) so a missing view or a non-Raytraced
@@ -785,7 +790,8 @@ namespace Cordyceps.Tools.Unified
         private string WaitForRender(string view, int minPasses, int timeoutSec)
         {
             var startTime = DateTime.Now;
-            var timeoutMs = timeoutSec * 1000;
+            // Long: a timeout above 2,147,483 seconds would overflow to a negative wait.
+            var timeoutMs = timeoutSec * 1000L;
 
             while (true)
             {
