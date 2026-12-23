@@ -90,6 +90,9 @@ namespace Cordyceps.Core
         /// <summary>A slider's upper bound. Read only for <see cref="ControlKind.Slider"/>.</summary>
         decimal Maximum { get; }
 
+        /// <summary>How a slider rounds. Read only for <see cref="ControlKind.Slider"/>.</summary>
+        SliderPrecision Precision { get; }
+
         /// <summary>A value list's items, in order. Read only for <see cref="ControlKind.ValueList"/>.</summary>
         IReadOnlyList<(string Name, string Value)> Items { get; }
 
@@ -107,8 +110,10 @@ namespace Cordyceps.Core
     }
 
     /// <summary>
-    /// One validated change to one control, not yet applied. It is the only way a tool sets a
-    /// control, so every action that does parses, compares and restores alike.
+    /// One validated change to one control, not yet applied: how <c>gh_canvas(action='set')</c>
+    /// changes a control. <c>add</c> and <c>config</c> set a slider together with its range, through
+    /// <see cref="SliderConfig.Plan"/>; <c>config</c> asks <see cref="Changes"/> whether its value
+    /// would change anything, so both answer that alike.
     ///
     /// <para>For several changes in one edit: <see cref="TryPlan"/> each one before the edit opens
     /// and report every error, then <see cref="Apply"/> each inside it. A change is compared with
@@ -162,12 +167,22 @@ namespace Cordyceps.Core
         public ControlState Apply(Action beforeWrite)
         {
             if (beforeWrite == null) throw new ArgumentNullException(nameof(beforeWrite));
-            var held = _control.Read();
-            if (held.Equals(Target) || held.Equals(_control.Fit(Target))) return held;
+            if (!Changes(_control, Target)) return _control.Read();
 
             beforeWrite();
             _control.Write(Target);
             return _control.Read();
+        }
+
+        /// <summary>
+        /// Whether writing <paramref name="target"/> would change what <paramref name="control"/>
+        /// holds: false when it holds the target already, or what it would make of the target.
+        /// </summary>
+        public static bool Changes(IControl control, ControlState target)
+        {
+            if (control == null) throw new ArgumentNullException(nameof(control));
+            var held = control.Read();
+            return !held.Equals(target) && !held.Equals(control.Fit(target));
         }
 
         private static bool TryParse(IControl control, string value, out ControlState target, out string error)
@@ -238,7 +253,7 @@ namespace Cordyceps.Core
             if (_control.Kind == ControlKind.Slider)
             {
                 reply["value"] = SliderConfig.NumberText(held.Number);
-                SliderConfig.AddAdjustment(reply, requested, held.Number);
+                SliderConfig.AddAdjustment(reply, requested, held.Number, _control.Precision);
             }
             else if (_control.Kind == ControlKind.Expression)
             {

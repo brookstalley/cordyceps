@@ -42,8 +42,10 @@ add, one record per change and object, rollback past a failed step) live host-fr
 `undo`, `solve` or `warning` are decided host-free in `EditScope.cs`; the reply shapes are in
 `EditReplies.cs`. All three are linked into the tests.
 
-**Core/ControlChange.cs** + **Core/GhControl.cs** - The one way a tool sets a control (panel, slider,
-toggle, value list, Expression component). `ControlChange` holds the rules host-free: read text as a
+**Core/ControlChange.cs** + **Core/GhControl.cs** - How `set` changes a control (panel, slider,
+toggle, value list, Expression component). `add` and `config` set a slider together with its range,
+through `SliderConfig.Plan`, and `config` shares the rule for whether a value would change anything.
+`ControlChange` holds the rules host-free: read text as a
 value for the control, change nothing when it already holds it, read back what it holds after the
 write, and make a change back to the current state for a caller that must restore it. `GhControl` is
 the Grasshopper adapter and decides nothing. `ExpressionComponent.cs` reaches the Expression

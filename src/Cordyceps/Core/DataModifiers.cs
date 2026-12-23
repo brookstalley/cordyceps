@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Cordyceps.Core
@@ -193,6 +194,31 @@ namespace Cordyceps.Core
             };
             if (expression != null) info["expression"] = expression;
             return info;
+        }
+
+        /// <summary>
+        /// Fit a valid <paramref name="plan"/> to the parameter it is for. On a type that cannot have
+        /// an expression, a formula is refused and an empty one is dropped: that param already has
+        /// none, and clients that send <c>""</c> for every unset argument must still be able to set
+        /// its other modifiers, or read them.
+        /// </summary>
+        /// <param name="takesExpression">Whether the parameter's type can have an expression.</param>
+        /// <param name="refusal">Makes the caller-facing refusal; see <see cref="NoExpressionError"/>.</param>
+        public static bool TryFit(DataModifierPlan plan, bool takesExpression, Func<string> refusal,
+            out DataModifierPlan fitted, out string error)
+        {
+            fitted = plan;
+            error = null;
+            if (takesExpression || !plan.SetExpression) return true;
+            if (plan.Expression.Length > 0)
+            {
+                fitted = null;
+                error = refusal();
+                return false;
+            }
+            fitted = new DataModifierPlan(plan.SetMapping, plan.Mapping, plan.SetSimplify, plan.Simplify,
+                plan.SetReverse, plan.Reverse, expression: null, error: null);
+            return true;
         }
 
         /// <summary>The refusal for an <c>expression</c> on a parameter whose type cannot have one.</summary>

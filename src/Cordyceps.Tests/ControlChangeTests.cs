@@ -8,7 +8,7 @@ using Xunit;
 namespace Cordyceps.Tests
 {
     /// <summary>
-    /// Unit tests for <see cref="ControlChange"/>, the one way a tool sets a control: how text is
+    /// Unit tests for <see cref="ControlChange"/>, how <c>set</c> changes a control: how text is
     /// read for each kind of control, when a change is recorded and written, and how a control is
     /// put back. The texts and the reply are the contract of <c>gh_canvas(action='set')</c>, so they
     /// are literals here.
@@ -33,6 +33,8 @@ namespace Cordyceps.Tests
             public decimal Minimum { get; set; }
             public decimal Maximum { get; set; } = 10m;
             public int? Decimals { get; set; }
+            public SliderNumbers Numbers { get; set; }
+            public SliderPrecision Precision => new SliderPrecision(Numbers, Decimals ?? SliderConfig.MaxDecimals);
             public IReadOnlyList<(string Name, string Value)> Items { get; set; }
             public List<string> Log { get; } = new List<string>();
 
@@ -240,6 +242,28 @@ namespace Cordyceps.Tests
             Assert.Empty(slider.Log);
         }
 
+        [Theory]
+        [InlineData("3", false)]
+        [InlineData("2.7", false)]
+        [InlineData("3.6", true)]
+        public void Changes_IsFalse_ForWhatTheControlHoldsOrWouldRoundToIt(string value, bool expected)
+        {
+            var slider = Slider(3m);
+            slider.Decimals = 0;
+
+            Assert.Equal(expected, ControlChange.Changes(slider, Plan(slider, value).Target));
+        }
+
+        [Fact]
+        public void Changes_IsFalse_WhenTheHeldValueIsFinerThanTheControlWouldNowKeep()
+        {
+            // A slider whose decimals were lowered keeps its old value until it is written again.
+            var slider = Slider(2.55m);
+            slider.Decimals = 1;
+
+            Assert.False(ControlChange.Changes(slider, ControlState.OfNumber(2.55m)));
+        }
+
         [Fact]
         public void Apply_SelectingOneOfSeveralSelectedItems_IsAChange()
         {
@@ -397,6 +421,19 @@ namespace Cordyceps.Tests
                 "\"note\":\"Requested 2.7, but the slider holds 3: a slider keeps only what its range and precision allow. " +
                 "Change those with action='config' (min, max, decimals).\"}",
                 SetReply(slider, "Number Slider", "2.7"));
+        }
+
+        [Fact]
+        public void Reply_OfAWholeNumberSlider_DoesNotAdviseRaisingDecimals()
+        {
+            var slider = Slider(1m);
+            slider.Decimals = 0;
+            slider.Numbers = SliderNumbers.Whole;
+
+            var reply = SetReply(slider, "Number Slider", "2.7");
+
+            Assert.Contains("holds only whole numbers", reply);
+            Assert.DoesNotContain("(min, max, decimals)", reply);
         }
 
         [Fact]

@@ -270,6 +270,55 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void TryFit_AnEmptyExpressionOnATypeWithoutOne_LeavesTheOtherModifiersToApply()
+        {
+            var plan = DataModifiers.Plan(mapping: "graft", simplify: "", reverse: "true", expression: "");
+
+            Assert.True(DataModifiers.TryFit(plan, takesExpression: false, () => "refused", out var fitted, out var error));
+
+            Assert.Null(error);
+            Assert.False(fitted.SetExpression);
+            Assert.True(fitted.SetMapping);
+            Assert.Equal(DataMappingChoice.Graft, fitted.Mapping);
+            Assert.False(fitted.SetSimplify);
+            Assert.True(fitted.SetReverse);
+            Assert.True(fitted.Reverse);
+        }
+
+        [Fact]
+        public void TryFit_NothingButAnEmptyExpressionOnATypeWithoutOne_IsARead()
+        {
+            var plan = DataModifiers.Plan(mapping: "", simplify: "", reverse: "", expression: "");
+
+            Assert.True(DataModifiers.TryFit(plan, takesExpression: false, () => "refused", out var fitted, out _));
+
+            Assert.True(fitted.IsRead);
+        }
+
+        [Fact]
+        public void TryFit_AFormulaOnATypeWithoutOne_RefusesTheWholeCall()
+        {
+            var plan = DataModifiers.Plan(mapping: "graft", simplify: null, reverse: null, expression: "x*2");
+
+            Assert.False(DataModifiers.TryFit(plan, takesExpression: false, () => "refused", out var fitted, out var error));
+
+            Assert.Null(fitted);
+            Assert.Equal("refused", error);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("x*2")]
+        public void TryFit_OnATypeWithExpressions_KeepsThePlan(string expression)
+        {
+            var plan = DataModifiers.Plan(mapping: null, simplify: null, reverse: null, expression: expression);
+
+            Assert.True(DataModifiers.TryFit(plan, takesExpression: true, () => "refused", out var fitted, out _));
+
+            Assert.Same(plan, fitted);
+        }
+
+        [Fact]
         public void NoExpressionError_NamesTheParameterAndTheSupportedTypes()
         {
             Assert.Equal(

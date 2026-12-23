@@ -20,7 +20,8 @@ write, and make a change back to the current state. `Core/GhControl` is the Gras
 
 ### Chunk 02: a slider reply says what is stored
 `set`, `config` and `add` read the slider back. `SliderConfig.AddAdjustment` writes `requested` and
-`note` when the stored number is not the one asked for. Grasshopper's source, in both the referenced
+`note` when the stored number is not the one asked for; the note depends on the slider's type, because
+Integer, Even and Odd sliders ignore their decimal places. Grasshopper's source, in both the referenced
 package and the installed Rhino, rounds to the slider's decimals and then clamps to its range. A
 value that rounds to the one already held records no undo step.
 
@@ -29,8 +30,18 @@ value that rounds to the one already held records no undo step.
 because its assembly is not referenced. `modifier` takes `expression`, and `modifiers` reports it. No
 new undo kind: the generic record archives the port, its expression and its wires.
 
+### Fixed in review
+- `config` and `add` fit a slider's bounds and value to its new range and precision before replying;
+  Grasshopper does it only at the next solve.
+- A change to a port's settings expires the port, not only its component, in the edit journal. A
+  component reuses the data its inputs hold, so an expression or a graft on a solved input waited for
+  an upstream change.
+- The argument binder reads a JSON null as an argument left out, on every tool. It was the text
+  "null", which `expression` would have stored.
+
 **Decisions**, inferred by the coordinator under the owner's 2026-12-22 ruling: the API is the one
-#85 proposed; a param type without expressions is refused, naming those that have them; a formula
+#85 proposed; a formula on a param type without expressions is refused, naming those that have them,
+while `''` there does nothing; a formula
 that does not parse is not reported by the write. The delegate's own inferences: `requested` and
 `note` as the shape for an adjusted value; `set` keeps `value` as text; `expression` works on outputs
 too, because Grasshopper evaluates and offers it there; an `expression` of only spaces is refused; a
@@ -51,6 +62,8 @@ Nothing is breaking. Who reads what:
 - `modifiers` gains `expression` on Number, Integer, Point, Vector and Complex params: `""` means
   none, an absent field means the type cannot have one. Pass the reported text back to `modifier`.
 - `modifier`: `expression=''` clears. A client that sends `""` for every unset argument would clear a
-  port's expression; it should leave the argument out.
+  port's expression; it should leave the argument out. On a type without expressions `''` does nothing.
 - `get` on an Expression component answers `valueType: "expression"`; it was `unknown` with a null
   `value`.
+- An argument sent as JSON `null` is treated as omitted by every tool; it was the text `null`, or an
+  error for a number or a boolean.

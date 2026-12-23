@@ -27,6 +27,7 @@ namespace Cordyceps.Core
         public ControlKind Kind { get; }
         public decimal Minimum { get; private init; }
         public decimal Maximum { get; private init; }
+        public SliderPrecision Precision { get; private init; }
         public IReadOnlyList<(string Name, string Value)> Items { get; private init; }
 
         private Func<ControlState, ControlState> Adjust { get; init; }
@@ -40,10 +41,35 @@ namespace Cordyceps.Core
         /// Grasshopper's own function to the slider's accuracy and decimal places, then kept within its
         /// range. It only answers "would this change anything?"; a reply reads the slider back instead.
         /// </summary>
-        public static decimal Fit(GH_NumberSlider slider, decimal value)
+        private static decimal Fit(GH_NumberSlider slider, decimal value)
         {
             var rounded = GH_SliderBase.ProcessNumber(value, slider.Slider.Type, slider.Slider.DecimalPlaces);
             return Math.Min(Math.Max(rounded, slider.Slider.Minimum), slider.Slider.Maximum);
+        }
+
+        /// <summary>
+        /// Make <paramref name="slider"/> hold <paramref name="value"/> after its range or precision
+        /// was set, with its bounds and value fitted to them. Grasshopper's setters leave both as they
+        /// were and fit them only at the next solve, so a reply read before that would report numbers
+        /// the slider is about to change.
+        /// </summary>
+        public static void Settle(GH_NumberSlider slider, decimal value)
+        {
+            slider.Slider.FixDomain();
+            slider.SetSliderValue(Fit(slider, value));
+        }
+
+        /// <summary>How <paramref name="slider"/> rounds, as it is set now.</summary>
+        public static SliderPrecision PrecisionOf(GH_NumberSlider slider)
+        {
+            var numbers = slider.Slider.Type switch
+            {
+                GH_SliderAccuracy.Integer => SliderNumbers.Whole,
+                GH_SliderAccuracy.Even => SliderNumbers.Even,
+                GH_SliderAccuracy.Odd => SliderNumbers.Odd,
+                _ => SliderNumbers.Decimal
+            };
+            return new SliderPrecision(numbers, slider.Slider.DecimalPlaces);
         }
 
         /// <summary>
@@ -70,6 +96,7 @@ namespace Cordyceps.Core
                     {
                         Minimum = slider.Slider.Minimum,
                         Maximum = slider.Slider.Maximum,
+                        Precision = PrecisionOf(slider),
                         Adjust = state => ControlState.OfNumber(Fit(slider, state.Number))
                     };
                     return true;

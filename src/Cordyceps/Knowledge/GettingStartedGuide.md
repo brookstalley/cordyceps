@@ -52,8 +52,8 @@ running, so poll `gh_inspect(action='connection')` until `solving` is false befo
 - `gh_canvas(action='config', id='...', min=..., max=...)` — slider range
 - `gh_canvas(action='config', id='...', items='[{"name":"A","value":"1"}]')` — value-list items (one bad item refuses the whole list)
 
-A slider rounds to its decimal places. `set`, `config` and a slider `add` with a value reply with the number it
-holds; when that is not the one you sent, `requested` and `note` say so (raise `decimals` with `config`).
+A slider rounds to its decimal places, or to a whole, even or odd number if that is its slider type.
+`set`, `config` and a slider `add` with a value reply with the number it holds; when that is not the one you sent, `requested` and `note` say so, and `note` says why.
 
 ## Scripts
 
@@ -98,7 +98,7 @@ or nickname, or a 0-based index, and is unnecessary for a free-floating param. `
 
 `expression` works on Number, Integer, Point, Vector and Complex params, where `x` is the value. Their
 `modifiers` always have an `expression` field (`''` when there is none); other params have no such field, and
-setting one is refused. A formula is parsed when the param is next solved, so check `gh_inspect(action='status')`
+a formula on one is refused (`''` does nothing there). A formula is parsed when the param is next solved, so check `gh_inspect(action='status')`
 after writing one.
 
 ## Capture

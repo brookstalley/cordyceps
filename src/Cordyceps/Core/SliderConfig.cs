@@ -4,6 +4,25 @@ using System.Globalization;
 
 namespace Cordyceps.Core
 {
+    /// <summary>Which numbers a slider can hold: Grasshopper's "Slider type".</summary>
+    public enum SliderNumbers
+    {
+        /// <summary>Any number, rounded to the slider's decimal places ("Floating point").</summary>
+        Decimal,
+
+        /// <summary>Whole numbers, whatever the slider's decimal places say.</summary>
+        Whole,
+
+        /// <summary>Even whole numbers.</summary>
+        Even,
+
+        /// <summary>Odd whole numbers.</summary>
+        Odd
+    }
+
+    /// <summary>What decides how a slider rounds: its type, and its decimal places, which only <see cref="SliderNumbers.Decimal"/> uses.</summary>
+    public readonly record struct SliderPrecision(SliderNumbers Numbers, int Decimals);
+
     /// <summary>
     /// Pure, host-free policy for which Number Slider settings a caller's raw
     /// <c>min</c>/<c>max</c>/<c>value</c>/<c>decimals</c> arguments should apply, decoupled from the
@@ -92,8 +111,8 @@ namespace Cordyceps.Core
 
             // Deliberately skipped when the slider's own range is already inverted, which only a call
             // moving no bound can reach: no value lies inside such a range, so the check would refuse
-            // every one for a fault the call did not introduce. Grasshopper then stores the maximum,
-            // which 'config' reports as the slider's value.
+            // every one for a fault the call did not introduce. Grasshopper then raises the maximum to
+            // the minimum, and 'config' reports the bounds and value that leaves.
             if (setValue && lower.HasValue && upper.HasValue && lower.Value <= upper.Value)
             {
                 // A bound passed in this call is compared as the caller wrote it, not as rounded.
@@ -158,13 +177,13 @@ namespace Cordyceps.Core
         /// the one asked for; add nothing when it stored that number, or one so close that the
         /// difference is a computed double's rounding error (0.1 + 0.2 sent as 0.30000000000000004 and
         /// stored as 0.3). Shared by <c>set</c>, <c>add</c>
-        /// and <c>config</c>, whose <c>value</c> is what the slider holds, so that an adjusted request
-        /// never reads as done as asked.
+        /// and <c>config</c>, so that an adjusted request never reads as done as asked.
         /// </summary>
         /// <param name="reply">The reply to add to.</param>
         /// <param name="requested">The value as the caller sent it, already accepted.</param>
         /// <param name="stored">The slider's own value, read back from it after the change.</param>
-        public static void AddAdjustment(IDictionary<string, object> reply, string requested, decimal stored)
+        /// <param name="precision">How that slider rounds, so the note advises only what works on it.</param>
+        public static void AddAdjustment(IDictionary<string, object> reply, string requested, decimal stored, SliderPrecision precision)
         {
             if (reply == null) throw new ArgumentNullException(nameof(reply));
             // As doubles, for the reason IsOutOfRange gives: the request keeps more digits as a double
@@ -175,9 +194,26 @@ namespace Cordyceps.Core
                 return;
 
             reply["requested"] = requested;
-            reply["note"] = $"Requested {requested}, but the slider holds {NumberText(stored)}: a slider keeps only what its " +
-                            "range and precision allow. Change those with action='config' (min, max, decimals).";
+            reply["note"] = $"Requested {requested}, but the slider holds {NumberText(stored)}: {WhyAdjusted(precision)}";
         }
+
+        private static string WhyAdjusted(SliderPrecision precision)
+        {
+            switch (precision.Numbers)
+            {
+                case SliderNumbers.Whole: return OnlyHolds("whole");
+                case SliderNumbers.Even: return OnlyHolds("even");
+                case SliderNumbers.Odd: return OnlyHolds("odd");
+            }
+            // Raising decimals is no help at the most a slider keeps.
+            return precision.Decimals < MaxDecimals
+                ? "a slider keeps only what its range and precision allow. Change those with action='config' (min, max, decimals)."
+                : $"a slider keeps at most {MaxDecimals} decimal places and about 15 digits in all, and this one is set to {MaxDecimals}.";
+        }
+
+        private static string OnlyHolds(string kind) =>
+            $"its slider type in Grasshopper holds only {kind} numbers, whatever its decimals. action='config' cannot change the type; " +
+            "use the number it holds, or add a new slider, which holds decimals.";
 
         /// <summary>
         /// The largest relative difference that counts as rounding error in <see cref="AddAdjustment"/>:

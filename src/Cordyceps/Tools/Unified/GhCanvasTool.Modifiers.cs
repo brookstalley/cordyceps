@@ -25,9 +25,9 @@ namespace Cordyceps.Tools.Unified
         {
             // Validate every argument before touching the document: a half-applied modifier set
             // is worse than a rejected call, and the plan is host-free so it costs no UI thread.
-            var plan = DataModifiers.Plan(mapping, simplify, reverse, expression);
-            if (!plan.IsValid)
-                return ToolHelpers.ErrorResponse(plan.Error);
+            var requested = DataModifiers.Plan(mapping, simplify, reverse, expression);
+            if (!requested.IsValid)
+                return ToolHelpers.ErrorResponse(requested.Error);
 
             bool isInput = true;
             if (!string.IsNullOrWhiteSpace(side))
@@ -46,6 +46,12 @@ namespace Cordyceps.Tools.Unified
                 var target = ToolHelpers.ResolveParamOnObject(obj, param, isInput, "modify", "param", out var resolveError);
                 if (target == null)
                     return ToolHelpers.ErrorResponse(resolveError);
+
+                var withExpression = target as IGH_ExpressionParameter;
+                if (!DataModifiers.TryFit(requested, takesExpression: withExpression != null,
+                        () => DataModifiers.NoExpressionError(target.Name, target.GetType().Name, ExpressionComponent.Is(obj)),
+                        out var plan, out var expressionError))
+                    return ToolHelpers.ErrorResponse(expressionError);
 
                 var before = ToolHelpers.BuildModifierInfo(target);
 
@@ -67,11 +73,6 @@ namespace Cordyceps.Tools.Unified
                     response["modifiers"] = before;
                     return JsonConvert.SerializeObject(response);
                 }
-
-                var withExpression = target as IGH_ExpressionParameter;
-                if (plan.SetExpression && withExpression == null)
-                    return ToolHelpers.ErrorResponse(DataModifiers.NoExpressionError(
-                        target.Name, target.GetType().Name, ExpressionComponent.Is(obj)));
 
                 // Which modifiers differ is worked out before the edit opens; one that already has
                 // the requested setting is left alone, and a call that changes none records nothing.

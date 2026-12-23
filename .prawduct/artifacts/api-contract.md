@@ -84,7 +84,8 @@ candidates, never a guess.
 - `status` is added to **every** reply, failures included, by one choke point
   (`McpServer.WithStatus`): `document`, `ui`, `solving`, plus `solving_since`, `modal_inferred`,
   `solving_document`, `hint` when something is off.
-- When a slider keeps a different number from the one requested (it rounds to its decimal places),
+- When a slider keeps a different number from the one requested (it rounds to its decimal places,
+  or to a whole, even or odd number by its type),
   `gh_canvas` `set`, `config` and `add` reply `value` as stored, plus `requested` (the caller's
   text) and `note`. `success` stays true; both are absent when the slider holds the request.
   On a slider with its own expression, `config`'s `value` is the expression's result, as `get`'s is;

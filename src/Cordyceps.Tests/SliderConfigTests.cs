@@ -403,6 +403,8 @@ namespace Cordyceps.Tests
 
         #region What a reply says about the stored value
 
+        private static readonly SliderPrecision TwoDecimals = new SliderPrecision(SliderNumbers.Decimal, 2);
+
         [Theory]
         [InlineData("2.7", "2.7")]
         [InlineData("2.70", "2.7")]
@@ -419,7 +421,7 @@ namespace Cordyceps.Tests
         {
             var reply = new System.Collections.Generic.Dictionary<string, object>();
 
-            SliderConfig.AddAdjustment(reply, requested, decimal.Parse(stored, CultureInfo.InvariantCulture));
+            SliderConfig.AddAdjustment(reply, requested, decimal.Parse(stored, CultureInfo.InvariantCulture), TwoDecimals);
 
             Assert.Empty(reply);
         }
@@ -429,7 +431,7 @@ namespace Cordyceps.Tests
         {
             var reply = new System.Collections.Generic.Dictionary<string, object>();
 
-            SliderConfig.AddAdjustment(reply, "0.126", 0.13m);
+            SliderConfig.AddAdjustment(reply, "0.126", 0.13m, TwoDecimals);
 
             Assert.Equal("0.126", reply["requested"]);
             Assert.StartsWith("Requested 0.126, but the slider holds 0.13:", (string)reply["note"]);
@@ -444,9 +446,24 @@ namespace Cordyceps.Tests
         {
             var reply = new System.Collections.Generic.Dictionary<string, object>();
 
-            SliderConfig.AddAdjustment(reply, requested, decimal.Parse(stored, CultureInfo.InvariantCulture));
+            SliderConfig.AddAdjustment(reply, requested, decimal.Parse(stored, CultureInfo.InvariantCulture), TwoDecimals);
 
             Assert.Equal(requested, reply["requested"]);
+        }
+
+        [Theory]
+        [InlineData(SliderNumbers.Decimal, 7, "a slider keeps only what its range and precision allow. Change those with action='config' (min, max, decimals).")]
+        [InlineData(SliderNumbers.Decimal, 8, "a slider keeps at most 8 decimal places and about 15 digits in all, and this one is set to 8.")]
+        [InlineData(SliderNumbers.Whole, 1, "its slider type in Grasshopper holds only whole numbers, whatever its decimals. action='config' cannot change the type; use the number it holds, or add a new slider, which holds decimals.")]
+        [InlineData(SliderNumbers.Even, 1, "its slider type in Grasshopper holds only even numbers, whatever its decimals. action='config' cannot change the type; use the number it holds, or add a new slider, which holds decimals.")]
+        [InlineData(SliderNumbers.Odd, 1, "its slider type in Grasshopper holds only odd numbers, whatever its decimals. action='config' cannot change the type; use the number it holds, or add a new slider, which holds decimals.")]
+        public void AddAdjustment_AdvisesOnlyWhatWorksOnThatSlider(SliderNumbers numbers, int decimals, string why)
+        {
+            var reply = new System.Collections.Generic.Dictionary<string, object>();
+
+            SliderConfig.AddAdjustment(reply, "2.7", 3m, new SliderPrecision(numbers, decimals));
+
+            Assert.Equal("Requested 2.7, but the slider holds 3: " + why, reply["note"]);
         }
 
         [Theory]

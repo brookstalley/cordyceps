@@ -86,7 +86,7 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
 1. Build the API the contributor proposed in #85: `get`/`set` for the formula, `expression` on
    `modifier` with `''` clearing it, and `modifiers.expression` in `info`. Why: it follows the
    existing value and modifier actions.
-2. A parameter that has no expression refuses the argument and names the types that do. Why: a
+2. A parameter that has no expression refuses a formula and names the types that do. Why: a
    silent no-op would read as done.
 3. The Expression component is found by its full type name and its property by reflection. Why: its
    assembly is not referenced, and script components are reached the same way.
@@ -109,6 +109,8 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
 - **Tradeoff accepted:** for the other modifier arguments an empty string means "not given", because
   some clients send `""` for an unset argument. Such a client would clear a port's expression. The
   request asks for this meaning; the reply's `changed` and `previous` show it, and it is one undo step.
+  On a param type without expressions, `''` does nothing: such a client can still set that param's
+  other modifiers, and only a formula is refused.
 - **Decisions made mid-build:**
   1. `IControl` also answers what a write would leave (`Fit`), using Grasshopper's own public
      `ProcessNumber`. A value that rounds to the number already held then records nothing, on `set`
@@ -122,6 +124,20 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
      changes the mapping, simplify or reverse: the archive holds all four, so one record restores them.
   4. The refusal gives the param's class name, not its type name: a Number Slider's type name is
      "Number", which would read as refusing a supported type.
+  5. The note on an adjusted slider value depends on the slider's type, which Grasshopper's public
+     `Type` gives: an Integer, Even or Odd slider ignores its decimal places, so advising more of
+     them there would send an agent round in a loop.
+  6. `config` asks `ControlChange.Changes` whether its value would change anything, so `set` and
+     `config` cannot come to differ on it.
+  7. `config` and `add` fit the slider's bounds and value to its new range and precision at once.
+     Grasshopper's setters do not; the next solve does (`CollectVolatileData_Custom` calls `FixDomain`
+     and `FixValue`), after the reply was read. Read in both SDK sources.
+  8. A change to a port's own settings expires the port as well as its component. Grasshopper's
+     component keeps the data its inputs have collected, so an expression (or a graft) set on an input
+     that had already solved would not have been applied until something upstream changed. The data
+     modifiers had the same gap since they moved to `_context.Edit`, so the fix is in the journal, for both.
+  9. A JSON null argument counts as left out, in the shared argument binder. It arrived as the text
+     "null", which `expression`, being free text, would have stored as a formula.
 - **Level:** High for the rules and replies; Medium for the host halves until the queued live check.
 
 ## Verification
@@ -195,7 +211,7 @@ merges.
 
 Added:
 
-- **`gh_canvas` reads and writes expressions** - `get` and `set` now work on an Expression component: `value` is its formula (`-x*2`), and `get` answers `valueType: "expression"` where it used to answer `unknown`. `modifier` takes `expression`, a formula of `x` applied to each value of a port or free-floating param, as in Grasshopper's right-click Expression; `expression=''` clears it, unlike the other modifier arguments, where an empty string means "not given". `modifiers` in `info` and `modifier` gains `expression` (`""` when there is none) on Number, Integer, Point, Vector and Complex params. Any other type has no such field and refuses the argument, naming the types that work. A formula is stored as given and parsed when solved, so check `gh_inspect(action='status')` after writing one. Each write is one undo step.
+- **`gh_canvas` reads and writes expressions** - `get` and `set` now work on an Expression component: `value` is its formula (`-x*2`), and `get` answers `valueType: "expression"` where it used to answer `unknown`. `modifier` takes `expression`, a formula of `x` applied to each value of a port or free-floating param, as in Grasshopper's right-click Expression; `expression=''` clears it, unlike the other modifier arguments, where an empty string means "not given". `modifiers` in `info` and `modifier` gains `expression` (`""` when there is none) on Number, Integer, Point, Vector and Complex params. Any other type has no such field and refuses a formula, naming the types that work; `''` does nothing there. A formula is stored as given and parsed when solved, so check `gh_inspect(action='status')` after writing one. Each write is one undo step.
 - **A slider `add` with a `value` replies `value`** - It is the number the slider holds.
 
 Changed:
@@ -204,7 +220,10 @@ Changed:
 
 Fixed:
 
-- **A slider reply gives the number the slider holds, not the one asked for** - `set` answered with the text it was sent, so 2.7 on a slider with 0 decimals read as 2.7 while the slider held 3. `value` is now what the slider holds, still as text (so `2.50` comes back as `2.5`). When it is not the number you sent, `set`, `config` and `add` also reply `requested` (your text) and `note` (why). `success` stays true.
+- **A slider reply gives the number the slider holds, not the one asked for** - `set` answered with the text it was sent, so 2.7 on a slider with 0 decimals read as 2.7 while the slider held 3. `value` is now what the slider holds, still as text (so `2.50` comes back as `2.5`). When it is not the number you sent, `set`, `config` and `add` also reply `requested` (your text) and `note` (why, and what can be done about it on that slider). `success` stays true.
+- **`config` and `add` report the slider as it will be after the solve** - A slider fits its bounds and value to its range and decimals only when it solves, so the reply could give numbers that were about to change: `decimals=0` on a slider at 2.7 replied 2.7 and then became 3, and `min=5` on a slider at 2 replied 2. They are now fitted at once.
+- **`gh_canvas(action='modifier')` on an input takes effect at once** - The component recomputed with the data its input had already collected, so a flatten, graft, simplify, reverse or expression set on an input that had solved could wait until something upstream changed.
+- **An argument sent as `null` counts as left out, on every tool** - It was read as the text `null`, so `value: null` could write "null" into a panel, and a number sent as null was an error.
 
 ### For `.prawduct/operator-verification.md`
 
@@ -228,7 +247,11 @@ restores a port's expression and its wires.
    `value: "8"`, `requested: "7.7"` and a `note`, and the slider shows 8. `set value='4'` replies
    `value: "4"` with neither. `config value='5.6'` replies `value: 6.0` with both.
 2. **Nothing changed, nothing to undo:** with the slider at 6, `set value='6.2'` replies
-   `value: "6"`, `requested` and `note`, with no `undo` field.
+   `value: "6"`, `requested` and `note`, with no `undo` field. `config value='6.2'` does the same.
+   Then right-click the slider, set Slider type to Integers, and `config decimals=1 value='7.4'`: the
+   slider holds 7 and `note` says its type holds only whole numbers, not to raise `decimals`.
+   On a new slider, `add` with `min=0 max=9.6 decimals=1 value='2.7'`, then `config decimals=0`:
+   the reply gives `max: 10.0` and `value: 3.0`, and the slider shows the same after a solve.
 3. **The other controls still set:** a panel, a toggle (`yes`) and a value list (an item's name in
    another case) each take `set`, reply with the text you sent, and come back with one Cmd+Z.
 4. **Expression component:** `add type='Maths/Expression'` (use the spelling the error gives if it is
@@ -240,7 +263,8 @@ restores a port's expression and its wires.
    `gh_inspect(action='status')` lists the component with an error.
 6. **Port expression on an input:** on a Circle component with a slider wired into `R`,
    `modifier param='R' expression='x*2'` replies `changed: ["expression"]`, `previous.expression: ""`
-   and `modifiers.expression: "x*2"`; the port shows the expression tag and the radius doubles. One
+   and `modifiers.expression: "x*2"`; the port shows the expression tag and the radius doubles without
+   touching the slider or calling `recompute`. One
    Cmd+Z removes it with the wire still connected and the radius back; redo restores both.
 7. **Together with other modifiers:** on the same port, `modifier mapping='graft' expression='x+1'`
    is one undo step, and one Cmd+Z restores both. Then `expression=''` clears an expression, the tag
@@ -250,4 +274,5 @@ restores a port's expression and its wires.
    field) and on a `Params/Number` object. Downstream values change and come back.
 9. **Refused:** `modifier expression='x'` on a geometry port, on a Number Slider and on the
    Expression component's `x` port is refused, naming the supported types, and changes nothing.
-   `mapping='graft'` in the same refused call is not applied either.
+   `mapping='graft'` in the same refused call is not applied either. `mapping='graft' expression=''`
+   on the geometry port, already solved and wired, does graft it and downstream recomputes at once, and `expression=''` alone there replies `mode: "read"`.

@@ -549,6 +549,22 @@ namespace Cordyceps.Tests
         }
 
         [Theory]
+        [InlineData(EditKind.Generic)]
+        [InlineData(EditKind.DataModifiers)]
+        public void Commit_OfAChangeToAPortsSettings_ExpiresThePortAndItsOwner(EditKind kind)
+        {
+            // An owner alone would recompute with the data the port had already collected.
+            var (sink, journal) = Started();
+            var comp = new FakeObj("C");
+            var port = new FakeObj("C.in0", owner: comp);
+
+            journal.Record(kind, port);
+            journal.Commit();
+
+            Assert.Equal(new[] { port, comp }, sink.Expired);
+        }
+
+        [Theory]
         [InlineData(EditKind.NickName)]
         [InlineData(EditKind.Pivot)]
         [InlineData(EditKind.Preview)]

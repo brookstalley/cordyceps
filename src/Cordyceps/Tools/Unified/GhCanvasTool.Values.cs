@@ -103,6 +103,8 @@ namespace Cordyceps.Tools.Unified
                     // configure a slider identically. The plan refuses, before any change, whatever
                     // the slider cannot hold, checking the range against the bounds the call leaves
                     // as they are.
+                    if (!GhControl.TryFor(slider, out var control, out error))
+                        return ToolHelpers.ErrorResponse(error);
                     var plan = SliderConfig.Plan(min, max, value, decimals,
                         slider.Slider.Minimum, slider.Slider.Maximum);
                     if (plan.Error != null)
@@ -114,8 +116,7 @@ namespace Cordyceps.Tools.Unified
                     bool changes = (plan.SetMinimum && plan.Minimum != slider.Slider.Minimum)
                         || (plan.SetMaximum && plan.Maximum != slider.Slider.Maximum)
                         || (plan.SetDecimals && plan.Decimals != slider.Slider.DecimalPlaces)
-                        || (plan.SetValue && plan.Value != slider.Slider.Value
-                            && GhControl.Fit(slider, plan.Value) != slider.Slider.Value);
+                        || (plan.SetValue && ControlChange.Changes(control, ControlState.OfNumber(plan.Value)));
 
                     return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "config"), tx =>
                     {
@@ -138,7 +139,7 @@ namespace Cordyceps.Tools.Unified
                         // Compared with the slider's own value: CurrentValue is the result of the
                         // slider's expression when it has one, which is not an adjusted request.
                         if (plan.SetValue)
-                            SliderConfig.AddAdjustment(reply, value, slider.Slider.Value);
+                            SliderConfig.AddAdjustment(reply, value, slider.Slider.Value, GhControl.PrecisionOf(slider));
                         return JsonConvert.SerializeObject(reply);
                     });
                 }
@@ -303,15 +304,15 @@ namespace Cordyceps.Tools.Unified
 
         /// <summary>
         /// Apply an accepted <see cref="SliderConfigPlan"/> to a slider: the one apply path for
-        /// 'add' and 'config'. The range is set before the value, because
-        /// <c>SetSliderValue</c> clamps to the range the slider has at that moment.
+        /// 'add' and 'config'. The range is set before the value, because a value is kept within
+        /// the range the slider has at that moment.
         /// </summary>
         private static void ApplySliderPlan(GH_NumberSlider slider, SliderConfigPlan plan)
         {
             if (plan.SetMinimum) slider.Slider.Minimum = plan.Minimum;
             if (plan.SetMaximum) slider.Slider.Maximum = plan.Maximum;
             if (plan.SetDecimals) slider.Slider.DecimalPlaces = plan.Decimals;
-            if (plan.SetValue) slider.SetSliderValue(plan.Value);
+            GhControl.Settle(slider, plan.SetValue ? plan.Value : slider.Slider.Value);
         }
 
         private List<string> BuildIdList(string id, string ids, out string error)
