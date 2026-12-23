@@ -91,7 +91,7 @@ namespace Cordyceps.Tools.Unified
         private static T Guarded<T>(TreeTarget target, IGH_DocumentObject obj, List<string> errors, Func<T> read) where T : class =>
             NodeRead.Try(read, ex =>
             {
-                DebugLog.Error($"tree: object {obj.InstanceGuid} ({obj.GetType().FullName}) could not be read: {ex}");
+                ToolHelpers.LogReadFailure($"tree of object {obj.InstanceGuid} ({obj.GetType().FullName})", ex, obj.InstanceGuid);
                 errors.Add($"{target.Label}: the object threw while being read: {NodeRead.MessageOf(ex)}");
                 return null;
             });

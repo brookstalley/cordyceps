@@ -642,8 +642,8 @@ namespace Cordyceps.Core
                 SolvingSince = solve?.StartedUtc,
                 // The solving document stands in for the focused one only before the first
                 // heartbeat, so the name is never blank when something is known.
-                DocumentName = active?.DocumentName ?? solve?.DocumentName,
-                DocumentId = active?.DocumentId ?? solve?.DocumentId,
+                DocumentName = active?.DocumentName ?? (lastHeartbeat == null ? solve?.DocumentName : null),
+                DocumentId = active?.DocumentId ?? (lastHeartbeat == null ? solve?.DocumentId : null),
                 DocumentPath = active?.DocumentPath,
                 SolvingDocumentName = solve?.DocumentName,
                 SolvingDocumentId = solve?.DocumentId,

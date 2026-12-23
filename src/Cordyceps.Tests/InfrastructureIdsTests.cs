@@ -57,6 +57,20 @@ namespace Cordyceps.Tests
             Assert.Equal(8, ids.Count);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AGroupAroundAHiddenGroup_IsVisible_WhicheverIsListedFirst(bool outerFirst)
+        {
+            Guid b = G(), user = G(), inner = G(), outer = G();
+            var groups = new[] { new GroupMembers(inner, new[] { b }), new GroupMembers(outer, new[] { inner, user }) };
+
+            var ids = InfrastructureIds.Compute(
+                new[] { new BridgeLinks(b, null, null) }, outerFirst ? groups.Reverse() : groups);
+
+            Assert.Equal(new[] { b, inner }.OrderBy(x => x), ids.OrderBy(x => x));
+        }
+
         [Fact]
         public void SharedNeighbour_IsCountedOnce()
         {

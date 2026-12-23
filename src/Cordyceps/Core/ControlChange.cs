@@ -112,8 +112,7 @@ namespace Cordyceps.Core
     /// <summary>
     /// One validated change to one control, not yet applied: how <c>gh_canvas(action='set')</c>
     /// changes a control. <c>add</c> and <c>config</c> set a slider together with its range, through
-    /// <see cref="SliderConfig.Plan"/>; <c>config</c> asks <see cref="Changes"/> whether its value
-    /// would change anything, so both answer that alike.
+    /// <see cref="SliderConfig.Plan"/>.
     ///
     /// <para>For several changes in one edit: <see cref="TryPlan"/> each one before the edit opens
     /// and report every error, then <see cref="Apply"/> each inside it. A change is compared with

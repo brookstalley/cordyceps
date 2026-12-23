@@ -61,7 +61,8 @@ add, one record per change and object, rollback past a failed step) live host-fr
 
 **Core/ControlChange.cs** + **Core/GhControl.cs** - How `set` changes a control (panel, slider,
 toggle, value list, Expression component). `add` and `config` set a slider together with its range,
-through `SliderConfig.Plan`, and `config` shares the rule for whether a value would change anything.
+through `SliderConfig.Plan`; `SliderConfig.Changes` says whether a `config` would change anything.
+`ParamExpression.cs` knows which parameters have an expression of their own, for `modifier`, `get` and `config`.
 `ControlChange` holds the rules host-free: read text as a
 value for the control, change nothing when it already holds it, read back what it holds after the
 write, and make a change back to the current state for a caller that must restore it. `GhControl` is
@@ -79,7 +80,9 @@ type, and runs `search`.
 it reads the document once into a `CanvasSnapshot` that outline, `gh_inspect` `status` and `trace`,
 `gh_canvas` `list`, `find` and `group_list`, `gh_wire list` and the id lookups read. Those replies are
 host-free projections of it (`OutlineView.cs`, `StatusView.cs`, `TraceView.cs`, `ListView.cs`,
-`GroupListView.cs`, `WireListView.cs`), so they cannot describe one object differently. An object that
+`GroupListView.cs`, `WireListView.cs`), so they cannot describe one object differently.
+`LayoutView.cs` decides `gh_canvas` `validate` and `zoom` and `gh_document capture_canvas` from names
+and bounds the tools read themselves, not from the snapshot. An object that
 throws while being read (`NodeRead.cs`) is reported on its own by the views that ask the
 reader to keep it (`keepUnreadable`), and its exception goes to the log. The listings read at
 `Listing` detail, which loses only the part of an object that threw.

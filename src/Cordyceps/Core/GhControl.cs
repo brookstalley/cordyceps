@@ -59,18 +59,28 @@ namespace Cordyceps.Core
             slider.SetSliderValue(Fit(slider, value));
         }
 
-        /// <summary>How <paramref name="slider"/> rounds, as it is set now.</summary>
-        public static SliderPrecision PrecisionOf(GH_NumberSlider slider)
+        /// <summary>
+        /// Whether applying <paramref name="plan"/> and <see cref="Settle"/> would change any setting of
+        /// <paramref name="slider"/> that the plan asks for.
+        /// </summary>
+        public static bool WouldChange(GH_NumberSlider slider, SliderConfigPlan plan)
         {
-            var numbers = slider.Slider.Type switch
-            {
-                GH_SliderAccuracy.Integer => SliderNumbers.Whole,
-                GH_SliderAccuracy.Even => SliderNumbers.Even,
-                GH_SliderAccuracy.Odd => SliderNumbers.Odd,
-                _ => SliderNumbers.Decimal
-            };
-            return new SliderPrecision(numbers, slider.Slider.DecimalPlaces);
+            var accuracy = slider.Slider.Type;
+            var held = new SliderState(slider.Slider.Minimum, slider.Slider.Maximum, slider.Slider.DecimalPlaces, slider.Slider.Value);
+            return SliderConfig.Changes(plan, held, NumbersOf(accuracy), (value, decimals) => GH_SliderBase.ProcessNumber(value, accuracy, decimals));
         }
+
+        /// <summary>How <paramref name="slider"/> rounds, as it is set now.</summary>
+        public static SliderPrecision PrecisionOf(GH_NumberSlider slider) =>
+            new SliderPrecision(NumbersOf(slider.Slider.Type), slider.Slider.DecimalPlaces);
+
+        private static SliderNumbers NumbersOf(GH_SliderAccuracy accuracy) => accuracy switch
+        {
+            GH_SliderAccuracy.Integer => SliderNumbers.Whole,
+            GH_SliderAccuracy.Even => SliderNumbers.Even,
+            GH_SliderAccuracy.Odd => SliderNumbers.Odd,
+            _ => SliderNumbers.Decimal
+        };
 
         /// <summary>
         /// The control <paramref name="obj"/> is, or false with the reason when it is an object that

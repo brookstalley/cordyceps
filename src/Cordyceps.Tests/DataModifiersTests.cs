@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using Cordyceps.Core;
 using Xunit;
 
@@ -323,8 +325,20 @@ namespace Cordyceps.Tests
         {
             Assert.Equal(
                 "'Geometry' (Param_Geometry) does not support an expression, so nothing was changed. " +
-                "Supported parameter types: Number, Integer, Point, Vector and Complex.",
+                "Supported parameter types: Number Slider, Number, Integer, Point, Vector and Complex.",
                 DataModifiers.NoExpressionError("Geometry", "Param_Geometry", onExpressionComponent: false));
+        }
+
+        [Theory]
+        [InlineData("GettingStartedGuide.md")]
+        [InlineData("CommonErrorsGuide.md")]
+        public void TheGuides_NameTheTypesThatTakeAnExpression_AsTheRefusalDoes(string guide)
+        {
+            var root = new DirectoryInfo(AppContext.BaseDirectory);
+            while (root != null && !File.Exists(Path.Combine(root.FullName, "src", "Cordyceps", "Cordyceps.csproj"))) root = root.Parent;
+            Assert.NotNull(root);
+
+            Assert.Contains($"{DataModifiers.ExpressionTypes} params", File.ReadAllText(Path.Combine(root.FullName, "src", "Cordyceps", "Knowledge", guide)));
         }
 
         [Fact]

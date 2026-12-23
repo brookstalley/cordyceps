@@ -53,13 +53,13 @@ namespace Cordyceps.Tools.Unified
 
             var refused = _context.ExecuteOnUiThread(() =>
             {
-                if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var problem))
-                    return ToolHelpers.ErrorResponse(problem);
+                if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var noDocument))
+                    return ToolHelpers.ErrorResponse(noDocument);
 
                 var lookup = new ObjectLookup(doc);
                 if (!ToolHelpers.TryGetUnprotectedComponent(lookup, control, out var obj, out var controlError, worksOn: "sweep sets a control"))
                     return ToolHelpers.ErrorResponse(controlError.In("control", "control"));
-                if (!GhControl.TryFor(obj, out var swept, out problem))
+                if (!GhControl.TryFor(obj, out var swept, out var problem))
                     return ToolHelpers.ErrorResponse($"control: {problem}");
 
                 // Every control is an active object: a parameter, or the Expression component.
@@ -290,8 +290,13 @@ namespace Cordyceps.Tools.Unified
             {
                 var open = _tool._context.IsOpen(_doc);
                 string focusError = null;
-                if (open && ToolHelpers.TryGetActiveDocument(_tool._context, out var focused, out focusError) && !ReferenceEquals(focused, _doc))
-                    focusError = $"'{focused.DisplayName}' is focused now; the sweep was working on '{_doc.DisplayName}'.";
+                if (open)
+                {
+                    if (!ToolHelpers.TryGetActiveDocument(_tool._context, out var focused, out var noDocument))
+                        focusError = noDocument.ToString();
+                    else if (!ReferenceEquals(focused, _doc))
+                        focusError = $"'{focused.DisplayName}' is focused now; the sweep was working on '{_doc.DisplayName}'.";
+                }
                 var edit = open ? LastEdit(_doc) : default;
                 var hasControl = open && Holds(_object);
                 if (hasControl && GhControl.TryFor(_object, out var control, out _))
