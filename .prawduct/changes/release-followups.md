@@ -19,10 +19,16 @@ commit it is given, which by design need not be on origin.
 
 **Decisions** (inferred by the coordinator under the owner's 2026-12-22 ruling): the advice is
 `git pull` only for a checkout that is behind. With commits of its own, `git pull` keeps them and
-the run would be refused again, so the message says to save them and
-`git reset --keep origin/<branch>`. One consequence: after a `publish` that failed at Yak, if
-`main` has since gained commits, the old checkout can no longer finish it. Release what is on
-`main` as a new version, which the tag check already asked of a pulled checkout.
+the run would be refused again, so the refusal lists them, says to look
+at them and keep any worth keeping, and only then gives `git reset --keep origin/<branch>`.
+
+**Partial publishes.** The check means a `publish` that stopped after its tag was pushed can be
+finished only while `main` is unmoved. That is not a dead end: a later release contains everything in
+the unfinished one, so the way forward is to publish the version `main` now holds, or a new one if
+the version did not change. No override flag was added: publishing the older commit afterwards would
+mark its Release latest and point the README's download link at it. The refusals say which version to
+publish, and the runbook's "If `publish` stopped partway" gives the state and the recovery for each
+stopping point.
 
 **Verification:** `bash -n scripts/release.sh` and `bash scripts/test-release.sh`; the new cases
 failed against the unchanged script. The new function was also run with real `git` between two
@@ -41,24 +47,26 @@ shipping and wrote nothing. The doc's reason for the hand-tagging rule was rewor
 its guards, ordering and stop points since the release-script change; what only a real release shows
 is narrower. The corrected entry is below.
 
-## Consumer note
-For maintainers: `prep` and `publish` now need a checkout at exactly origin's head. No change to
-the plugin.
+**4. `CLAUDE.md` printed a `cut-change-log` command that refuses.** Without `--scope` or a release
+plan the tool stops with `no-release-plan`, and this repo keeps no release plans. The line now has
+`--scope <scope>... --apply`. `docs/release-process.md` already had it.
 
-## Held for the wave records commit
+### Held for the wave records commit
 
 The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.md` or
 `.prawduct/operator-verification.md`, because several PRs appending to them collide at merge.
 
-### CHANGELOG entry, under `[Unreleased]`
+#### CHANGELOG entry, under `[Unreleased]`
 
 **Fixed**
 
 - **`release.sh prep` and `publish` refuse a checkout that is not at origin's head** - For maintainers: `publish` never compared local `main` with `origin/main`, so a stale or diverged checkout could have been built, tagged and pushed to Yak. Both commands now fetch and stop, naming both commits, unless `HEAD` is exactly the head of `origin/main` (`publish`) or `origin/develop` (`prep`).
 
-### Operator verification: replaces the VRF-006 entry in full
+#### Operator verification: replaces the VRF-006 entry in full
 
-## VRF-006 — gitflow-release-refactor — `release.sh prep`/`publish` against the real services
+(Its heading becomes `##` in that file; a fragment may not hold one.)
+
+#### VRF-006 — gitflow-release-refactor — `release.sh prep`/`publish` against the real services
 
 **Status:** pending
 **Added:** 2026-06-24 (gitflow-release-refactor, Chunk 02); corrected 2026-12-22 (release-followups)
@@ -93,3 +101,7 @@ CI runs the tests on Linux.
 4. `/releases/latest/download/Cordyceps.gha` serves the new asset, and `yak search cordyceps`
    reports `X.Y.Z`.
 5. `develop` and `main` have identical trees, so the next `prep` needs no back-merge.
+
+## Consumer note
+For maintainers: `prep` and `publish` now need a checkout at exactly origin's head. No change to
+the plugin.

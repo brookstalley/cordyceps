@@ -153,9 +153,10 @@ tag `vX.Y.Z` is free or already names this commit → `dotnet build -c Release` 
 
 `prep` and `publish` fetch their branch from origin and stop unless `HEAD` is exactly its head,
 printing both commits; `--dry-run` does this too. A checkout behind origin needs `git pull`. One
-with commits of its own would release what was never merged (`prep` would push them to `develop`):
-save any you need on another branch, then `git reset --keep origin/<branch>`. `git pull` alone
-leaves them there. `prerelease` has no such rule, because it builds whichever commit you name.
+with commits of its own would release what was never merged (`prep` would push them to `develop`),
+so the refusal lists them. Look at them first and put any worth keeping on another branch
+(`git branch <name>`); only then `git reset --keep origin/<branch>`, which takes them off this one.
+`git pull` alone leaves them there. `prerelease` has no such rule, because it builds whichever commit you name.
 
 The tag check reads both origin and the local clone, and `--dry-run` runs it too. If `vX.Y.Z` names
 another commit, `publish` stops before building and prints both commits: attaching this build to
@@ -168,6 +169,12 @@ that Release rather than skipping it — `gh release upload --clobber` re-attach
 `gh release edit --latest --draft=false` publishes it if an interrupted run left a draft and
 re-marks it latest, and either failing aborts the run. Skipping would
 leave a Release with no asset, and the README's manual-install link resolves to that asset.
+
+A `publish` that stopped partway is finished by re-running it while `main` is unmoved. Once `main`
+has moved, that version is not finished: the later version contains everything in it, so publish
+that one. There is deliberately no flag to publish an older commit, because it would mark the older
+Release latest and point the README's download link at it. The runbook's "If `publish` stopped
+partway" lists what each failure leaves behind and what to do.
 
 `publish` builds rather than reusing whatever is in `releases/`, so the binary it ships to both
 GitHub and Yak is provably compiled from the commit being released, and a fresh clone of `main`

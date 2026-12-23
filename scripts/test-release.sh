@@ -60,11 +60,12 @@ make_stub() {
 # refs/<name> holds a commit id, commits/<id>/ that commit's files, local-tags/<name> the commit a
 # tag points at, and remote-tags is what `git ls-remote --tags origin` prints. origin/<branch> is
 # the head origin has; only a fetch copies it to the clone's remote-tracking ref. ancestors holds
-# "<older> <newer>" pairs.
+# "<older> <newer>" pairs. `git log` lists one made-up commit for the range it is asked for.
 make_stub git <<'EOF'
 repo="$PWD"
 if [[ "$1" == "-C" ]]; then repo="$2"; shift 2; fi
 . "${0%/*}/stub-common.sh"
+if [[ "$1" == "--no-pager" ]]; then shift; fi
 
 # Print the commit $1 names, or fail
 resolve() {
@@ -99,6 +100,10 @@ case "$1" in
     merge-base)
         [[ $# -eq 4 && "$2" == "--is-ancestor" ]] || violate
         grep -qxF -- "$3 $4" "$STUB_DIR/ancestors" || exit 1
+        ;;
+    log)
+        [[ $# -eq 3 && "$2" == "--oneline" && "$3" == refs/remotes/origin/*..* ]] || violate
+        echo "abc1234 Unmerged work"
         ;;
     ls-remote)
         [[ "$*" == "ls-remote --tags origin" ]] || violate
@@ -440,21 +445,68 @@ refused_off_origin_main() {
 test_publish_behind_origin_main_is_refused() {
     refused_off_origin_main behind
     assert_output "behind origin/main. Run: git pull"
+    # a retry of a partial publish is told which version to release instead
+    assert_output "publish the version main now holds"
+    assert_output ".prawduct/runbooks/ship-a-release.md"
+    [[ -f "$SCRIPTS_DIR/../.prawduct/runbooks/ship-a-release.md" ]] || flunk "the runbook named is missing"
     # a stale checkout is reported as such, not as the version mismatch it also causes
     release publish 1.2.4
     assert_output "behind origin/main. Run: git pull"
 }
 
+# A publish stopped at Yak, then main moved to a later release: the old version is refused with the
+# way forward, and the later one publishes.
+test_publish_after_a_failed_yak_push_main_moves_on() {
+    fail_on "yak push"
+    release publish
+    assert_refused
+    : > "$CASE/stub/fail"
+    remote_tag v1.2.3 "$HEAD_COMMIT"
+
+    origin_moves main behind
+    release publish 1.2.3
+    assert_refused
+    assert_output "publish the version main now holds"
+
+    # git pull
+    echo "$OTHER_COMMIT" > "$CASE/stub/refs/HEAD"
+    sed 's/1\.2\.3/1.2.4/' "$CASE/repo.orig/src/Cordyceps/Cordyceps.csproj" \
+        > "$REPO/src/Cordyceps/Cordyceps.csproj"
+    printf '\n## [1.2.4] - 2026-01-02\n\n- The next change\n' >> "$REPO/CHANGELOG.md"
+    rm -f "$CASE/stub/release-exists"
+
+    release publish 1.2.3
+    assert_refused
+    assert_output "publish 1.2.4 instead"
+
+    : > "$CASE/stub/calls"
+    release publish
+    assert_succeeded
+    assert_called "git push origin refs/tags/v1.2.4"
+    assert_called "gh release create v1.2.4"
+    assert_called "yak push"
+}
+
+# The refusal names the commits HEAD has beyond origin's branch $1, before it mentions the reset
+assert_names_the_extra_commits() {
+    assert_called "git --no-pager log --oneline refs/remotes/origin/$1..$HEAD_COMMIT"
+    assert_output "abc1234 Unmerged work"
+    local listed reset
+    listed=$(grep -nF "abc1234 Unmerged work" "$CASE/out" | head -1)
+    reset=$(grep -nF "git reset --keep origin/$1" "$CASE/out" | head -1)
+    [[ -n "$reset" && "${listed%%:*}" -lt "${reset%%:*}" ]] || flunk "the reset is not after the commits"
+    assert_output "Look at them before anything else"
+    assert_output "git branch <name>"
+}
+
 test_publish_ahead_of_origin_main_is_refused() {
     refused_off_origin_main ahead
-    assert_output "commits that origin/main does not"
-    assert_output "git reset --keep origin/main"
+    assert_names_the_extra_commits main
 }
 
 test_publish_diverged_from_origin_main_is_refused() {
     refused_off_origin_main diverged
-    assert_output "commits that origin/main does not"
-    assert_output "git reset --keep origin/main"
+    assert_names_the_extra_commits main
 }
 
 test_publish_unfetchable_origin_main_stops_it() {
@@ -735,12 +787,12 @@ test_prep_behind_origin_develop_is_refused() {
 
 test_prep_ahead_of_origin_develop_is_refused() {
     refused_off_origin_develop ahead
-    assert_output "git reset --keep origin/develop"
+    assert_names_the_extra_commits develop
 }
 
 test_prep_diverged_from_origin_develop_is_refused() {
     refused_off_origin_develop diverged
-    assert_output "git reset --keep origin/develop"
+    assert_names_the_extra_commits develop
 }
 
 test_prep_unfetchable_origin_develop_stops_it() {

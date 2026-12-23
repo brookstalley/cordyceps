@@ -47,6 +47,7 @@ CHANGELOG="$PROJECT_ROOT/CHANGELOG.md"
 README="$PROJECT_ROOT/README.md"
 RELEASES_DIR="$PROJECT_ROOT/releases"
 DIST_DIR="$PROJECT_ROOT/dist"
+RUNBOOK=".prawduct/runbooks/ship-a-release.md"   # named in messages, relative to the repo root
 
 # gitflow branches
 INTEGRATION_BRANCH="develop"   # where prep runs and the release PR is opened from
@@ -275,9 +276,17 @@ require_origin_head() {
     log_error "Local $branch is at $commit, but origin/$branch is at $head."
     if git -C "$PROJECT_ROOT" merge-base --is-ancestor "$commit" "$head"; then
         log_error "This checkout is behind origin/$branch. Run: git pull"
+        if [[ "$branch" == "$RELEASE_BRANCH" ]]; then
+            log_error "If you are retrying a publish that stopped partway, $branch has moved past that version:"
+            log_error "after the pull, publish the version $branch now holds. Details: $RUNBOOK, 'If this doesn't work'."
+        fi
     else
-        log_error "This checkout has commits that origin/$branch does not, and 'git pull' keeps them."
-        log_error "Save any you need (git branch <name>), then run: git reset --keep origin/$branch"
+        log_error "This checkout has commits that origin/$branch does not:"
+        git -C "$PROJECT_ROOT" --no-pager log --oneline "$tracking..$commit"
+        log_error "Look at them before anything else: they may be work that exists nowhere else."
+        log_error "To keep them, put them on a branch of their own: git branch <name>"
+        log_error "Only once they are kept, or you know they are not needed, move $branch back to origin:"
+        log_error "  git reset --keep origin/$branch   (it takes those commits off $branch)"
     fi
     exit 1
 }
@@ -802,7 +811,8 @@ do_publish() {
         validate_version "$NEW_VERSION"
         if [[ "$NEW_VERSION" != "$CURRENT_VERSION" ]]; then
             log_error "Requested $NEW_VERSION but $RELEASE_BRANCH csproj is at $CURRENT_VERSION."
-            log_error "Did the prep PR ($INTEGRATION_BRANCH -> $RELEASE_BRANCH) merge and did you 'git pull'?"
+            log_error "If $NEW_VERSION is the newer one, its release PR ($INTEGRATION_BRANCH -> $RELEASE_BRANCH) has not merged."
+            log_error "If $CURRENT_VERSION is the newer one, $RELEASE_BRANCH has moved past $NEW_VERSION: publish $CURRENT_VERSION instead."
             exit 1
         fi
     fi
