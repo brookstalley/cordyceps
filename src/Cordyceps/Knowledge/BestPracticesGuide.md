@@ -91,10 +91,23 @@ it before you send it again: the same call gets the same answer, unless the host
 | `unknown_type`, `unknown_category` | Pass a `use` from `suggestions`, else `gh_canvas(action='search')` |
 | `guid_not_installed`, `not_instantiated` | Do not retry. The plugin is missing or failed: use another type, or tell the person |
 | `id_required`, `type_required` | Send the argument that was missing |
-| `unused_argument` | Nothing was run. Do not just drop the names in `unused`: `error` says why each was not used, and often what to do instead, such as an argument it needs beside it, which of two to keep, the list to put an entry in, or the form a batch step takes. Do what it says. Correct a misspelt name to the one you meant. Drop an argument only if the call did not need it, and if it was meant for another action, make that call once this one has succeeded (`gh://docs/common-errors`) |
+| `unused_argument` | Nothing was run. Do what the sentence in `error` for each name in `unused` asks, as below |
 | `unresolved_ids` | Correct every entry in `unresolved` and resend the whole list |
 | `pin_mismatch` | Do not resend it: the answer stays the same until the focus or the pin changes. If you set the pin and the focused definition is the one to work on, pin that one. If you set it and it is not, ask the person to focus the pinned one. If you did not set the pin, ask before you move it |
 | `no_document` | Ask the person to open a Grasshopper definition |
+
+**`unused_argument`**: `error` has a sentence for each name in `unused`.
+
+- **"has no argument 'Y'. It takes …"**: follow the hint in brackets after Y if there is one. If Y is a
+  misspelling of one it takes, correct it. Otherwise drop it, and if you meant Y for another action
+  (`action='help'` lists what each takes), make that call once this one has succeeded.
+- **"'Y' is not used when 'Z' is given"**, or `when Z='…'`: Y and Z do not go together. Send the one you
+  meant, not both. If you meant Y to name one more object, put it in Z's list (`ids`, `moves`) instead.
+- **"'Y' is not used without 'Z'"**, or `unless Z='…'`: Y needs Z. If you meant Y, send Z as the sentence
+  names it; if not, drop Y.
+- **"'Y' is another name for 'Z'"**: send one of them.
+- **Any other sentence** (the form a batch step takes, or what a kind of object does not use) says what to
+  do: do it. A panel, toggle or value list is added without a value, then given one with `set`.
 
 **Without a `code`**, the `error` says what to do:
 
