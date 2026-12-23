@@ -28,6 +28,12 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-23 (later still).** To three asks, "1. yes 2. yes 3. skip for now": (1) open PRs into
+`develop` for `fix/live-findings` and `chore/post-sweep-records`, the fix branch first; (2) mark
+VRF-005, VRF-015, VRF-018 and VRF-026 verified, every step of each having passed live in the smoke
+runs on macOS; (3) the eleven by-hand smoke checks are skipped for now, so they stay owed. Landed:
+the four entries marked with `prawduct-hook verify-operator-verification` on `fix/live-findings`.
+
 **2026-12-23 (later).** On the eighteen candidate norms put to them (seven as one bulk confirm, eleven
 as forks each with a recommendation), the owner answered: "1. Confirmed all, including
 recommendations". So: the seven declared norms are ratified as written (host objects only on the UI
