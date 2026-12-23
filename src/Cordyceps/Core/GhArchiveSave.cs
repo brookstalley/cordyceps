@@ -13,8 +13,9 @@ namespace Cordyceps.Core
     /// over an existing <c>.gh</c> returned a bare "Failed to write file" — the format determined
     /// the overwrite flag, which is exactly the defect this helper removes.</para>
     ///
-    /// <para><c>rememberPath=true</c> mirrors Grasshopper's File→Save: a successful save adopts the
-    /// path as the document's current path, so a subsequent in-app save targets the same file.</para>
+    /// <para>The save writes a copy: the open document keeps its own file (or none), so Grasshopper's
+    /// File→Save still goes where it did. <c>rememberPath</c> does not change that. It sets the path of
+    /// the archive object the document was written into, which is thrown away after the save.</para>
     ///
     /// Intentionally free of Grasshopper/GH_IO types (the <c>GH_Archive</c> call lives in the host
     /// tool) so it can be linked into and unit-tested by <c>Cordyceps.Tests</c>.
@@ -50,8 +51,7 @@ namespace Cordyceps.Core
         /// <summary>
         /// Flags to pass to <c>GH_Archive.WriteToFile</c> for any valid save, independent of format:
         /// <c>overwrite=true</c> (Save must replace an existing file — guards issue #14) and
-        /// <c>rememberPath=true</c> (the saved path becomes the document's current path, matching
-        /// File→Save).
+        /// <c>rememberPath=true</c>, which reaches only the archive object, never the document.
         /// </summary>
         public static (bool overwrite, bool rememberPath) WriteFlags => (true, true);
     }

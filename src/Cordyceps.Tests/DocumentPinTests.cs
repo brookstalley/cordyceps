@@ -106,6 +106,45 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void ANeverSavedDocument_IsNotCalledOneSavedUnderANewName()
+        {
+            var fromTheSameTemplate = new DocumentRef(Wall.Id, "unnamed");
+
+            var error = Refusal(Wall, fromTheSameTemplate, fromTheSameTemplate);
+            var hint = (string)ProbeTarget(Wall, Focus(fromTheSameTemplate))["hint"];
+
+            foreach (var text in new[] { error, hint })
+            {
+                Assert.Contains("was never saved, so it is not the pinned file: most likely it is a new document made from the same template. If it is the one", text);
+                Assert.DoesNotContain("new name", text);
+                Assert.DoesNotContain("separate copy", text);
+            }
+        }
+
+        [Fact]
+        public void ARefusalByThePin_CarriesItsCode_AndNoCandidates()
+        {
+            var error = DocumentRefusal.ByPin(Wall, Roof, () => new[] { Wall, Roof });
+
+            var reply = error.ToReply();
+            Assert.Equal(new[] { "success", "error", "code" }, reply.Properties().Select(p => p.Name));
+            Assert.False((bool)reply["success"]);
+            Assert.Equal(Refusal(Wall, Roof, Wall, Roof), (string)reply["error"]);
+            Assert.Equal("pin_mismatch", (string)reply["code"]);
+            Assert.Null(DocumentRefusal.ByPin(Wall, Wall, () => new[] { Wall, Roof }));
+            Assert.Null(DocumentRefusal.ByPin(null, Roof, () => new[] { Roof }));
+        }
+
+        [Fact]
+        public void NoDocument_AndNoCanvas_ShareACode()
+        {
+            Assert.Equal("{\"success\":false,\"error\":\"No active Grasshopper document\",\"code\":\"no_document\"}",
+                ResponseHelpers.ErrorResponse(DocumentRefusal.NoDocument));
+            Assert.Equal("{\"success\":false,\"error\":\"No active Grasshopper canvas\",\"code\":\"no_document\"}",
+                ResponseHelpers.ErrorResponse(DocumentRefusal.NoCanvas));
+        }
+
+        [Fact]
         public void APinSetOnANeverSavedDocument_IsMatchedByIdAlone()
         {
             // The known limit: there is nothing else to compare.

@@ -15,6 +15,9 @@ namespace Cordyceps.Core
         private const int MaxEntries = 500;
         private static readonly LogBuffer _buffer = new LogBuffer(MaxEntries);
 
+        /// <summary>The failed canvas reads this log already holds, so that each is written once.</summary>
+        internal static readonly Canvas.LoggedFailures ReadFailures = new Canvas.LoggedFailures(_buffer);
+
         /// <summary>
         /// Current debug level. Messages with level > DebugLevel are not written to Rhino command history.
         /// Level 0: Server start/stop/URL only. Level 1+: Request/response details.

@@ -59,7 +59,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='target' (list), then action='target', id='<document id>' (pin or move the pin), and action='target', id='none' when done (clear the pin you set)",
                     Tips = new[]
                     {
-                        "Tools always work on the focused document. The pin never sends a call to a document that is not focused; it refuses the call, with an error naming the pinned and the focused document and what to do.",
+                        "Tools always work on the focused document. The pin never sends a call to a document that is not focused; it refuses the call, with code pin_mismatch and an error naming the pinned and the focused document and what to do.",
                         "Reply: {pinned, focused, callsAllowed, documents: [{id, name, filePath, focused, pinned}], note}. callsAllowed is there while a pin is set; note is there while calls would be refused.",
                         "id is a full document id from this list, or 'none'. You may pin a document that is not focused: calls are refused until the human focuses its tab, which no tool can do.",
                         "Refused while pinned elsewhere, reads included: every action that uses the canvas or a canvas object, and capture_viewport, which shows the focused definition's preview. Still answered: target, snapshots, capture_views, undo/redo and help here; gh_inspect connection, log, categories and docs; gh_canvas search; every rhino_* tool, since those act on the Rhino document.",
@@ -75,7 +75,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Save document to file",
                     Required = new[] { "path" },
                     Example = "action='save', path='/path/to/file.gh'",
-                    Tips = new[] { "Use .gh for binary, .ghx for XML format" }
+                    Tips = new[] { "Use .gh for binary, .ghx for XML format", "Writes a copy: the open document keeps its own file, so it still counts as unsaved in Grasshopper, and the human's next Save goes where it did before" }
                 },
                 ["clear"] = new ActionInfo
                 {
@@ -203,7 +203,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Capture the Grasshopper canvas to an image",
                     Optional = new[] { "path", "fit", "padding" },
                     Example = "action='capture_canvas' OR action='capture_canvas', path='/tmp/canvas.png'",
-                    Tips = new[] { "fit=true (default) auto-zooms to content", "Use Read tool to view captured image" }
+                    Tips = new[] { "fit=true (default) auto-zooms to content", "Use Read tool to view captured image", "An object that threw when asked for its position does not stop the capture: unread names it, and the picture may leave it out" }
                 },
                 ["capture_viewport"] = new ActionInfo
                 {

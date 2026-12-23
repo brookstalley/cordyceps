@@ -42,18 +42,9 @@ namespace Cordyceps.Core.Canvas
 
             var reply = new JObject { ["success"] = true, ["count"] = groups.Count, ["groups"] = groups };
             var threw = unread.Text("the bounds of these groups are null here (a member of each threw)", inStatus: false);
-            var hidden = HiddenText(snapshot.HiddenGroupIds);
-            if (threw != null || hidden != null)
-                reply["unread"] = threw != null && hidden != null ? $"{hidden}. Also, {threw}" : hidden ?? threw;
+            var text = NodeRead.Both(NodeRead.NotShownText(snapshot.HiddenGroupIds, "group(s)", "listed"), threw);
+            if (text != null) reply["unread"] = text;
             return reply;
-        }
-
-        private static string HiddenText(IReadOnlyList<Guid> ids)
-        {
-            if (ids.Count == 0) return null;
-            var named = ids.Take(NodeRead.NamedCap).Select(id => id.ToString()).ToList();
-            if (ids.Count > NodeRead.NamedCap) named.Add($"+{ids.Count - NodeRead.NamedCap} more");
-            return $"{ids.Count} group(s) are held by the document but not shown on the canvas, so they are not listed: {string.Join("; ", named)}";
         }
     }
 }

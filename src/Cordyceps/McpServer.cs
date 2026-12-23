@@ -698,6 +698,7 @@ Key points:
   or id; a group name is not an object id. A name that fits two things acts on nothing and the
   error lists their ids; outline prints a usable name for every object
 - A refused object name replies code (ambiguous_name, unknown_object, default_nickname, uncertain_nickname, wrong_kind, id_required) and candidates [{id, nickname, type}]: pass one's id. In a list, look on each failed entry, or in unresolved
+- code pin_mismatch: work is pinned to a Grasshopper document that is not the focused one, or that cannot be told from another open one. The call did nothing and answers the same until the focus or the pin changes, so do not retry it: do what error says. code no_document: no Grasshopper document or canvas is open; ask the human to open one
 - A call that removes something also refuses a nickname while another object's nickname cannot be read (code uncertain_nickname): pass the id
 - Param specs (param/sourceParam/targetParam) on a COMPONENT: a 0-based index, or the port's exact
   name or nickname (case is ignored only when that leaves one match). A partial or ambiguous name
