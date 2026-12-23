@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using Cordyceps.Core;
 using Cordyceps.Core.Batch;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Cordyceps.Tests
@@ -248,7 +250,29 @@ namespace Cordyceps.Tests
         }
 
         [Theory]
+        [InlineData("['W','M']")]
+        [InlineData("[\"W\",\"M\",]")]
+        public void IdsAsText_AreReadAsTheSingleActionReadsThem(string text)
+        {
+            Assert.True(ParseHelpers.TryDeserializeArray<string>(text, out var single, out _));
+
+            var step = Read(new JArray(new JObject { ["action"] = "group_create", ["name"] = "g", ["ids"] = text }).ToString())[0];
+
+            Assert.Empty(step.Faults);
+            Assert.Equal(single, step.Ids);
+        }
+
+        [Fact]
+        public void TheGroupLimit_CountsIdsGivenAsTextToo()
+        {
+            var many = new JArray(Enumerable.Range(0, BatchRequest.MaxGroupIds + 1).Select(i => $"n{i}")).ToString();
+
+            Assert.Contains("201 objects", TheFault(new JObject { ["action"] = "group_create", ["name"] = "g", ["ids"] = many }.ToString()).Error);
+        }
+
+        [Theory]
         [InlineData("\"a\"")]
+        [InlineData("\"[null]\"")]
         [InlineData("\"{}\"")]
         [InlineData("{}")]
         [InlineData("[\"a\", null]")]

@@ -29,7 +29,7 @@ namespace Cordyceps.Core.Batch
 
     /// <summary>
     /// Whether a batch may be applied. Every step is looked at, in order, whatever became of the ones
-    /// before it, so one reply can name every fault; and nothing is ready to apply unless all are.
+    /// before it, so one reply names every step at fault; and nothing is ready to apply unless all are.
     /// </summary>
     public static class BatchCheck
     {

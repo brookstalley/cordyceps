@@ -11,7 +11,7 @@ partial canvas, and a human beside the agent had one undo step per call to press
 
 `gh_canvas(action='batch', steps='[…]')` takes up to 200 `add`, `set`, `connect`, `move` and
 `group_create` steps. Every step is checked before the canvas changes. Either all are done, as one
-undo step, or none is and the reply lists every fault by step.
+undo step, or none is and the reply names every step at fault.
 
 ### Chunk 01: an edit forgets the ports of an object that is gone
 An edit that recorded a port and then removed its object, or rolled back adding it, would still have

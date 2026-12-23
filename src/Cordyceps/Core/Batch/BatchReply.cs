@@ -88,7 +88,7 @@ namespace Cordyceps.Core.Batch
             var error = $"Nothing was changed: {failed.Count} of {total} step(s) cannot be done (failed).";
             if (notChecked.Count > 0)
                 error += $" {notChecked.Count} more step(s) were not checked, because they use an object that such a step would have created (notChecked); each may have a fault of its own.";
-            error += " Correct them and send the whole batch again.";
+            error += " Correct them and send the whole batch again. A step was not checked past its first kind of fault, so a corrected one can show another.";
             if (entries.Count > MaxDetailed)
                 error += $" Only the first {MaxDetailed} entries of failed carry candidates and suggestions.";
 

@@ -298,7 +298,8 @@ document raises two `EnabledChanged` events per call; a plugin that listens to t
 
 `gh_canvas(action='batch')` with `success: false` changed nothing (unless `rolledBack` is `false`, above).
 `failed` has one entry per fault, so one step can be there twice. Correct every entry and send the whole
-batch again, not only the corrected steps. `step` counts from 0.
+batch again, not only the corrected steps. A step is checked for its arguments, then its names, then its
+ports, and not past the first of these that fails, so a corrected step can show another fault. `step` counts from 0.
 
 | What you see | What it means | What to do |
 |---|---|---|

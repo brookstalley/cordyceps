@@ -229,8 +229,11 @@ namespace Cordyceps.Core.Batch
             {
                 if (step.Faults.All(f => f.Argument != "action"))
                     step.Refuse("action", ActionError(action));
-                // Later steps may use this one's object, and are then not blamed for its absence.
+                // Later steps may use this one's object, by either name, and are then not blamed for its
+                // absence.
                 if (given.ContainsKey("ref")) step.Ref = ReadRef(step, given);
+                if (given.TryGetValue("nickname", out var nickname) && nickname.ValueKind == JsonValueKind.String)
+                    step.Nickname = Text(step, given, "nickname");
                 return step;
             }
 
@@ -353,15 +356,9 @@ namespace Cordyceps.Core.Batch
                 var text = (string)Convert(step, "ids", value, typeof(string));
                 // The single action reads empty text as no members.
                 if (string.IsNullOrEmpty(text)) return null;
-                try
-                {
-                    using var inner = JsonDocument.Parse(text);
-                    return inner.RootElement.ValueKind == JsonValueKind.Array ? ReadNames(step, inner.RootElement) : Refused();
-                }
-                catch (JsonException)
-                {
-                    return Refused();
-                }
+                // Read by the single action's own reader, so what it takes is taken here.
+                if (!ParseHelpers.TryDeserializeArray<string>(text, out var listed, out _) || listed.Contains(null)) return Refused();
+                return listed.Length > MaxGroupIds ? TooMany(listed.Length) : listed;
             }
             return value.ValueKind == JsonValueKind.Array ? ReadNames(step, value) : Refused();
 
@@ -371,14 +368,16 @@ namespace Cordyceps.Core.Batch
                 return null;
             }
 
+            IReadOnlyList<string> TooMany(int count)
+            {
+                step.Refuse("ids", $"'ids' lists {N(count)} objects; a group in a batch takes at most {N(MaxGroupIds)}. Add the rest with group_add.");
+                return null;
+            }
+
             IReadOnlyList<string> ReadNames(BatchStep owner, JsonElement array)
             {
                 int count = array.GetArrayLength();
-                if (count > MaxGroupIds)
-                {
-                    owner.Refuse("ids", $"'ids' lists {N(count)} objects; a group in a batch takes at most {N(MaxGroupIds)}. Add the rest with group_add.");
-                    return null;
-                }
+                if (count > MaxGroupIds) return TooMany(count);
                 var names = new List<string>(count);
                 foreach (var item in array.EnumerateArray())
                 {

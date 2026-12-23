@@ -103,6 +103,18 @@ namespace Cordyceps.Tests
             Assert.Equal(new[] { 0, 3 }, run.Judged);
         }
 
+        [Theory]
+        [InlineData("ref")]
+        [InlineData("nickname")]
+        public void AStepWhoseActionIsMisspelled_IsTheOnlyOneBlamed_WhicheverNameALaterStepUses(string name)
+        {
+            var run = new Run($"[{{'action':'ad','type':'Panel','x':0,'y':0,'{name}':'K'}}, {{'action':'set','id':'K','value':'hi'}}]",
+                step => step.Id == "K" ? "no object named K" : null);
+
+            Assert.Equal(new[] { 0 }, run.Failed);
+            Assert.Equal(new[] { "1<-0" }, run.NotChecked);
+        }
+
         [Fact]
         public void ARefusedStepThatCreatesNothing_SetsNoStepAside()
         {
