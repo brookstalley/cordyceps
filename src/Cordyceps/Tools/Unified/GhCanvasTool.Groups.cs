@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Cordyceps.Core.Edits;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -79,7 +80,7 @@ namespace Cordyceps.Tools.Unified
         {
             return _context.ExecuteOnUiThread(() =>
             {
-                if (!ToolHelpers.TryGetUnprotectedGroup(_context, id, Core.Canvas.ResolveIntent.Destructive, out var doc, out var group, out var error))
+                if (!ToolHelpers.TryGetUnprotectedGroup(_context, id, ResolveIntent.Destructive, out var doc, out var group, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
                 if (!EditTransaction.CanRemove(doc, group))
@@ -263,38 +264,7 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                var groups = new List<object>();
-
-                foreach (var obj in doc.Objects)
-                {
-                    if (obj is GH_Group group && !infraIds.Contains(group.InstanceGuid))
-                    {
-                        var memberIds = group.ObjectIDs?
-                            .Where(g => !infraIds.Contains(g))
-                            .Select(g => g.ToString())
-                            .ToList() ?? new List<string>();
-
-                        var bounds = group.Attributes?.Bounds ?? RectangleF.Empty;
-
-                        groups.Add(new
-                        {
-                            id = group.InstanceGuid.ToString(),
-                            name = group.NickName,
-                            color = ColorTranslator.ToHtml(group.Colour),
-                            memberCount = memberIds.Count,
-                            memberIds,
-                            bounds = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
-                        });
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    count = groups.Count,
-                    groups
-                });
+                return GroupListView.Reply(CanvasReader.Read(doc, CanvasDetail.Listing)).ToString(Formatting.None);
             });
         }
 
@@ -382,7 +352,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (string.IsNullOrEmpty(groupSpec))
-                    return ToolHelpers.ErrorResponse(Core.Canvas.LookupError.Named(Core.Canvas.LookupCode.IdRequired, "Group id is required"));
+                    return ToolHelpers.ErrorResponse(LookupError.Named(LookupCode.IdRequired, "Group id is required"));
 
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);

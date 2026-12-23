@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
@@ -175,6 +176,51 @@ namespace Cordyceps.Tests
         {
             Assert.Equal(1, Listing(Wired(), unplaced: new[] { new UnplacedWire(B, "r") }).UnreadWires);
             Assert.Empty(Listing(Wired()).UnplacedWires);
+        }
+
+        // ---- gh_canvas group_list -----------------------------------------------------------------
+
+        private static CanvasGroup ListedGroup(Guid id, string name, params Guid[] ids) => new CanvasGroup
+        {
+            Id = id, NickName = name, Color = "#96C8FF", ListedIds = ids, Bounds = new RectangleF(10.5f, -20, 300.1f, 40)
+        };
+
+        private static string GroupJson(Guid id, string name, int count, string members) =>
+            $"{{\"id\":\"{id}\",\"name\":\"{name}\",\"color\":\"#96C8FF\",\"memberCount\":{count},\"memberIds\":[{members}],"
+            + "\"bounds\":{\"x\":10.5,\"y\":-20.0,\"width\":300.1,\"height\":40.0}}";
+
+        [Fact]
+        public void Groups_AreListedWithColourMembersAndBounds()
+        {
+            var snap = Listing(new[] { TestCanvas.Node(A, "a"), TestCanvas.Node(B, "b") },
+                new[] { ListedGroup(C, "POSTS", A, B, D), ListedGroup(D, "") });
+
+            Assert.Equal(
+                "{\"success\":true,\"count\":2,\"groups\":["
+                + GroupJson(C, "POSTS", 3, $"\"{A}\",\"{B}\",\"{D}\"") + "," + GroupJson(D, "", 0, "") + "]}",
+                Json(GroupListView.Reply(snap)));
+        }
+
+        [Fact]
+        public void Groups_OfAnEmptyCanvas_AreAnEmptyList()
+        {
+            Assert.Equal("{\"success\":true,\"count\":0,\"groups\":[]}", Json(GroupListView.Reply(Listing(Array.Empty<CanvasNode>()))));
+        }
+
+        [Fact]
+        public void Groups_OneWhoseBoundsThrew_IsListedWithoutThem_AndTheOthersInFull()
+        {
+            var bad = new CanvasGroup { Id = C, NickName = "BAD", Color = "#96C8FF", ListedIds = new[] { A }, Unread = Threw(NodePart.Bounds) };
+
+            var reply = GroupListView.Reply(Listing(new[] { TestCanvas.Node(A, "a") }, new[] { bad, ListedGroup(D, "GOOD", A) }));
+
+            Assert.True((bool)reply["success"]);
+            Assert.Equal(JTokenType.Null, reply["groups"][0]["bounds"].Type);
+            Assert.Equal(new[] { A.ToString() }, reply["groups"][0]["memberIds"].Values<string>());
+            Assert.Equal(GroupJson(D, "GOOD", 1, $"\"{A}\""), reply["groups"][1].ToString(Formatting.None));
+            Assert.Equal(
+                $"1 object(s) threw while being read, so the bounds of these groups are null here (a member of each threw): {C}: Bounds boom",
+                (string)reply["unread"]);
         }
     }
 }

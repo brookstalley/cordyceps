@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.Linq;
 
@@ -41,7 +42,10 @@ namespace Cordyceps.Core.Canvas
         PortNames,
 
         /// <summary>What is wired into a port.</summary>
-        Wires
+        Wires,
+
+        /// <summary>A group's bounds, which are drawn from its members' own.</summary>
+        Bounds
     }
 
     /// <summary>What kind of object a node is; decides how its value is shown.</summary>
@@ -311,6 +315,21 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>Groups directly in this group, in the group's own order.</summary>
         public IReadOnlyList<Guid> ChildGroupIds { get; init; } = Array.Empty<Guid>();
+
+        /// <summary>
+        /// Listing detail: every id the group holds, as it holds them, Cordyceps' infrastructure left
+        /// out. Grasshopper keeps the id of a deleted object, so one may name nothing.
+        /// </summary>
+        public IReadOnlyList<Guid> ListedIds { get; init; } = Array.Empty<Guid>();
+
+        /// <summary>Listing detail: the colour as HTML text (<c>#96C8FF</c>, or a colour's name).</summary>
+        public string Color { get; init; } = string.Empty;
+
+        /// <summary>Listing detail: the bounds; empty when they could not be read (<see cref="Unread"/>).</summary>
+        public RectangleF Bounds { get; init; }
+
+        /// <summary>Listing detail: the parts that could not be read, each with its error.</summary>
+        public IReadOnlyDictionary<NodePart, string> Unread { get; init; } = CanvasNode.NothingUnread;
     }
 
     /// <summary>One wire between two nodes.</summary>

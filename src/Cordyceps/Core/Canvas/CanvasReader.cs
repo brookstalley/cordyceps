@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -45,7 +46,7 @@ namespace Cordyceps.Core.Canvas
             foreach (var obj in objects)
             {
                 if (obj is GH_Group g)
-                    groups.Add(ReadGroup(g, nodeIds, groupIds, failures));
+                    groups.Add(ReadGroup(g, detail, nodeIds, groupIds, infra, failures));
                 else
                     nodes.Add(detail switch
                     {
@@ -395,22 +396,23 @@ namespace Cordyceps.Core.Canvas
             return new PortSource(owner.InstanceGuid, index);
         }
 
-        private static CanvasGroup ReadGroup(GH_Group g, HashSet<Guid> nodeIds, HashSet<Guid> groupIds, ReadFailures failures)
+        private static CanvasGroup ReadGroup(GH_Group g, CanvasDetail detail, HashSet<Guid> nodeIds, HashSet<Guid> groupIds,
+            HashSet<Guid> infra, ReadFailures failures)
         {
             var members = new List<Guid>();
             var children = new List<Guid>();
-            foreach (var id in g.ObjectIDs)
+            var ids = g.ObjectIDs ?? new List<Guid>();
+            foreach (var id in ids)
             {
                 if (nodeIds.Contains(id)) { if (!members.Contains(id)) members.Add(id); }
                 else if (groupIds.Contains(id) && id != g.InstanceGuid) { if (!children.Contains(id)) children.Add(id); }
             }
 
-            // Computed from the members' own bounds, so a member can throw here. It only orders the group.
-            var bounds = NodeRead.Try(() => g.Attributes?.Bounds ?? default, ex =>
-            {
-                failures.Add($"the bounds of group {g.InstanceGuid}", ex);
-                return default;
-            });
+            // Computed from the members' own bounds, so a member can throw here. Only a listing prints
+            // them; elsewhere they order the group.
+            var parts = new PartReads(ex => failures.Add($"the bounds of group {g.InstanceGuid}", ex));
+            var bounds = parts.Read(NodePart.Bounds, () => g.Attributes?.Bounds ?? RectangleF.Empty, RectangleF.Empty);
+            bool listing = detail == CanvasDetail.Listing;
             return new CanvasGroup
             {
                 Id = g.InstanceGuid,
@@ -418,7 +420,11 @@ namespace Cordyceps.Core.Canvas
                 X = bounds.X,
                 Y = bounds.Y,
                 MemberIds = members,
-                ChildGroupIds = children
+                ChildGroupIds = children,
+                ListedIds = listing ? ids.Where(id => !infra.Contains(id)).ToList() : new List<Guid>(),
+                Color = listing ? ColorTranslator.ToHtml(g.Colour) : string.Empty,
+                Bounds = bounds,
+                Unread = parts.Unread
             };
         }
 

@@ -1,0 +1,42 @@
+using System;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+
+namespace Cordyceps.Core.Canvas
+{
+    /// <summary>The <c>gh_canvas(action='group_list')</c> reply as a projection of the snapshot. Host-free.</summary>
+    public static class GroupListView
+    {
+        /// <summary>
+        /// Every group, in document order. One whose bounds could not be read (a member threw when
+        /// asked for its own) has null for them and is named in <c>unread</c>. Needs a Listing snapshot.
+        /// </summary>
+        public static JObject Reply(CanvasSnapshot snapshot)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+
+            var unread = new UnreadObjects();
+            var groups = new JArray();
+            foreach (var g in snapshot.Groups)
+            {
+                unread.AddParts(g.Id, g.Unread, NodePart.Bounds);
+                groups.Add(new JObject
+                {
+                    ["id"] = g.Id.ToString(),
+                    ["name"] = g.NickName,
+                    ["color"] = g.Color,
+                    ["memberCount"] = g.ListedIds.Count,
+                    ["memberIds"] = new JArray(g.ListedIds.Select(id => id.ToString())),
+                    ["bounds"] = g.Unread.ContainsKey(NodePart.Bounds)
+                        ? null
+                        : new JObject { ["x"] = g.Bounds.X, ["y"] = g.Bounds.Y, ["width"] = g.Bounds.Width, ["height"] = g.Bounds.Height }
+                });
+            }
+
+            var reply = new JObject { ["success"] = true, ["count"] = groups.Count, ["groups"] = groups };
+            var text = unread.Text("the bounds of these groups are null here (a member of each threw)");
+            if (text != null) reply["unread"] = text;
+            return reply;
+        }
+    }
+}
