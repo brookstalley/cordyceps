@@ -287,9 +287,10 @@ correctly are facts of the running host, taken here from the SDK's documentation
    in `skipped` with the layer it is really on, and `success` agrees with whether `E` is gone.
    **Layers below it:** make `P`, `P::Empty` and `P::Full`, with a box on `P` and one on `P::Full`.
    `layer_delete name='P'`, with `deleteObjects` `'true'` and then `'false'`, answers `success: false` naming
-   `P::Full` (1 object) and nothing has changed. Delete the box on `P::Full`, lock `P::Empty`, make `P::Full`
+   `P::Full` (1 object) and nothing has changed. Move that box to a new `P::Empty::Deep`: the same, naming
+   `P::Empty::Deep` (RhinoCommon does not document that `IsChildOf` sees every depth). Delete that box, lock `P::Empty`, make `P::Full`
    the current layer and run it with `'true'`: record whether Rhino deletes the locked layer; the expected
-   reply is `success: true` with both in `childLayersDeleted`, and the panel shows neither. Then confirm
+   reply is `success: true` with all three in `childLayersDeleted`, and the panel shows none. Then confirm
    the premise by hand: with a box on a child layer, does Rhino itself refuse to delete the parent
    (`rhinoscriptsyntax.DeleteLayer('P')` in a script answers False)?
 6. **place_image:** place a picture with a `name`, lock it, and place it again with `replace='true'`:
