@@ -434,6 +434,9 @@ namespace Cordyceps.Tests
                 Assert.Contains(code, LookupError.HelpNote);
                 Assert.Contains(code, instructions);
             }
+            // A call refused for the document or an argument answers a code too, wherever it names objects.
+            Assert.All(typeof(DocumentCode).GetFields().Concat(typeof(ArgumentCode).GetFields()),
+                f => Assert.Contains((string)f.GetRawConstantValue(), LookupError.HelpNote));
         }
 
         [Fact]

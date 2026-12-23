@@ -18,7 +18,9 @@ dotnet build src/Cordyceps/Cordyceps.csproj -c Release
 # The built .gha file is automatically copied to releases/ (gitignored - a build output)
 ```
 
-The project targets .NET 8.0 (Grasshopper 8.0+ / Rhino 8, Newtonsoft.Json) and outputs a Grasshopper plugin (`.gha` file). Debug builds are blocked—always use `-c Release`.
+The project targets .NET 8.0 and outputs a Grasshopper plugin (`.gha` file). It compiles against the
+Grasshopper 8.0.23304 NuGet package (a deliberate API pin) and Newtonsoft.Json; the oldest supported
+Rhino is 8.21 (README, Requirements). Debug builds are blocked—always use `-c Release`.
 
 ## Running tests
 

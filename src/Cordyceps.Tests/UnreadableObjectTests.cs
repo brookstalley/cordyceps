@@ -398,7 +398,34 @@ namespace Cordyceps.Tests
             Assert.False(Go(() => "", () => false).NickNameUnread);
             Assert.True(Go(() => throw new Exception(), () => false).NickNameUnread);
             // Unknown counts as the default: nobody can say that somebody chose it.
-            Assert.True(Go(() => "BAD", () => throw new Exception()).IsDefaultNickName);
+            var unknown = Go(() => "BAD", () => throw new Exception());
+            Assert.Equal((true, true), (unknown.IsDefaultNickName, unknown.DefaultNickNameUnread));
+            Assert.False(Go(() => "BAD", () => true).DefaultNickNameUnread);
+        }
+
+        [Fact]
+        public void ANicknameWhoseDefaultCheckThrew_IsRefusedForRemoval_WithoutClaimingEveryNewOneGetsIt()
+        {
+            var snap = TestCanvas.Snap(new[]
+            {
+                new CanvasNode
+                {
+                    Id = B, NickName = "W", TypeName = "Widget", IsDefaultNickName = true, DefaultNickNameUnread = true,
+                    Kind = NodeKind.Component, Inputs = Array.Empty<CanvasPort>(), Outputs = new[] { TestCanvas.Port("R") }
+                },
+                TestCanvas.Node(A, "Addition", isDefault: true)
+            });
+
+            var removed = ObjectResolver.Resolve(snap, "W", ResolveScope.Objects, ResolveIntent.Destructive);
+            Assert.Equal(LookupCode.DefaultNickname, removed.Failure.Code);
+            Assert.Equal("'W' is the nickname of 00000002 Widget, which threw when asked whether every new one gets it, so it never selects "
+                + "what this action removes. Pass id '00000002', or name it first with gh_canvas(action='rename', id='00000002', nickname='NEW') "
+                + "and pass that name", removed.Failure.Message);
+            // A default that was read keeps the wording that says so.
+            Assert.Contains("which every new Addition gets",
+                ObjectResolver.Resolve(snap, "Addition", ResolveScope.Objects, ResolveIntent.Destructive).Failure.Message);
+            // Reading and editing are not affected.
+            Assert.Equal(B, ObjectResolver.Resolve(snap, "W", ResolveScope.Objects).Entry?.Id);
         }
 
         // 'a' can be read; B threw when asked its nickname, so it may be called 'a' too.

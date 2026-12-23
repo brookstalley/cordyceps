@@ -265,6 +265,12 @@ namespace Cordyceps.Core.Canvas
         /// <summary>True when the nickname is empty because asking for it threw.</summary>
         public bool NickNameUnread { get; init; }
 
+        /// <summary>
+        /// True when asking whether the nickname is the type's default threw, so
+        /// <see cref="IsDefaultNickName"/> is true by assumption, not because it is known.
+        /// </summary>
+        public bool DefaultNickNameUnread { get; init; }
+
         /// <summary>Listing detail: the object's place in the document, counted across objects and groups.</summary>
         public int DocumentIndex { get; init; }
 
@@ -493,7 +499,8 @@ namespace Cordyceps.Core.Canvas
 
             foreach (var n in nodeList)
             {
-                var e = new ObjectEntry(n.Id, n.NickName, n.IsDefaultNickName, n.TypeName, isGroup: false, nickNameUnread: n.NickNameUnread);
+                var e = new ObjectEntry(n.Id, n.NickName, n.IsDefaultNickName, n.TypeName, isGroup: false, nickNameUnread: n.NickNameUnread,
+                    defaultNickNameUnread: n.DefaultNickNameUnread);
                 AddEntry(e);
                 if (!string.IsNullOrEmpty(n.NickName)) Bucket(_byNickname, n.NickName).Add(e);
             }

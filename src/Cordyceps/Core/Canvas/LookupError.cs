@@ -156,11 +156,17 @@ namespace Cordyceps.Core.Canvas
     /// </summary>
     public sealed class LookupError
     {
-        /// <summary>What the help of every tool that takes object names says of these fields.</summary>
+        /// <summary>
+        /// What the help of every tool that takes object names says of these fields. A list that must
+        /// resolve whole (<see cref="LookupCode.UnresolvedIds"/>) is said by the tools that take one,
+        /// after this note, because the others never answer it.
+        /// </summary>
         public const string HelpNote =
             "A refused name also comes as data: 'code' (" + LookupCode.AmbiguousName + ", " + LookupCode.UnknownObject + ", "
             + LookupCode.DefaultNickname + ", " + LookupCode.UncertainNickname + ", " + LookupCode.WrongKind + ", " + LookupCode.IdRequired
-            + ") and 'candidates' [{id, nickname, type}], the objects you may have meant; pass one's id.";
+            + ") and 'candidates' [{id, nickname, type}], the objects you may have meant; pass one's id. A call refused because of the document"
+            + " answers 'code' " + DocumentCode.PinMismatch + " or " + DocumentCode.NoDocument + ", and one given an argument it does not use "
+            + ArgumentCode.UnusedArgument + " with 'unused'; neither has candidates, and nothing was run.";
 
         private static readonly IReadOnlyList<LookupCandidate> NoCandidates = Array.Empty<LookupCandidate>();
 

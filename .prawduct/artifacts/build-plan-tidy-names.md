@@ -57,6 +57,18 @@ backlog sweep. Critic mode: one `cumulative` review at the end (Chunk 04 is `cum
      never answer it.
   7. *An object whose default-nickname check threw is refused for removal with its own wording* under the
      same code `default_nickname`, because a new code would be a contract change this track does not need.
+- **Decided mid-build:**
+  - #44 (b) and (c) confirmed by reading: the nine bulk actions reply through `Core/BulkOutcome.cs`, and
+    `FindOrCreateLayer` in `src/Cordyceps/Tools/RhinoSceneTool.PlaceImage.cs` looks up through
+    `ResolveLayerIndex` (inference 3 holds).
+  - A csproj entry that still names a moved file fails the build (CS1566, seen after the `git mv`), so the
+    new test is for the half the build cannot see: a registry naming a file the csproj no longer embeds.
+  - The `gh://docs/common-errors` description listed "connection failed", an error that does not exist
+    (working-method removed it from the guides); it now describes what the guide holds.
+  - The tool classes' summaries lose "Unified" with the folder.
+  - README's .NET sentence now cites McNeel's "Moving to .NET Core" guide, which says Rhino 8.20 installs and
+    defaults to .NET 8 (8.12 could opt in). It no longer says 8.21 "requires .NET 8"; 8.21 stays the supported
+    minimum, as README already said, since nothing here can test an older Rhino.
 - **Not in scope:** moving each tool's `ToolInfo` into `Core/` (per-action-arguments' deferred item 11);
   any behaviour change beyond the sentences named in Chunk 03.
 - **Level:** high for the renames (the compiler and the guards see them); medium for the records, because

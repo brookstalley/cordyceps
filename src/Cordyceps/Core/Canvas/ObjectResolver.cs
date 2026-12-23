@@ -43,7 +43,7 @@ namespace Cordyceps.Core.Canvas
         public static bool IsDefaultGroupName(string name) => string.Equals(name, DefaultGroupName, StringComparison.Ordinal);
 
         public ObjectEntry(Guid id, string nickName, bool isDefaultNickName, string typeName, bool isGroup, bool nickNameUnread = false,
-            PendingObject pending = null)
+            PendingObject pending = null, bool defaultNickNameUnread = false)
         {
             Id = id;
             NickName = nickName ?? string.Empty;
@@ -52,6 +52,7 @@ namespace Cordyceps.Core.Canvas
             IsGroup = isGroup;
             NickNameUnread = nickNameUnread;
             Pending = pending;
+            DefaultNickNameUnread = defaultNickNameUnread;
         }
 
         public Guid Id { get; }
@@ -70,6 +71,13 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>True when asking the object its nickname threw, so any name may be its own.</summary>
         public bool NickNameUnread { get; }
+
+        /// <summary>
+        /// True when asking whether the nickname is the type's default threw: <see cref="IsDefaultNickName"/>
+        /// is then true because a name nobody can show was chosen must not select what a call removes,
+        /// not because every new object of the type gets it.
+        /// </summary>
+        public bool DefaultNickNameUnread { get; }
 
         /// <summary>Set while the object exists only in the batch that will create it; null for one on the canvas.</summary>
         public PendingObject Pending { get; }
@@ -579,6 +587,10 @@ namespace Cordyceps.Core.Canvas
         private static string DefaultNameRefusal(DisplayNames display, string text, ObjectEntry e)
         {
             var id = display.DisplayId(e.Id);
+            if (e.DefaultNickNameUnread)
+                return $"'{text}' is the nickname of {id}{(e.TypeName.Length == 0 ? "" : " " + e.TypeName)}, which threw when asked whether every new one gets it, "
+                    + "so it never selects what this action removes. "
+                    + $"Pass id '{id}', or name it first with gh_canvas(action='rename', id='{id}', nickname='NEW') and pass that name";
             return e.IsGroup
                 ? $"'{text}' is the default name of group {id}, which every new group gets, so it never selects what this action removes. "
                   + $"Pass id '{id}', or name the group first with gh_canvas(action='group_rename', id='{id}', name='NEW') and pass that name"

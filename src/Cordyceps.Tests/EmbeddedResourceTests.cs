@@ -75,7 +75,8 @@ namespace Cordyceps.Tests
             var onDisk = Directory.EnumerateFiles(Path.Combine(Plugin, "Knowledge"), "*.md", SearchOption.AllDirectories)
                 .Select(f => Path.GetRelativePath(Plugin, f).Replace('\\', '/'));
 
-            Assert.Empty(onDisk.Where(f => !embedded.Contains(f)));
+            var missing = onDisk.Where(f => !embedded.Contains(f)).ToList();
+            Assert.True(missing.Count == 0, $"Not embedded, so no registry can serve them: {string.Join(", ", missing)}");
         }
 
         [Fact]
