@@ -102,7 +102,9 @@ git checkout develop && git pull
 # merge the release PR (merge commit, after build-test passes), then:
 git checkout main && git pull
 ./scripts/release.sh publish X.Y.Z    # yak push, vX.Y.Z tag, GitHub Release
-# --dry-run previews either step.
+# Tester build, not a release (tags vX.Y.Z-rc.N, GitHub pre-release; no Yak, no main):
+./scripts/release.sh prerelease [X.Y.Z] [--commit REF]
+# --dry-run previews any of them.
 ```
 
 Prerequisites, the post-release Prawduct bookkeeping (`prawduct-hook cut-change-log --release vX.Y.Z`,

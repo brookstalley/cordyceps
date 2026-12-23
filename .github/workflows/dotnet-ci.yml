@@ -12,6 +12,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Stubbed git/gh/dotnet/yak, so it needs no toolchain and no credentials.
+      - name: Test the release script
+        run: bash -n scripts/release.sh && bash scripts/test-release.sh
+
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:

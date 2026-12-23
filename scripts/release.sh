@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Cordyceps Release Script — gitflow two-step (Cross-platform: macOS, Windows via Git Bash)
+# Cordyceps Release Script — gitflow two-step, plus tester builds (macOS, Windows via Git Bash)
 #
 # Under gitflow, `main` is strict-protected: nothing pushes to it directly. A release is
 # therefore split in two around a develop->main PR (branch protection guards branches, not
@@ -14,7 +14,13 @@
 #                                            #   tag, publish the GitHub Release with the .gha
 #                                            #   attached, and push to yak.
 #
-#   ./scripts/release.sh prep --dry-run      # preview either half without making changes
+#   ./scripts/release.sh prerelease [VERSION] [--commit REF]
+#                                            # a tester build that is not a release: build the .gha
+#                                            #   from REF (default HEAD), tag vX.Y.Z-rc.N on it and
+#                                            #   publish a GitHub pre-release. No Yak, no change to
+#                                            #   main or to any tracked file.
+#
+#   ./scripts/release.sh prep --dry-run      # preview any command without making changes
 #   ./scripts/release.sh --help
 #
 # Full walk-through: docs/release-process.md. Don't run the yak/gh commands by hand — this
@@ -24,13 +30,15 @@
 #   prep:    dotnet CLI, git push access to origin, gh CLI (authenticated)
 #   publish: dotnet CLI (it builds the .gha it ships), git push access, gh CLI (authenticated),
 #            Rhino 8 (for the yak CLI), yak login
+#   prerelease: dotnet CLI, git push access, gh CLI (authenticated)
 #
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-CSPROJ="$PROJECT_ROOT/src/Cordyceps/Cordyceps.csproj"
+CSPROJ_REL="src/Cordyceps/Cordyceps.csproj"
+CSPROJ="$PROJECT_ROOT/$CSPROJ_REL"
 MANIFEST="$PROJECT_ROOT/manifest.yml"
 CHANGELOG="$PROJECT_ROOT/CHANGELOG.md"
 README="$PROJECT_ROOT/README.md"
@@ -44,6 +52,8 @@ RELEASE_BRANCH="main"          # where publish runs; strict-protected (PR + tag 
 DRY_RUN=false
 SUBCOMMAND=""
 NEW_VERSION=""
+PRERELEASE_COMMIT=""   # prerelease --commit
+PRERELEASE_TMP=""      # prerelease's build worktree and notes; removed on exit
 YAK=""
 
 # Colors for output (works in most terminals including Windows Terminal)
@@ -59,7 +69,7 @@ log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
 usage() {
-    echo "Usage: $0 <prep|publish> [VERSION] [--dry-run]"
+    echo "Usage: $0 <prep|publish|prerelease> [VERSION] [--dry-run]"
     echo ""
     echo "Commands:"
     echo "  prep [VERSION]     On '$INTEGRATION_BRANCH': bump version + CHANGELOG, build the .gha,"
@@ -69,6 +79,11 @@ usage() {
     echo "                     and yak package, tag vX.Y.Z, push the tag, publish the GitHub Release"
     echo "                     with the .gha attached, push to yak."
     echo "                     Omit VERSION to use the version already on '$RELEASE_BRANCH' (csproj)."
+    echo "  prerelease [VERSION] [--commit REF]"
+    echo "                     A build for a tester, not a release: build the .gha from REF (default"
+    echo "                     HEAD), tag it vX.Y.Z-rc.N and publish a GitHub pre-release. No Yak,"
+    echo "                     nothing on '$RELEASE_BRANCH', no tracked file changed. VERSION is X.Y.Z-rc.N,"
+    echo "                     or X.Y.Z to take its next rc; omitted, the next patch's next rc."
     echo ""
     echo "Options:"
     echo "  --dry-run          Show what would happen without making changes"
@@ -237,9 +252,13 @@ require_clean_tree() {
     log_success "Working tree clean"
 }
 
-# Get current version from csproj (portable across BSD/GNU sed)
+# Read <Version> from a csproj file, or stdin (portable across BSD/GNU sed)
+version_from_csproj() {
+    sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' "$@"
+}
+
 get_current_version() {
-    sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' "$CSPROJ"
+    version_from_csproj "$CSPROJ"
 }
 
 # Increment patch version (last number) - portable implementation
@@ -492,22 +511,74 @@ open_release_pr() {
     log_success "Release PR opened: $pr_url"
 }
 
-# Tag the release commit on main and push ONLY the tag (branch protection allows tag pushes)
-tag_and_push() {
-    local version="$1"
-    log_info "Tagging v$version and pushing the tag..."
-    if [[ "$DRY_RUN" == true ]]; then
-        log_info "[DRY-RUN] Would tag v$version on $RELEASE_BRANCH and push the tag (not the branch)"
+# Print the tags on origin as `git ls-remote` lists them. A failed lookup is an error: read as "no
+# tags" it would let a run reuse a version that is already taken.
+read_origin_tags() {
+    if ! git -C "$PROJECT_ROOT" ls-remote --tags origin; then
+        log_error "Could not read the tags on origin." >&2
+        exit 1
+    fi
+}
+
+# The commit tag $2 points at, given `git ls-remote --tags` output in $1; empty if there is none.
+# An annotated tag is listed twice, and the "^{}" line is the one naming the commit.
+remote_tag_commit() {
+    awk -v tag="refs/tags/$2" '
+        $2 == tag { direct = $1 }
+        $2 == tag "^{}" { peeled = $1 }
+        END { print (peeled != "" ? peeled : direct) }
+    ' <<< "$1"
+}
+
+# The commit local tag $1 points at; empty if there is none
+local_tag_commit() {
+    git -C "$PROJECT_ROOT" rev-parse --verify --quiet "refs/tags/$1^{commit}" || true
+}
+
+# Stop unless tag $1 is absent or already points at commit $2, both on origin (commit $3) and
+# locally (commit $4). A binary attached to a tag naming another commit is not built from the
+# source that tag shows. $5 says what to do when the tag on origin is the one in the way.
+require_tag_free_or_at() {
+    local tag="$1" commit="$2" remote_commit="$3" local_commit="$4" origin_advice="$5"
+
+    if [[ -n "$remote_commit" && "$remote_commit" != "$commit" ]]; then
+        log_error "Tag $tag on origin already points at $remote_commit, not $commit."
+        log_error "$origin_advice"
+        exit 1
+    fi
+    if [[ -n "$local_commit" && "$local_commit" != "$commit" ]]; then
+        log_error "Local tag $tag already points at $local_commit, not $commit."
+        log_error "It is not what origin has. If it is a leftover, delete it: git tag -d $tag"
+        exit 1
+    fi
+}
+
+# Put tag $1 on commit $2 with message $3 and push that tag alone (branch protection allows tag
+# pushes). $4 is the commit origin's tag already points at (empty when origin has none), $5 the
+# local tag's; require_tag_free_or_at has checked both.
+push_version_tag() {
+    local tag="$1" commit="$2" message="$3" remote_commit="$4" local_commit="$5"
+
+    if [[ -n "$remote_commit" ]]; then
+        log_info "Tag $tag is already on origin at this commit"
         return 0
     fi
 
-    if git -C "$PROJECT_ROOT" rev-parse "v$version" &> /dev/null; then
-        log_warn "Tag v$version already exists locally - skipping tag creation"
-    else
-        git -C "$PROJECT_ROOT" tag -a "v$version" -m "Release v$version"
+    local created=false
+    if [[ -z "$local_commit" ]]; then
+        git -C "$PROJECT_ROOT" tag -a "$tag" -m "$message" "$commit"
+        created=true
     fi
-    git -C "$PROJECT_ROOT" push origin "v$version"
-    log_success "Tag v$version pushed"
+
+    if ! git -C "$PROJECT_ROOT" push origin "refs/tags/$tag"; then
+        # Leave nothing behind that would block, or be mistaken for, a later attempt.
+        if [[ "$created" == true ]]; then
+            git -C "$PROJECT_ROOT" tag -d "$tag"
+        fi
+        log_error "Could not push tag $tag. Nothing was published."
+        exit 1
+    fi
+    log_success "Tag $tag pushed"
 }
 
 # Create the GitHub Release from the pushed tag, attaching the .gha and CHANGELOG notes
@@ -531,7 +602,8 @@ create_github_release() {
             log_error "The README download link resolves to that asset - attach it manually."
             exit 1
         fi
-        if ! gh release edit "v$version" --latest; then
+        # gh creates a Release as a draft until its asset is up, so an interrupted run leaves one.
+        if ! gh release edit "v$version" --latest --draft=false; then
             log_error "Could not mark Release v$version as latest."
             log_error "/releases/latest/download/Cordyceps.gha serves whichever Release is latest."
             exit 1
@@ -700,6 +772,17 @@ do_publish() {
     echo ""
     log_info "Running pre-flight checks..."
     check_changelog "$NEW_VERSION"
+
+    # The commit is fixed here, so the tag names the commit the build started from. The tag may
+    # exist from an earlier run on this same commit, never for another one.
+    local commit tags remote_commit local_commit
+    commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "HEAD^{commit}")
+    tags=$(read_origin_tags)
+    remote_commit=$(remote_tag_commit "$tags" "v$NEW_VERSION")
+    local_commit=$(local_tag_commit "v$NEW_VERSION")
+    require_tag_free_or_at "v$NEW_VERSION" "$commit" "$remote_commit" "$local_commit" \
+        "That version is taken. Do not move the tag: release this commit as a new version (prep)."
+    log_success "Tag v$NEW_VERSION is free or already at $commit"
     echo ""
 
     if [[ "$DRY_RUN" == true ]]; then
@@ -713,7 +796,12 @@ do_publish() {
     build_gha
     prepare_dist
     build_yak "$NEW_VERSION"
-    tag_and_push "$NEW_VERSION"
+    if [[ "$DRY_RUN" == true ]]; then
+        log_info "[DRY-RUN] Would tag v$NEW_VERSION on $commit and push the tag (not the branch)"
+    else
+        push_version_tag "v$NEW_VERSION" "$commit" "Release v$NEW_VERSION" \
+            "$remote_commit" "$local_commit"
+    fi
     create_github_release "$NEW_VERSION"
     yak_push "$NEW_VERSION"
 
@@ -731,59 +819,281 @@ do_publish() {
     echo ""
 }
 
-# Parse arguments: <subcommand> [VERSION] [--dry-run]
-while [[ $# -gt 0 ]]; do
-    case $1 in
-        --dry-run)
-            DRY_RUN=true
-            shift
-            ;;
-        --help|-h)
-            usage
-            exit 0
-            ;;
-        prep|publish)
-            SUBCOMMAND="$1"
-            shift
-            ;;
-        *)
-            if [[ -z "$NEW_VERSION" ]]; then
-                NEW_VERSION="$1"
-            else
-                log_error "Unexpected argument: $1"
-                usage
+# ----------------------------------------------------------------------------
+# prerelease: a tester build of any commit; touches neither main, Yak nor a tracked file
+# ----------------------------------------------------------------------------
+
+# Pre-release versions are checked here rather than by widening validate_version, so a suffix can
+# never reach prep or publish.
+is_version_base() {
+    [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+}
+
+is_prerelease_version() {
+    [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?-rc\.[1-9][0-9]*$ ]]
+}
+
+# One more than the highest rc number tagged for base version $2 in ls-remote output $1
+next_rc_number() {
+    awk -v prefix="refs/tags/v$2-rc." '
+        index($2, prefix) == 1 {
+            n = substr($2, length(prefix) + 1)
+            if (n ~ /^[0-9]+$/ && n + 0 > max) max = n + 0
+        }
+        END { print max + 1 }
+    ' <<< "$1"
+}
+
+# Turn NEW_VERSION (empty, X.Y.Z or X.Y.Z-rc.N) into a full X.Y.Z-rc.N for commit $2
+resolve_prerelease_version() {
+    local tags="$1" commit="$2"
+    local base
+
+    if is_prerelease_version "$NEW_VERSION"; then
+        base="${NEW_VERSION%-rc.*}"
+    else
+        base="$NEW_VERSION"
+        if [[ -z "$base" ]]; then
+            local current
+            current=$(git -C "$PROJECT_ROOT" show "$commit:$CSPROJ_REL" | version_from_csproj)
+            if ! is_version_base "$current"; then
+                log_error "Could not read an X.Y.Z version from $CSPROJ_REL at $commit (got '$current')."
+                log_error "Pass the version: $0 prerelease X.Y.Z-rc.N"
                 exit 1
             fi
-            shift
+            base=$(increment_patch "$current")
+        fi
+        NEW_VERSION="$base-rc.$(next_rc_number "$tags" "$base")"
+    fi
+
+    if [[ -n "$(remote_tag_commit "$tags" "v$base")" ]]; then
+        log_error "v$base is already released, so a pre-release of it would sort below the release."
+        log_error "Pass a later version: $0 prerelease X.Y.Z"
+        exit 1
+    fi
+}
+
+cleanup_prerelease() {
+    [[ -n "$PRERELEASE_TMP" ]] || return 0
+    if [[ -d "$PRERELEASE_TMP/tree" ]] \
+        && ! git -C "$PROJECT_ROOT" worktree remove --force "$PRERELEASE_TMP/tree"; then
+        log_warn "Could not remove the build worktree: git worktree remove --force $PRERELEASE_TMP/tree"
+        return 0
+    fi
+    rm -rf "$PRERELEASE_TMP"
+}
+
+# Build the .gha from a clean checkout of $1, stamped with version $2. A separate worktree means
+# the binary holds exactly that commit, and the local releases/ is left alone.
+build_prerelease() {
+    local commit="$1" version="$2"
+
+    PRERELEASE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cordyceps-prerelease.XXXXXX")
+    # The status is saved and re-raised so cleanup cannot turn a failure into success.
+    trap 'status=$?; cleanup_prerelease; exit $status' EXIT
+
+    local tree="$PRERELEASE_TMP/tree"
+    git -C "$PROJECT_ROOT" worktree add --detach "$tree" "$commit"
+
+    # A commit that tracked a built .gha must not pass it off as this build's output.
+    rm -f "$tree/releases/Cordyceps.gha"
+
+    log_info "Building $version..."
+    dotnet build -c Release -p:Version="$version" "$tree/$CSPROJ_REL"
+
+    if [[ ! -f "$tree/releases/Cordyceps.gha" ]]; then
+        log_error "The build reported success but produced no releases/Cordyceps.gha."
+        exit 1
+    fi
+    log_success "Build completed"
+}
+
+# Publish (or finish publishing) the pre-release for tag v$1, built in PRERELEASE_TMP from $2.
+# Never marked latest: the README's download link serves whichever Release is latest.
+create_github_prerelease() {
+    local version="$1" commit="$2"
+    local tree="$PRERELEASE_TMP/tree"
+    local asset="$tree/releases/Cordyceps.gha#Cordyceps.gha"
+    local retry="$0 prerelease $version --commit $commit"
+
+    if gh release view "v$version" &> /dev/null; then
+        log_warn "Pre-release v$version already exists - replacing its asset"
+        if ! gh release upload "v$version" "$asset" --clobber \
+            || ! gh release edit "v$version" --draft=false --prerelease; then
+            log_error "Could not finish the pre-release. Retry with: $retry"
+            exit 1
+        fi
+        return 0
+    fi
+
+    local notes_file="$PRERELEASE_TMP/notes.md"
+    {
+        echo "A build for testing, not a release. Built from $commit."
+        echo ""
+        echo "The server reports version \`$version\` in its MCP \`initialize\` response."
+        echo ""
+        CHANGELOG="$tree/CHANGELOG.md" extract_changelog_notes "Unreleased"
+    } > "$notes_file"
+
+    if ! gh release create "v$version" "$asset" \
+        --verify-tag \
+        --prerelease \
+        --latest=false \
+        --title "v$version" \
+        --notes-file "$notes_file"; then
+        log_error "gh release create failed. Tag v$version is on origin; finish with: $retry"
+        exit 1
+    fi
+}
+
+do_prerelease() {
+    echo ""
+    echo "=========================================="
+    echo "    Cordyceps Release - PRERELEASE"
+    echo "=========================================="
+    echo ""
+
+    if [[ -n "$NEW_VERSION" ]] && ! is_version_base "$NEW_VERSION" \
+        && ! is_prerelease_version "$NEW_VERSION"; then
+        log_error "Invalid pre-release version: $NEW_VERSION"
+        log_error "Expected X.Y.Z-rc.N (e.g. 1.6.0-rc.1), or X.Y.Z to take its next rc number."
+        exit 1
+    fi
+
+    ensure_dotnet
+    ensure_gh
+
+    local ref="${PRERELEASE_COMMIT:-HEAD}"
+    local commit
+    if ! commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "$ref^{commit}"); then
+        log_error "Not a commit: $ref"
+        exit 1
+    fi
+
+    local tags
+    tags=$(read_origin_tags)
+
+    resolve_prerelease_version "$tags" "$commit"
+
+    # The tag may exist from an earlier attempt at this same build, never for another commit.
+    local remote_commit local_commit
+    remote_commit=$(remote_tag_commit "$tags" "v$NEW_VERSION")
+    local_commit=$(local_tag_commit "v$NEW_VERSION")
+    require_tag_free_or_at "v$NEW_VERSION" "$commit" "$remote_commit" "$local_commit" \
+        "Pass another rc number."
+
+    log_info "Pre-release: v$NEW_VERSION"
+    log_info "Commit:      $commit ($ref)"
+    if [[ -n "$(git -C "$PROJECT_ROOT" status --porcelain)" ]]; then
+        log_warn "Uncommitted changes are not part of this build; it is built from the commit."
+    fi
+    echo ""
+
+    if [[ "$DRY_RUN" == true ]]; then
+        log_info "[DRY-RUN] Would build the .gha from that commit with -p:Version=$NEW_VERSION"
+        log_info "[DRY-RUN] Would tag v$NEW_VERSION on it and push only that tag"
+        log_info "[DRY-RUN] Would publish a GitHub pre-release with Cordyceps.gha attached"
+        log_success "Dry run (prerelease) completed - no changes made"
+        return 0
+    fi
+
+    build_prerelease "$commit" "$NEW_VERSION"
+    push_version_tag "v$NEW_VERSION" "$commit" "Pre-release v$NEW_VERSION" \
+        "$remote_commit" "$local_commit"
+    create_github_prerelease "$NEW_VERSION" "$commit"
+
+    echo ""
+    log_success "Pre-release v$NEW_VERSION published"
+    echo ""
+    echo "  https://github.com/brookstalley/cordyceps/releases/tag/v$NEW_VERSION"
+    echo ""
+}
+
+# Parse arguments (<subcommand> [VERSION] [--dry-run]) and run the command
+main() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --dry-run)
+                DRY_RUN=true
+                shift
+                ;;
+            --help|-h)
+                usage
+                exit 0
+                ;;
+            --commit)
+                if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
+                    log_error "--commit needs a commit, branch or tag"
+                    exit 1
+                fi
+                PRERELEASE_COMMIT="$2"
+                shift 2
+                ;;
+            prep|publish|prerelease)
+                # A second command must not silently replace the first: publish is irreversible.
+                if [[ -n "$SUBCOMMAND" ]]; then
+                    log_error "Only one command is allowed, got '$SUBCOMMAND' and '$1'"
+                    usage
+                    exit 1
+                fi
+                SUBCOMMAND="$1"
+                shift
+                ;;
+            -*)
+                log_error "Unknown option: $1"
+                usage
+                exit 1
+                ;;
+            *)
+                if [[ -z "$NEW_VERSION" ]]; then
+                    NEW_VERSION="$1"
+                else
+                    log_error "Unexpected argument: $1"
+                    usage
+                    exit 1
+                fi
+                shift
+                ;;
+        esac
+    done
+
+    if [[ -n "$PRERELEASE_COMMIT" && "$SUBCOMMAND" != "prerelease" ]]; then
+        log_error "--commit applies only to prerelease"
+        exit 1
+    fi
+
+    # Default PLATFORM for sed_inplace when publish's find_yak hasn't run (prep path)
+    case "$(uname -s)" in
+        Darwin*) PLATFORM="${PLATFORM:-mac}" ;;
+        MINGW*|MSYS*|CYGWIN*) PLATFORM="${PLATFORM:-windows}" ;;
+        *) PLATFORM="${PLATFORM:-unknown}" ;;
+    esac
+
+    # Prerequisites common to every command
+    if [[ ! -f "$CSPROJ" ]]; then
+        log_error "Cannot find $CSPROJ"
+        exit 1
+    fi
+
+    case "$SUBCOMMAND" in
+        prep) do_prep ;;
+        publish) do_publish ;;
+        prerelease) do_prerelease ;;
+        "")
+            log_error "Missing command. Expected 'prep', 'publish' or 'prerelease'."
+            echo ""
+            usage
+            exit 1
+            ;;
+        *)
+            log_error "Unknown command: $SUBCOMMAND"
+            usage
+            exit 1
             ;;
     esac
-done
+}
 
-# Default PLATFORM for sed_inplace when publish's find_yak hasn't run (prep path)
-case "$(uname -s)" in
-    Darwin*) PLATFORM="${PLATFORM:-mac}" ;;
-    MINGW*|MSYS*|CYGWIN*) PLATFORM="${PLATFORM:-windows}" ;;
-    *) PLATFORM="${PLATFORM:-unknown}" ;;
-esac
-
-# Prerequisites common to both halves
-if [[ ! -f "$CSPROJ" ]]; then
-    log_error "Cannot find $CSPROJ"
-    exit 1
+# Sourcing the script (scripts/test-release.sh does) defines its functions and runs nothing.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
 fi
-
-case "$SUBCOMMAND" in
-    prep) do_prep ;;
-    publish) do_publish ;;
-    "")
-        log_error "Missing command. Expected 'prep' or 'publish'."
-        echo ""
-        usage
-        exit 1
-        ;;
-    *)
-        log_error "Unknown command: $SUBCOMMAND"
-        usage
-        exit 1
-        ;;
-esac

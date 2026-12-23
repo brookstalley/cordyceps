@@ -139,6 +139,12 @@ namespace Cordyceps.Core.Canvas
 
         public string NickName { get; init; } = string.Empty;
 
+        /// <summary>
+        /// The ribbon tab the object's type comes from ("Curve", "Params", a plugin's tab). Full
+        /// detail only; empty when unknown.
+        /// </summary>
+        public string Category { get; init; } = string.Empty;
+
         /// <summary>The nickname is the type's default (its proxy nickname or its name).</summary>
         public bool IsDefaultNickName { get; init; }
 
@@ -165,6 +171,14 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public CanvasDetail Detail { get; init; } = CanvasDetail.Full;
 
+        /// <summary>
+        /// Why the object could not be read, or null when it was. An unreadable node holds its identity
+        /// (id, kind, type name, nickname, category) and nothing else: no ports, so wires into it are
+        /// unknown, and no messages, so its health is <see cref="HealthStatus.Unreadable"/>. Only a
+        /// reader asked to keep such objects produces them.
+        /// </summary>
+        public string ReadError { get; init; }
+
         public NodePhase Phase { get; init; } = NodePhase.NotComputed;
         public MessageLevel MessageLevel { get; init; }
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
@@ -187,7 +201,10 @@ namespace Cordyceps.Core.Canvas
         public string PanelText { get; init; }
         public bool PanelTextTruncated { get; init; }
 
-        /// <summary>Inputs in port order. A parameter object that takes wires has itself as its one input.</summary>
+        /// <summary>
+        /// Inputs in port order. A parameter object has itself as its one input when
+        /// <see cref="ParameterHasInput"/> says so.
+        /// </summary>
         public IReadOnlyList<CanvasPort> Inputs { get; init; } = Array.Empty<CanvasPort>();
 
         /// <summary>Outputs in port order. A parameter object has itself as its one output.</summary>
@@ -197,6 +214,14 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>A parameter object (a plain parameter, a control or a panel), not a component.</summary>
         public bool IsParameterObject => Kind == NodeKind.Parameter || Kind == NodeKind.Panel || IsControl;
+
+        /// <summary>
+        /// Whether a parameter object is recorded with an input: it draws an input grip (null: no
+        /// attributes to ask, so assume it does), or a wire arrives at it anyway. Controls draw no
+        /// grip, but a wire made by code can still feed one, and a wire that exists is never left out.
+        /// </summary>
+        public static bool ParameterHasInput(bool? hasInputGrip, int sourceCount) =>
+            hasInputGrip != false || sourceCount > 0;
 
         /// <summary>The output a <see cref="PortSource"/> on another node names; null when out of range.</summary>
         public CanvasPort OutputFor(int outputIndex)
@@ -269,6 +294,8 @@ namespace Cordyceps.Core.Canvas
 
         private readonly Dictionary<Guid, List<Guid>> _upstream = new Dictionary<Guid, List<Guid>>();
         private readonly Dictionary<Guid, List<Guid>> _downstream = new Dictionary<Guid, List<Guid>>();
+        private readonly Dictionary<Guid, List<CanvasWire>> _wiresInto = new Dictionary<Guid, List<CanvasWire>>();
+        private readonly Dictionary<Guid, List<CanvasWire>> _wiresFrom = new Dictionary<Guid, List<CanvasWire>>();
         private readonly Dictionary<Guid, List<Guid>> _groupsOfNode = new Dictionary<Guid, List<Guid>>();
         private readonly Dictionary<Guid, List<Guid>> _parentsOfGroup = new Dictionary<Guid, List<Guid>>();
         private readonly Dictionary<Guid, IReadOnlyCollection<Guid>> _effective = new Dictionary<Guid, IReadOnlyCollection<Guid>>();
@@ -334,7 +361,8 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>
         /// Wire sources the reader found on a port but could not place on the canvas (no owner, an
-        /// owner that is not a canvas node, or a source that is not an output of its owner). Those
+        /// owner that is not a canvas node, a source that is not an output of its owner, or one that
+        /// threw when asked). Those
         /// wires are absent from <see cref="Wires"/>, so an input fed only by them looks unfed;
         /// every view that prints wiring says so when this is not zero. Wires from Cordyceps'
         /// infrastructure are dropped by design and are not counted.
@@ -383,6 +411,22 @@ namespace Cordyceps.Core.Canvas
         {
             RequireFull(nameof(Downstream));
             return _downstream.TryGetValue(nodeId, out var l) ? l : NoIds;
+        }
+
+        /// <summary>Wires arriving at this node, by input and then in Grasshopper's source order.</summary>
+        public IReadOnlyList<CanvasWire> WiresInto(Guid nodeId)
+        {
+            RequireFull(nameof(WiresInto));
+            return _wiresInto.TryGetValue(nodeId, out var l) ? l : (IReadOnlyList<CanvasWire>)Array.Empty<CanvasWire>();
+        }
+
+        /// <summary>Wires leaving this node, by output and then by receiving node in document order.</summary>
+        public IReadOnlyList<CanvasWire> WiresFrom(Guid nodeId)
+        {
+            RequireFull(nameof(WiresFrom));
+            return _wiresFrom.TryGetValue(nodeId, out var l)
+                ? l.OrderBy(w => w.SourceOutput).ToList() // stable, so document order holds within an output
+                : (IReadOnlyList<CanvasWire>)Array.Empty<CanvasWire>();
         }
 
         /// <summary>Groups that directly contain this node, in document order.</summary>
@@ -470,7 +514,10 @@ namespace Cordyceps.Core.Canvas
                     foreach (var s in n.Inputs[i].Sources)
                     {
                         if (!_nodeById.ContainsKey(s.NodeId)) continue;
-                        wires.Add(new CanvasWire(s.NodeId, s.OutputIndex, n.Id, i));
+                        var wire = new CanvasWire(s.NodeId, s.OutputIndex, n.Id, i);
+                        wires.Add(wire);
+                        Bucket(_wiresInto, n.Id).Add(wire);
+                        Bucket(_wiresFrom, s.NodeId).Add(wire);
                         AddOnce(_upstream, n.Id, s.NodeId);
                         AddOnce(_downstream, s.NodeId, n.Id);
                     }
