@@ -320,14 +320,14 @@ namespace Cordyceps.Core.Canvas
         public bool PanelTextTruncated { get; init; }
 
         /// <summary>
-        /// Inputs in port order. A parameter object has itself as its one input when
-        /// <see cref="ParameterHasInput"/> says so.
+        /// Inputs in port order. A parameter object has itself as its one input: always at Listing
+        /// detail, and when <see cref="ParameterHasInput"/> says so at Full.
         /// </summary>
         public IReadOnlyList<CanvasPort> Inputs { get; init; } = Array.Empty<CanvasPort>();
 
         /// <summary>
-        /// Outputs in port order. A parameter object has itself as its one output when
-        /// <see cref="ParameterHasOutput"/> says so.
+        /// Outputs in port order. A parameter object has itself as its one output: always at Listing
+        /// detail, and when <see cref="ParameterHasOutput"/> says so at Full.
         /// </summary>
         public IReadOnlyList<CanvasPort> Outputs { get; init; } = Array.Empty<CanvasPort>();
 
@@ -654,6 +654,16 @@ namespace Cordyceps.Core.Canvas
         public IEnumerable<ObjectEntry> Entries => _entries;
 
         // ---- construction ----
+
+        /// <summary>
+        /// Refuse a snapshot read at another detail, for a view that prints what only
+        /// <see cref="CanvasDetail.Listing"/> fills and would otherwise print defaults as if read.
+        /// </summary>
+        internal void RequireListing(string view)
+        {
+            if (Detail != CanvasDetail.Listing)
+                throw new InvalidOperationException($"{view} needs a snapshot read at Listing detail, but this one was read at {Detail} detail.");
+        }
 
         private void RequireFull(string member)
         {

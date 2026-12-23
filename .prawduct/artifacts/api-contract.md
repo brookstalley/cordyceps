@@ -146,8 +146,8 @@ on: a value never changes meaning. This table is every code a tool reply can car
   when asked for it. Every candidate is one the refused action accepts, so the list can hold fewer
   than the sentence names. It is always there beside an object's code, `[]` when there is nothing to
   offer, except beside `unresolved_ids`. At most 10 are listed; `candidatesOmitted` counts the rest.
-- `gh_wire` takes two object names, so its refusal of a `sourceId` or `targetId` adds `argument` with
-  that name.
+- `gh_wire` and `gh_document sweep` take object names in two arguments, so a refusal adds `argument`:
+  `sourceId` or `targetId`, `control` or `read`.
 - `code` belongs to the `error` beside it. In a per-id reply it is on each failed entry, and not at the
   top, where `error` (when there is one) only counts the failures. `gh_inspect tree`, whose `errors`
   are sentences, has `unresolved` for the names it could not resolve.

@@ -17,7 +17,7 @@ found every caller. Sentences are unchanged. `gh_wire` adds `argument`.
 
 ### Chunk 02: entries of a list carry them too
 Failed entries of `delete`, `move`, `preview`, `enable` and bulk `connect` have the fields. The lists that must
-resolve whole answer `unresolved_ids` with `unresolved`; `tree` gains the same `unresolved`. Two
+resolve whole answer `unresolved_ids` with `unresolved`, `gh_document sweep`'s `read` included; `tree` gains the same `unresolved`. Two
 exact-JSON expectations gained the fields: that is the requirement, and every other assertion stands.
 
 ### Chunk 03: one written vocabulary, and three help texts that were short

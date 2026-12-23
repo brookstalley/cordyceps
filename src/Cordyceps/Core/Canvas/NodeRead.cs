@@ -192,8 +192,8 @@ namespace Cordyceps.Core.Canvas
         /// <summary>
         /// The <c>unread</c> field: <paramref name="consequence"/> and the objects with their errors,
         /// up to <see cref="NodeRead.NamedCap"/>. Past that it says where the rest are listed, unless
-        /// <paramref name="inStatus"/> is false: <c>status</c> lists no groups. Null when every object
-        /// was read.
+        /// <paramref name="inStatus"/> is false: <c>status</c> lists no groups and no scribbles. Null when
+        /// every object was read.
         /// </summary>
         public string Text(string consequence, bool inStatus = true)
         {

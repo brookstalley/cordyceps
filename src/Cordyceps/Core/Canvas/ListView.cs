@@ -22,6 +22,7 @@ namespace Cordyceps.Core.Canvas
         public static JObject Reply(CanvasSnapshot snapshot, string category = null, string type = null, ISet<Guid> members = null)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            snapshot.RequireListing(nameof(ListView));
 
             var unread = new UnreadObjects();
             var components = new JArray();
@@ -38,7 +39,7 @@ namespace Cordyceps.Core.Canvas
             }
 
             var reply = new JObject { ["success"] = true, ["count"] = components.Count, ["components"] = components };
-            AddUnread(reply, unread.Text("what they did not give is null here"));
+            AddUnread(reply, unread.Text("what they did not give is null here", inStatus: false));
             return reply;
         }
 
@@ -50,6 +51,7 @@ namespace Cordyceps.Core.Canvas
         public static JObject FindReply(CanvasSnapshot snapshot, string nickname, bool exact)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            snapshot.RequireListing(nameof(ListView));
 
             var unread = new UnreadObjects();
             var matches = new List<JObject>();
@@ -81,7 +83,7 @@ namespace Cordyceps.Core.Canvas
             {
                 reply = new JObject { ["success"] = true, ["found"] = true, ["count"] = matches.Count, ["components"] = new JArray(matches) };
             }
-            AddUnread(reply, unread.Text("they may carry this nickname, or have null fields here"));
+            AddUnread(reply, unread.Text("they may carry this nickname, or have null fields here", inStatus: false));
             return reply;
         }
 

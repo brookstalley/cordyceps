@@ -287,7 +287,9 @@ namespace Cordyceps.Core.Canvas
                 DocumentIndex = documentIndex,
                 ClassName = obj.GetType().Name,
                 Listed = obj is IGH_Component || obj is IGH_Param
-                    ? parts.Read(NodePart.Category, () => ListedTypeOf(obj, defaults, byName), null)
+                    ? parts.Read(NodePart.Category, () => ListedTypeOf(obj,
+                        id => defaults.TryGetValue(id, out var type) ? type : null,
+                        name => byName.TryGetValue(name, out var type) ? type : null), null)
                     : null,
                 X = pivot.X,
                 Y = pivot.Y,
@@ -310,14 +312,29 @@ namespace Cordyceps.Core.Canvas
             };
         }
 
-        private static ListedType ListedTypeOf(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
-            Dictionary<string, TypeDefaults> byName)
+        /// <summary>
+        /// Where one live component or parameter sits on the ribbon, by the rule the listings use, for a
+        /// caller that already holds the object and needs no snapshot (<c>info</c>). Must be called on
+        /// the UI thread.
+        /// </summary>
+        public static ListedType ListedTypeOf(IGH_DocumentObject obj)
         {
-            (string, string)? Place(TypeDefaults? type) => type.HasValue ? (type.Value.Category, type.Value.SubCategory) : ((string, string)?)null;
+            if (obj == null) throw new ArgumentNullException(nameof(obj));
+            TypeDefaults? First(Func<IGH_ObjectProxy, bool> match)
+            {
+                var proxy = Instances.ComponentServer.ObjectProxies.FirstOrDefault(p => p?.Desc != null && match(p));
+                return proxy == null ? null : new TypeDefaults(proxy.Desc);
+            }
+            return ListedTypeOf(obj, id => First(p => p.Guid == id), name => First(p => p.Desc.Name == name));
+        }
+
+        private static ListedType ListedTypeOf(IGH_DocumentObject obj, Func<Guid, TypeDefaults?> byId, Func<string, TypeDefaults?> byName)
+        {
+            (string, string)? Place(TypeDefaults? type) => type.HasValue ? (type.Value.Category, type.Value.SubCategory) : null;
             return ListedType.Of(
                 isParameter: !(obj is IGH_Component),
-                byId: Place(defaults.TryGetValue(obj.ComponentGuid, out var own) ? own : (TypeDefaults?)null),
-                byName: () => Place(obj.Name != null && byName.TryGetValue(obj.Name, out var named) ? named : (TypeDefaults?)null),
+                byId: Place(byId(obj.ComponentGuid)),
+                byName: () => obj.Name is { } name ? Place(byName(name)) : null,
                 own: () => (obj.Category, obj.SubCategory));
         }
 

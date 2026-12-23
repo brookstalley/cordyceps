@@ -111,6 +111,12 @@ namespace Cordyceps.Core.Canvas
     /// </summary>
     public sealed class LookupError
     {
+        /// <summary>What the help of every tool that takes object names says of these fields.</summary>
+        public const string HelpNote =
+            "A refused name also comes as data: 'code' (" + LookupCode.AmbiguousName + ", " + LookupCode.UnknownObject + ", "
+            + LookupCode.DefaultNickname + ", " + LookupCode.UncertainNickname + ", " + LookupCode.WrongKind + ", " + LookupCode.IdRequired
+            + ") and 'candidates' [{id, nickname, type}], the objects you may have meant; pass one's id.";
+
         private static readonly IReadOnlyList<LookupCandidate> NoCandidates = Array.Empty<LookupCandidate>();
 
         private readonly IReadOnlyList<UnresolvedId> _unresolved;
@@ -155,10 +161,10 @@ namespace Cordyceps.Core.Canvas
         /// Ids of a list that a call needs whole. One code cannot say why several failed, so each
         /// keeps its own in <c>unresolved</c> and there are no <c>candidates</c> beside it.
         /// </summary>
-        public static LookupError Several(string message, IReadOnlyList<UnresolvedId> unresolved)
+        public static LookupError Several(string message, IReadOnlyList<UnresolvedId> unresolved, string argument = null)
         {
             if (unresolved == null || unresolved.Count == 0) throw new ArgumentException("at least one id is required", nameof(unresolved));
-            return new LookupError(message, LookupCode.UnresolvedIds, null, null, unresolved);
+            return new LookupError(message, LookupCode.UnresolvedIds, null, argument, unresolved);
         }
 
         /// <summary>The same failure in a caller's own sentence, which should contain this one.</summary>

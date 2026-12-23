@@ -343,6 +343,15 @@ namespace Cordyceps.Tests
             Assert.Equal(new[] { 2, 1 }, several["unresolved"].Select(u => u["candidates"].Count()));
         }
 
+        [Fact]
+        public void AListInOneOfTwoArguments_SaysWhichArgument()
+        {
+            var reply = LookupError.Several("m", new[] { new UnresolvedId(1, "Pt", Fail(Canvas(), "Pt")) }, "read").ToReply();
+
+            Assert.Equal(new[] { "success", "error", "code", "argument", "unresolved" }, reply.Properties().Select(p => p.Name));
+            Assert.Equal("read", (string)reply["argument"]);
+        }
+
         // ---- one vocabulary -----------------------------------------------------------------------
 
         [Fact]
@@ -369,6 +378,19 @@ namespace Cordyceps.Tests
 
             var missing = EveryCode().Where(c => !text.Contains($"`{c}`") && !text.Contains($"`code: \"{c}\"`")).ToList();
             Assert.True(missing.Count == 0, $"{document} does not list: {string.Join(", ", missing)}");
+        }
+
+        [Fact]
+        public void EveryCodeOfARefusedName_IsInTheToolHelp_AndTheServerInstructions()
+        {
+            var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
+
+            // unresolved_ids is of a list, not a name; the tools that take such lists say it themselves.
+            foreach (var code in typeof(LookupCode).GetFields().Select(f => (string)f.GetRawConstantValue()).Where(c => c != LookupCode.UnresolvedIds))
+            {
+                Assert.Contains(code, LookupError.HelpNote);
+                Assert.Contains(code, instructions);
+            }
         }
 
         [Fact]

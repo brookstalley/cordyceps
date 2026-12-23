@@ -18,6 +18,7 @@ namespace Cordyceps.Core.Canvas
         public static JObject Reply(CanvasSnapshot snapshot)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            snapshot.RequireListing(nameof(GroupListView));
 
             var unread = new UnreadObjects();
             var groups = new JArray();

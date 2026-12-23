@@ -648,63 +648,6 @@ namespace Cordyceps.Core
         #region Component Info Helpers
 
         /// <summary>
-        /// Get category and subcategory information for a component from its proxy.
-        /// Uses ComponentGuid for accurate lookup with fallback to name-based lookup.
-        /// </summary>
-        /// <param name="obj">The document object</param>
-        /// <param name="category">Output: the category (may be null)</param>
-        /// <param name="subcategory">Output: the subcategory (may be null)</param>
-        /// <returns>True if proxy info was found</returns>
-        public static bool TryGetProxyInfo(IGH_DocumentObject obj, out string category, out string subcategory)
-        {
-            category = null;
-            subcategory = null;
-
-            if (obj == null) return false;
-
-            IGH_ObjectProxy proxy = null;
-
-            // Try ComponentGuid first (most accurate)
-            if (obj is IGH_ActiveObject activeObj)
-            {
-                proxy = Instances.ComponentServer.ObjectProxies
-                    .FirstOrDefault(p => p.Guid == activeObj.ComponentGuid);
-            }
-
-            // Fallback to name-based lookup
-            if (proxy == null)
-            {
-                proxy = Instances.ComponentServer.ObjectProxies
-                    .FirstOrDefault(p => p.Desc.Name == obj.Name);
-            }
-
-            if (proxy != null)
-            {
-                category = proxy.Desc.Category;
-                subcategory = proxy.Desc.SubCategory;
-                return true;
-            }
-
-            // Fallback for IGH_Component
-            if (obj is IGH_Component comp)
-            {
-                category = comp.Category;
-                subcategory = comp.SubCategory;
-                return true;
-            }
-
-            // Fallback for IGH_Param
-            if (obj is IGH_Param)
-            {
-                category = "Params";
-                subcategory = "Unknown";
-                return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>
         /// Build a list of parameter info objects for inputs or outputs.
         /// </summary>
         /// <param name="parameters">The parameter list</param>
@@ -894,6 +837,15 @@ namespace Cordyceps.Core
             };
         }
 
+        // By the rule list and find use, so info cannot place the same object elsewhere.
+        private static void AddRibbonPlace(Dictionary<string, object> info, IGH_DocumentObject obj)
+        {
+            var type = CanvasReader.ListedTypeOf(obj);
+            info["category"] = type.Category;
+            info["subcategory"] = type.SubCategory;
+            info["role"] = ComponentRegistry.GetRole(type.Category, type.SubCategory);
+        }
+
         /// <summary>
         /// Build full component info dictionary including inputs/outputs and category.
         /// </summary>
@@ -909,16 +861,9 @@ namespace Cordyceps.Core
                 info["success"] = true;
             }
 
-            // Get category/subcategory from proxy
-            TryGetProxyInfo(obj, out var category, out var subcategory);
-
             if (obj is IGH_Component comp)
             {
-                info["category"] = category ?? comp.Category;
-                info["subcategory"] = subcategory ?? comp.SubCategory;
-                info["role"] = ComponentRegistry.GetRole(
-                    info["category"]?.ToString(),
-                    info["subcategory"]?.ToString());
+                AddRibbonPlace(info, obj);
                 info["inputCount"] = comp.Params.Input.Count;
                 info["outputCount"] = comp.Params.Output.Count;
                 info["runtimeMessageLevel"] = comp.RuntimeMessageLevel.ToString();
@@ -927,11 +872,7 @@ namespace Cordyceps.Core
             }
             else if (obj is IGH_Param param)
             {
-                info["category"] = category ?? "Params";
-                info["subcategory"] = subcategory ?? "Unknown";
-                info["role"] = ComponentRegistry.GetRole(
-                    info["category"]?.ToString(),
-                    info["subcategory"]?.ToString());
+                AddRibbonPlace(info, obj);
                 info["sourceCount"] = param.SourceCount;
                 info["recipientCount"] = param.Recipients.Count;
                 info["dataCount"] = param.VolatileDataCount;

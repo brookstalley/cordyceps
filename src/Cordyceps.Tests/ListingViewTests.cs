@@ -55,6 +55,21 @@ namespace Cordyceps.Tests
                 () => TestCanvas.Snap(new[] { TestCanvas.Node(A, "a") }, detail: CanvasDetail.Names).Wires).Message);
         }
 
+        [Theory]
+        [InlineData(CanvasDetail.Names)]
+        [InlineData(CanvasDetail.Full)]
+        public void EachView_RefusesASnapshotOfAnotherDetail_RatherThanPrintDefaults(CanvasDetail detail)
+        {
+            var snap = TestCanvas.Snap(new[] { TestCanvas.Node(A, "a") }, detail: detail);
+
+            foreach (Action view in new Action[]
+                     {
+                         () => WireListView.Reply(snap), () => GroupListView.Reply(snap),
+                         () => ListView.Reply(snap), () => ListView.FindReply(snap, "a", exact: true)
+                     })
+                Assert.Contains("needs a snapshot read at Listing detail", Assert.Throws<InvalidOperationException>(view).Message);
+        }
+
         // ---- gh_wire list --------------------------------------------------------------------------
 
         /// <summary>A slider A into both inputs of B; B's second output into the panel C, beside A.</summary>
@@ -353,6 +368,16 @@ namespace Cordyceps.Tests
                 reply["components"][0].ToString(Formatting.None));
             Assert.Equal($"1 object(s) threw while being read, so what they did not give is null here: {A}: Position boom", (string)reply["unread"]);
             Assert.Equal("{" + ScribbleJson + "}", reply["components"][3].ToString(Formatting.None));
+        }
+
+        [Fact]
+        public void List_ManyThatThrew_AreCountedPastTheCap_WithoutSendingTheCallerToStatus()
+        {
+            var bad = Enumerable.Range(1, NodeRead.NamedCap + 2)
+                .Select(i => new CanvasNode { Id = TestCanvas.Id(0x300 + i), NickName = "x", Unread = Threw(NodePart.Position) }).ToList();
+
+            Assert.EndsWith("Position boom; +2 more", (string)ListView.Reply(Listing(bad))["unread"]);
+            Assert.EndsWith("Position boom; +2 more", (string)ListView.FindReply(Listing(bad), "x", exact: true)["unread"]);
         }
 
         [Fact]

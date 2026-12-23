@@ -148,7 +148,7 @@ namespace Cordyceps.Tools.Unified
             Notes = new[]
             {
                 "id names an object by GUID, 8+ hex GUID prefix, or unique nickname (exact, case-sensitive); a name that fits two objects is an error listing their ids",
-                "A refused name also comes as data: 'code' (ambiguous_name, unknown_object, default_nickname, uncertain_nickname, wrong_kind, id_required) and 'candidates' [{id, nickname, type}], the objects you may have meant; pass one's id. tree puts them in 'unresolved' [{index, id, error, code, candidates}]",
+                LookupError.HelpNote + " tree puts them in 'unresolved' [{index, id, error, code, candidates}]",
                 "Use 'status' to quickly identify errors and warnings",
                 "Use 'trace' to understand data flow through your definition",
                 "Use 'connection' when a call is slow or silent — it distinguishes a busy solver from a host blocked by a modal dialog"

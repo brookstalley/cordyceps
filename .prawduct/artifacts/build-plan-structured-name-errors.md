@@ -60,19 +60,20 @@ Critic mode: one `cumulative` review at the end; the last chunk built is `cumula
      object known to carry the name comes first, then those that may. At most 10 are listed, as in the
      sentence, and `candidatesOmitted` counts the rest.
   7. A call that resolves a list and does nothing unless all of it resolves (`group_create`,
-     `group_add`, `group_remove`, `outline group=[…]`) answers `code: unresolved_ids` with
+     `group_add`, `group_remove`, `outline group=[…]`, `sweep read=[…]`) answers `code: unresolved_ids` with
      `unresolved: [{index, id, error, code, candidates}]`. `tree`, whose `errors` are sentences, gains the
      same `unresolved`. Why: one code cannot describe several failures.
   8. `code` classifies the `error` beside it. A reply whose top-level `error` only counts failed
      entries (`preview`, `enable`), or that has none (`delete ids`, `move`), has codes on its entries only.
-  9. `gh_wire` adds `argument` (`sourceId` or `targetId`). Why: it is the one tool that takes two
-     object names in one call or entry, and the candidates are no use without knowing which to replace.
+  9. `gh_wire` adds `argument` (`sourceId` or `targetId`), and `gh_document sweep` too (`control` or
+     `read`). Why: they are the tools that take object names in two arguments of one call or entry, and the candidates are no use without knowing which to replace.
 - **Tradeoff accepted:** a type error lists `matches` or `suggestions`, each with a `use` spelling, and
   an object error lists `candidates`, each with an `id`. They share codes, not lists, because a type is
   passed back as a spelling and an object as an id. Revisit if a caller has to handle both blindly.
 - **Out of scope:** the rules of resolution (#101 says so); codes for refusals that are not about the
   name of a canvas object: ports, component capabilities, the document pin, invalid arguments. The
-  document tool resolves no object names. New fields or formats for the listing actions (#99 says so),
+  document tool resolves object names only in `sweep`, which merged while this was in review and has the
+  fields; its other actions take a document's id. New fields or formats for the listing actions (#99 says so),
   except what the three defects below need. `validate`, which still fails whole on an object that throws.
 - **Norm dispositions:** few tools, many actions: conforms (no new action). UI-thread access: conforms
   (no new entry point). `success` JSON, nothing thrown across the boundary: conforms. Documentation
@@ -206,6 +207,8 @@ object that threw.
   document; an undo can leave one). It can be a person's object, not only Cordyceps's own. `list` and
   `find` already left those out. `group_list` and `gh_wire list` showed them and now do not, because the
   snapshot does not, so both say so in `unread`: the wires into each, and each group, by id.
+- `info` takes an object's tab and panel from the same rule as `list` and `find` (`ListedType.Of`), where
+  it had a second copy of it. Its reply does not change.
 - `preview` and `enable`, given neither `id` nor `ids`, answer `id_required` as `delete` does. An
   argument an action always needs, left out altogether, is refused before any lookup with `required` and
   no code: that is an argument error, the same for every parameter.
@@ -226,7 +229,7 @@ merges.
 
 Added:
 
-- **A refused object name says what it could have meant, as data** - Beside the unchanged `error` sentence, a name or id that does not resolve now replies `code` (`ambiguous_name`, `unknown_object`, `default_nickname`, `uncertain_nickname`, `wrong_kind`, `id_required`) and `candidates: [{id, nickname, type}]`, the objects the action would accept instead, best first, at most 10 (`candidatesOmitted` counts the rest). `gh_wire` adds `argument` to say which end was refused. In a per-id reply the fields are on each failed entry. A list that must resolve whole (`group_create`, `group_add`, `group_remove`, `outline group=[…]`) answers `unresolved_ids` with `unresolved: [{index, id, error, code, candidates}]`, and `gh_inspect tree` has the same `unresolved` beside its `errors`. Every code is in the common errors guide ([#101](https://github.com/brookstalley/cordyceps/issues/101)).
+- **A refused object name says what it could have meant, as data** - Beside the unchanged `error` sentence, a name or id that does not resolve now replies `code` (`ambiguous_name`, `unknown_object`, `default_nickname`, `uncertain_nickname`, `wrong_kind`, `id_required`) and `candidates: [{id, nickname, type}]`, the objects the action would accept instead, best first, at most 10 (`candidatesOmitted` counts the rest). `gh_wire` adds `argument` to say which end was refused, and `gh_document sweep` to say whether `control` or `read` was. In a per-id reply the fields are on each failed entry. A list that must resolve whole (`group_create`, `group_add`, `group_remove`, `outline group=[…]`, `sweep read=[…]`) answers `unresolved_ids` with `unresolved: [{index, id, error, code, candidates}]`, and `gh_inspect tree` has the same `unresolved` beside its `errors`. Every code is in the common errors guide ([#101](https://github.com/brookstalley/cordyceps/issues/101)).
 - **`group_list` says which members are gone** - Grasshopper keeps a deleted object's id in its group. A group that lists any now has `notOnCanvas`, as `group_remove` calls them; `memberIds` and `memberCount` are unchanged ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
 
 Changed:
@@ -258,7 +261,8 @@ host code that has only been compiled.
 1. **Before installing this build**, on the same definition, save the replies of `gh_canvas(action='list')`,
    `gh_canvas(action='list', category='Params')`, `gh_canvas(action='list', group='POSTS')`,
    `gh_canvas(action='find', nickname='COUNT', exact=true)`, `gh_canvas(action='group_list')`,
-   `gh_wire(action='list')` and `gh_wire(action='list', id='COUNT')`. Repeat them on this build:
+   `gh_wire(action='list')`, `gh_wire(action='list', id='COUNT')` and `gh_canvas(action='info', id='COUNT')`.
+   Repeat them on this build:
    each is identical, apart from `status`.
 2. **One name:** `gh_canvas(action='info', id='Pt')` fails with the sentence it always gave, plus
    `code: ambiguous_name` and two `candidates`. Pass one's `id` to `info`: it works.
@@ -270,10 +274,20 @@ host code that has only been compiled.
    the fields on the second entry. `gh_canvas(action='group_create', ids='["COUNT","Pt"]')` creates nothing and has
    `code: unresolved_ids` with one `unresolved` entry, `index: 1`.
    `gh_inspect(action='tree', ids='["COUNT","Pt"]')` returns the slider's tree and `unresolved`.
+   `gh_document(action='sweep', control='nope', values='[1]', read='["COUNT"]')` has `code: unknown_object`
+   and `argument: control`; with `control='COUNT'` and `read='["Pt"]'` it has `code: unresolved_ids` and
+   `argument: read`. Neither changes the slider.
 6. **A group where a component belongs:** `gh_canvas(action='get', id='POSTS')` and
    `gh_canvas(action='get', id='<id of POSTS>')` both have `code: wrong_kind` and `candidates: []`.
    `gh_canvas(action='info', id='POSTS')` has `code: unknown_object` and the group as its one candidate.
 7. **A stale member:** delete the Addition by its id, then `group_list`: `POSTS` has the id in both
    `memberIds` and `notOnCanvas`. Undo in Grasshopper, and `notOnCanvas` is gone.
-8. If a component that throws is at hand (a broken third-party plugin), put it in `POSTS`: `list`,
-   `find`, `group_list` and `gh_wire list` each answer and name it in `unread`.
+8. **An object that throws (only if one is at hand):** a plugin component that throws from a member
+   Grasshopper itself does not call while drawing. A script component will not do: an exception in its
+   code is an ordinary runtime error and appears in no `unread`. Put it in `POSTS`. `list`,
+   `find(nickname='COUNT', exact=true)`, `group_list` and `gh_wire list` all answer with
+   `success: true`. What each says depends on the member that throws: `list` has the object with null
+   for it (name, nickname, position, category, message level or port count) and names it in `unread`;
+   `find` names it only when its nickname throws; `gh_wire list` names it when its ports or wires
+   throw, or when its name does and a listed wire ends at it; `group_list` never names the object, and
+   has `POSTS` with `bounds: null`, named in `unread`, only when the position or bounds throw.

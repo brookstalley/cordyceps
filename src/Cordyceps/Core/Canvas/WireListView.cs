@@ -16,6 +16,7 @@ namespace Cordyceps.Core.Canvas
         public static JObject Reply(CanvasSnapshot snapshot, Guid? onlyFor = null)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            snapshot.RequireListing(nameof(WireListView));
 
             var wires = snapshot.Wires
                 .Where(w => !onlyFor.HasValue || w.SourceId == onlyFor.Value || w.TargetId == onlyFor.Value)
