@@ -390,6 +390,7 @@ namespace Cordyceps.Tests
         [InlineData("Solver", true, true)]
         [InlineData("solver", false, false)]
         [InlineData("clear", true, false)]
+        [InlineData("sweep", true, true)]
         [InlineData("info", true, false)]
         [InlineData("snapshot", true, false)]
         [InlineData(null, true, false)]

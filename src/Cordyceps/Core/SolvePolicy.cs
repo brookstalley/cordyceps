@@ -261,13 +261,14 @@ namespace Cordyceps.Core
             => SolveField(refusal ?? SolveState.Scheduled, documentEnabled: documentEnabled);
 
         /// <summary>
-        /// The <c>gh_document</c> actions that wait for the solve they start, and so read
-        /// <c>timeout</c>: <c>recompute</c>, <c>revert</c>, and <c>solver</c> when it switches the
-        /// solver on. Case is ignored, as the action switch ignores it.
+        /// The <c>gh_document</c> actions that wait for the solves they start, and so read
+        /// <c>timeout</c>: <c>recompute</c>, <c>revert</c>, <c>sweep</c>, and <c>solver</c> when it
+        /// switches the solver on. Case is ignored, as the action switch ignores it.
         /// </summary>
         public static bool WaitsForSolve(string action, bool enabled)
             => string.Equals(action, "recompute", StringComparison.OrdinalIgnoreCase)
                || string.Equals(action, "revert", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(action, "sweep", StringComparison.OrdinalIgnoreCase)
                || (enabled && string.Equals(action, "solver", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
