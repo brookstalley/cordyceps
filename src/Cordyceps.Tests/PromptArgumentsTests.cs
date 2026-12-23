@@ -31,17 +31,11 @@ namespace Cordyceps.Tests
                 .ToList();
 
         [Fact]
-        public void EveryPromptTemplate_IsRead()
-        {
-            var onDisk = Directory.GetFiles(Path.Combine(Plugin, "Knowledge", "PromptTemplates"), "*.md").Select(Path.GetFileName);
-
-            Assert.Equal(onDisk.OrderBy(f => f), Prompts().Select(p => p.File).OrderBy(f => f));
-        }
-
-        [Fact]
         public void APromptsText_UsesExactlyTheArgumentsItDeclares()
         {
-            foreach (var (name, file, arguments) in Prompts())
+            var prompts = Prompts();
+            Assert.True(prompts.Count > 0, "No prompt matched: the pattern no longer matches PromptRegistry.");
+            foreach (var (name, file, arguments) in prompts)
             {
                 var text = File.ReadAllText(Path.Combine(Plugin, "Knowledge", "PromptTemplates", file));
                 var used = Placeholder.Matches(text).Select(m => m.Groups["name"].Value).ToHashSet();

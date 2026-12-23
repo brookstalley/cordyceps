@@ -1940,4 +1940,5 @@ tools are found and named as before, and that each prompt and guide returns its 
    `no_document` and `unused_argument`.
 6. **A throwing object, if a plugin that throws when asked its nickname's default is at hand; otherwise record
    it as not run:** `gh_canvas(action='delete', id='<its nickname>')` is refused with `code: "default_nickname"`,
-   and `error` says it threw when asked, not that every new one gets the name.
+   and `error` says it threw when asked, not that every new one gets the name, and asks for its id without
+   suggesting a rename.

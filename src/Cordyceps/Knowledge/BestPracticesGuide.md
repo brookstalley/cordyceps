@@ -111,7 +111,7 @@ forms whether Z is sent or its value.
   Y and send Z with a value that uses it (the action's `conditions` in `help` list the values that rule
   Y out); do not leave Z out, as it may be required, and know that its new value changes what the call
   does. Otherwise drop Y.
-- **"'Y' is not used unless Z='…'"** or **"without 'Z'"**: Y works only beside Z, at that value where one
+- **"'Y' is not used unless Z='…'"** or **"'Y' is not used without 'Z'"**: Y works only beside Z, at that value where one
   is named. If you meant what Y does, send Z as the sentence names it; otherwise drop Y.
 - **"'Y' is another name for 'Z'"**: send one of them.
 - **Any other sentence** (the form a batch step takes, or what a kind of object does not use) says what to

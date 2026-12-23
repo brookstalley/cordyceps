@@ -6,8 +6,7 @@ namespace Cordyceps.Core
     /// <summary>
     /// Host-free JSON response formatting shared by every MCP tool, which calls it directly. This
     /// file is linked into Cordyceps.Tests so the response shape is unit-tested, so it must stay
-    /// free of Grasshopper/Rhino/DebugLog dependencies (BCL + Newtonsoft only). One name per
-    /// reply shape: a second copy elsewhere would take a fix made here without saying so.
+    /// free of Grasshopper/Rhino/DebugLog dependencies (BCL + Newtonsoft only).
     /// </summary>
     public static class ResponseHelpers
     {

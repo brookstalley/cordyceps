@@ -24,17 +24,21 @@ tools are found by attribute and named from their method, so no tool name change
 `Knowledge/Prompts` is now `Knowledge/PromptTemplates` (#43). A csproj entry naming a moved file fails the
 build; the new `EmbeddedResourceTests` covers the other half, a registry that names a file the csproj no
 longer embeds, which would be served as "Template '…' not found." at run time. `RepoRoot()` is one helper
-in the tests.
+in the tests, `DataModifiersTests`' inline walk included; `PromptArgumentsTests.EveryPromptTemplate_IsRead`
+is gone, since `EmbeddedResourceTests` implies it.
 
 ### Chunk 03: sentences agents read, and small tidies
 - `unused_argument` advice in the server instructions and the common errors guide follows each form of the
-  refusal, as the best-practices guide does, instead of "send it again without them".
+  refusal, as the best-practices guide does, instead of "send it again without them". The new
+  `UnusedArgumentAdviceTests` makes each form with `ActionArguments` and holds all three places to its words,
+  and a new `UnusedWhen` form fails it until it is listed.
 - `LookupError.HelpNote` names the document codes and `unused_argument`.
 - The sweep help names the refusal of a second sweep; the `add` tip lists `Python 3 Script` among the names
   that always mean the built-in type; the common-errors resource description no longer names an error that
   does not exist.
 - An object whose default-nickname check threw is refused for removal without the claim that every new one
-  gets the name (`ObjectEntry.DefaultNickNameUnread`).
+  gets the name (`ObjectEntry.DefaultNickNameUnread`), and is told to pass its id: the check reads the type,
+  not the nickname, so a rename would be refused the same way.
 - `NoChange`'s header says what `set`, `config` and `modifier` do; README and `CLAUDE.md` state the supported
   Rhino and the compile pin apart, and the .NET sentence cites McNeel (#139); three analyzer warnings in the
   tests are fixed.

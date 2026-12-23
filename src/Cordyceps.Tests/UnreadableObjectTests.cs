@@ -418,9 +418,8 @@ namespace Cordyceps.Tests
 
             var removed = ObjectResolver.Resolve(snap, "W", ResolveScope.Objects, ResolveIntent.Destructive);
             Assert.Equal(LookupCode.DefaultNickname, removed.Failure.Code);
-            Assert.Equal("'W' is the nickname of 00000002 Widget, which threw when asked whether every new one gets it, so it never selects "
-                + "what this action removes. Pass id '00000002', or name it first with gh_canvas(action='rename', id='00000002', nickname='NEW') "
-                + "and pass that name", removed.Failure.Message);
+            Assert.Equal("'W' is the nickname of 00000002 Widget, which threw when asked whether every new one gets it, so no nickname of it "
+                + "selects what this action removes, and renaming it would not change that. Pass id '00000002'", removed.Failure.Message);
             // A default that was read keeps the wording that says so.
             Assert.Contains("which every new Addition gets",
                 ObjectResolver.Resolve(snap, "Addition", ResolveScope.Objects, ResolveIntent.Destructive).Failure.Message);

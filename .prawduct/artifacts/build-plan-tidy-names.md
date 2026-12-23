@@ -69,6 +69,13 @@ backlog sweep. Critic mode: one `cumulative` review at the end (Chunk 04 is `cum
   - README's .NET sentence now cites McNeel's "Moving to .NET Core" guide, which says Rhino 8.20 installs and
     defaults to .NET 8 (8.12 could opt in). It no longer says 8.21 "requires .NET 8"; 8.21 stays the supported
     minimum, as README already said, since nothing here can test an older Rhino.
+  - From the cumulative review (rev-20261223T060640Z-e2670ea5) and its paired native review: the refusal of an
+    object whose default check threw no longer advises a rename (the check throws from the type's name or id,
+    so the renamed object is refused again); `UnusedArgumentAdviceTests` holds the three `unused_argument`
+    advice texts to the forms `ActionArguments` writes (R-2), and the best-practices and server texts name
+    the "without" form whole; `EveryPromptTemplate_IsRead` is retired as implied (R-1); `Mismatches` matches
+    names as the registries do and its ambiguity case reaches that branch (O-1); NodeRead asks the default
+    only on the kept path (O-4).
 - **Not in scope:** moving each tool's `ToolInfo` into `Core/` (per-action-arguments' deferred item 11);
   any behaviour change beyond the sentences named in Chunk 03.
 - **Level:** high for the renames (the compiler and the guards see them); medium for the records, because

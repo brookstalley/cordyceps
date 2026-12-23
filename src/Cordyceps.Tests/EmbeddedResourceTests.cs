@@ -35,8 +35,9 @@ namespace Cordyceps.Tests
 
         /// <summary>
         /// What is wrong between what is embedded and what is loaded. The registries find a resource
-        /// by the end of its manifest name, which MSBuild makes from the file's path with dots, so a
-        /// loaded name must be exactly one embedded file's dotted path.
+        /// by the end of its manifest name (<c>EndsWith</c>, with no dot boundary), which MSBuild makes
+        /// from the file's path with dots, so a loaded name must be exactly one embedded file's dotted
+        /// path, and the end of no other.
         /// </summary>
         internal static List<string> Mismatches(IReadOnlyList<string> embeddedPaths, IReadOnlyList<string> loaded, Func<string, bool> exists)
         {
@@ -47,7 +48,7 @@ namespace Cordyceps.Tests
                 problems.Add($"the csproj embeds {path}, which does not exist");
             foreach (var name in loaded)
             {
-                var matches = dotted.Keys.Count(k => k == name || k.EndsWith("." + name, StringComparison.Ordinal));
+                var matches = dotted.Keys.Count(k => k.EndsWith(name, StringComparison.Ordinal));
                 if (!dotted.ContainsKey(name))
                     problems.Add($"{name} is loaded, and no embedded file has that name");
                 else if (matches > 1)
@@ -63,8 +64,8 @@ namespace Cordyceps.Tests
         {
             var loaded = LoadedNames();
 
-            Assert.True(loaded.Count(n => n.StartsWith("Knowledge.PromptTemplates.", StringComparison.Ordinal)) == 5,
-                "Five prompt templates were expected: the pattern no longer matches PromptRegistry.");
+            Assert.True(loaded.Any(n => n.StartsWith("Knowledge.PromptTemplates.", StringComparison.Ordinal)),
+                "No prompt template is loaded: the pattern no longer matches PromptRegistry.");
             Assert.Empty(Mismatches(EmbeddedPaths(), loaded, p => File.Exists(Path.Combine(Plugin, p))));
         }
 
@@ -96,8 +97,8 @@ namespace Cordyceps.Tests
             Assert.Contains("Knowledge/PromptTemplates/A.md is embedded, and nothing loads it",
                 Mismatches(embedded, new[] { "Knowledge.Guide.md" }, Exists));
             // A name that ends two embedded names would be served whichever comes first.
-            Assert.Contains("Guide.md is loaded, and no embedded file has that name",
-                Mismatches(new[] { "Knowledge/Guide.md", "Knowledge/Patterns/Guide.md" }, new[] { "Guide.md" }, Exists));
+            Assert.Contains("Knowledge.Guide.md is loaded, and 2 embedded files end with that name",
+                Mismatches(new[] { "Knowledge/Guide.md", "Knowledge/Patterns/Knowledge/Guide.md" }, new[] { "Knowledge.Guide.md" }, Exists));
         }
     }
 }

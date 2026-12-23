@@ -334,11 +334,7 @@ namespace Cordyceps.Tests
         [InlineData("CommonErrorsGuide.md")]
         public void TheGuides_NameTheTypesThatTakeAnExpression_AsTheRefusalDoes(string guide)
         {
-            var root = new DirectoryInfo(AppContext.BaseDirectory);
-            while (root != null && !File.Exists(Path.Combine(root.FullName, "src", "Cordyceps", "Cordyceps.csproj"))) root = root.Parent;
-            Assert.NotNull(root);
-
-            Assert.Contains($"{DataModifiers.ExpressionTypes} params", File.ReadAllText(Path.Combine(root.FullName, "src", "Cordyceps", "Knowledge", guide)));
+            Assert.Contains($"{DataModifiers.ExpressionTypes} params", File.ReadAllText(Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps", "Knowledge", guide)));
         }
 
         [Fact]

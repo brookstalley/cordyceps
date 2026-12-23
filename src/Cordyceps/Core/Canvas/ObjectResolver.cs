@@ -588,9 +588,10 @@ namespace Cordyceps.Core.Canvas
         {
             var id = display.DisplayId(e.Id);
             if (e.DefaultNickNameUnread)
+                // The check reads the type's name and id, not the nickname, so a rename would throw the same.
                 return $"'{text}' is the nickname of {id}{(e.TypeName.Length == 0 ? "" : " " + e.TypeName)}, which threw when asked whether every new one gets it, "
-                    + "so it never selects what this action removes. "
-                    + $"Pass id '{id}', or name it first with gh_canvas(action='rename', id='{id}', nickname='NEW') and pass that name";
+                    + "so no nickname of it selects what this action removes, and renaming it would not change that. "
+                    + $"Pass id '{id}'";
             return e.IsGroup
                 ? $"'{text}' is the default name of group {id}, which every new group gets, so it never selects what this action removes. "
                   + $"Pass id '{id}', or name the group first with gh_canvas(action='group_rename', id='{id}', name='NEW') and pass that name"
