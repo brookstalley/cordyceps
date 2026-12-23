@@ -190,4 +190,33 @@ namespace Cordyceps.Tests
                 WireRefusal.ClosesLoop(new[] { "Sum (Addition)" }, usesAcceptedWires: false));
         }
     }
+
+    /// <summary>What marks a missing plugin's object, and why <c>connect</c> refuses one.</summary>
+    public class MissingPluginTests
+    {
+        // Grasshopper's own marker is internal, so the rule goes by its name; this one has that name.
+        private interface IGH_PlaceholderObject { }
+        private class Placeholder : IGH_PlaceholderObject { }
+        private sealed class Derived : Placeholder { }
+        private sealed class GH_PlaceholderLookalike : IDisposable { public void Dispose() { } }
+
+        [Fact]
+        public void APlaceholder_IsKnownByItsInterface_AndNothingElseIs()
+        {
+            Assert.True(MissingPlugin.IsPlaceholder(new Placeholder()));
+            Assert.True(MissingPlugin.IsPlaceholder(new Derived()));
+            Assert.False(MissingPlugin.IsPlaceholder(new GH_PlaceholderLookalike()));
+            Assert.False(MissingPlugin.IsPlaceholder(null));
+        }
+
+        [Theory]
+        [InlineData("Loop Start", "'a1b2c3d4' is a placeholder for 'Loop Start', an object whose plugin is not loaded. ")]
+        [InlineData("", "'a1b2c3d4' is a placeholder for an object whose plugin is not loaded. ")]
+        public void TheRefusal_NamesTheTypeAndWhatToDo(string typeName, string start)
+        {
+            var text = WireRefusal.IsPlaceholder("a1b2c3d4", typeName);
+            Assert.StartsWith(start, text);
+            Assert.EndsWith("Install the plugin and reopen the file, or wire to an installed component instead", text);
+        }
+    }
 }

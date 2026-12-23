@@ -197,37 +197,35 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 // The group and every entry resolve before anything is removed; one entry that
-                // does not resolve fails the call and the group is left as it was.
+                // names neither an object nor a stale member fails the call and the group is left
+                // as it was.
                 var lookup = new ObjectLookup(doc);
                 if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out var group, out error))
                     return ToolHelpers.ErrorResponse(error);
 
-                if (!ToolHelpers.TryResolveIdArray(lookup, componentIds, "ids", out var objects, out var outcomes, out error))
+                if (!ParseHelpers.TryDeserializeArray<string>(componentIds, out var texts, out error))
                     return ToolHelpers.ErrorResponse(error);
+
+                var memberIds = new HashSet<Guid>(group.ObjectIDs ?? new List<Guid>());
+                bool IsStale(Guid id) => !lookup.Infrastructure.Contains(id) && doc.FindObject(id, true) == null;
+                var outcomes = GroupRemove.Resolve(texts, memberIds, IsStale, text =>
+                    ToolHelpers.TryGetUnprotectedObject(lookup, text, out var obj, out var objectError)
+                        ? (obj.InstanceGuid, null)
+                        : ((Guid?)null, objectError));
+                error = IdBatch.AllOrNothingError(outcomes, "ids");
+                if (error != null)
+                    return ToolHelpers.ErrorResponse(error);
+
+                var plan = GroupRemove.Plan(outcomes, memberIds, IsStale);
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "group_remove"), tx =>
                 {
-                    var memberIds = new HashSet<Guid>(group.ObjectIDs ?? new List<Guid>());
-                    var removedIds = new List<string>();
-                    var notMembers = new List<string>();
-
                     // Recorded only when a member will leave: a call that changes nothing pushes nothing.
-                    if (objects.Any(o => memberIds.Contains(o.InstanceGuid)))
+                    if (plan.Removed.Count > 0)
                         tx.RecordGeneric(group);
 
-                    foreach (var obj in objects)
-                    {
-                        var guid = obj.InstanceGuid;
-                        if (memberIds.Contains(guid))
-                        {
-                            group.RemoveObject(guid);
-                            removedIds.Add(guid.ToString());
-                        }
-                        else
-                        {
-                            notMembers.Add(guid.ToString());
-                        }
-                    }
+                    foreach (var id in plan.Removed)
+                        group.RemoveObject(id);
 
                     group.ExpireCaches();
                     Instances.ActiveCanvas?.Invalidate();
@@ -236,10 +234,11 @@ namespace Cordyceps.Tools.Unified
                     {
                         ["success"] = true,
                         ["groupId"] = group.InstanceGuid.ToString(),
-                        ["removedCount"] = removedIds.Count,
-                        ["removedIds"] = removedIds
+                        ["removedCount"] = plan.Removed.Count,
+                        ["removedIds"] = plan.Removed.Select(id => id.ToString()).ToList()
                     };
-                    if (notMembers.Count > 0) result["notMembers"] = notMembers;
+                    if (plan.NotOnCanvas.Count > 0) result["notOnCanvas"] = plan.NotOnCanvas.Select(id => id.ToString()).ToList();
+                    if (plan.NotMembers.Count > 0) result["notMembers"] = plan.NotMembers.Select(id => id.ToString()).ToList();
                     AddDuplicateNotes(result, outcomes);
                     return JsonConvert.SerializeObject(result);
                 });
@@ -386,7 +385,8 @@ namespace Cordyceps.Tools.Unified
                     return ToolHelpers.ErrorResponse(error);
 
                 // Exact name (ordinal), full GUID or 8+ hex GUID prefix; infrastructure is not found.
-                if (!ToolHelpers.TryGetUnprotectedGroup(new ObjectLookup(doc), groupSpec, out var targetGroup, out error))
+                var lookup = new ObjectLookup(doc);
+                if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupSpec, out var targetGroup, out error))
                     return ToolHelpers.ErrorResponse(error);
 
                 var memberIds = targetGroup.ObjectIDs?.ToList() ?? new List<Guid>();
@@ -403,11 +403,16 @@ namespace Cordyceps.Tools.Unified
 
                 // Every member is looked up before the first one moves. A zero offset reports the
                 // same members and bounds as any other move, without opening an edit.
-                var split = GroupMove.Split(memberIds, memberId => doc.FindObject(memberId, true),
-                    member => member.Attributes != null, member => member.NickName);
+                var split = GroupMove.Split(targetGroup.InstanceGuid, memberIds, memberId => doc.FindObject(memberId, true),
+                    member => member.Attributes != null, member => member.NickName,
+                    member => member is GH_Group nested ? nested.ObjectIDs ?? new List<Guid>() : null,
+                    lookup.Infrastructure.Contains);
 
                 string Reply()
                 {
+                    // A group's bounds are drawn from its members', so the inner ones are renewed too.
+                    foreach (var (_, nested) in split.NestedGroups) ((GH_Group)nested).ExpireCaches();
+                    foreach (var nested in split.HiddenGroups) ((GH_Group)nested).ExpireCaches();
                     targetGroup.ExpireCaches();
                     var bounds = targetGroup.Attributes?.Bounds ?? RectangleF.Empty;
                     return GroupMove.Reply(targetGroup.InstanceGuid, split, dx, dy, bounds);

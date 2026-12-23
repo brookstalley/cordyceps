@@ -21,16 +21,17 @@ namespace Cordyceps.Core.Canvas
         /// nicknames, default-nickname flags, groups and infrastructure only, for per-call id lookups;
         /// <see cref="CanvasDetail.Full"/> fills everything. Must be called on the UI thread.
         /// <para>An object that throws while being read fails the whole read, naming it. With
-        /// <paramref name="keepUnreadable"/>, at Full detail, it becomes a node carrying
-        /// <see cref="CanvasNode.ReadError"/> instead; pass it only for a view that reports those.</para>
+        /// <paramref name="keepUnreadable"/> it becomes a node carrying
+        /// <see cref="CanvasNode.ReadError"/> instead; pass it only to a consumer that reports those, or
+        /// that resolves names (<see cref="ObjectResolver"/> says when one could not be read).</para>
         /// </summary>
         public static CanvasSnapshot Read(GH_Document doc, CanvasDetail detail, bool keepUnreadable = false)
         {
             if (doc == null) throw new ArgumentNullException(nameof(doc));
 
             var failures = new ReadFailures();
-            var infra = ReadInfrastructure(doc, failures);
-            var objects = ReadActiveObjects(doc, infra, failures);
+            var infra = ToolHelpers.GetCordycepsInfrastructureIds(doc, failures);
+            var objects = ToolHelpers.GetActiveObjects(doc, infra, failures).ToList();
             var defaults = ReadTypeDefaults();
 
             var nodeIds = new HashSet<Guid>(objects.Where(o => !(o is GH_Group)).Select(o => o.InstanceGuid));
@@ -42,11 +43,11 @@ namespace Cordyceps.Core.Canvas
             foreach (var obj in objects)
             {
                 if (obj is GH_Group g)
-                    groups.Add(ReadGroup(g, nodeIds, groupIds));
+                    groups.Add(ReadGroup(g, nodeIds, groupIds, failures));
                 else
                     nodes.Add(detail == CanvasDetail.Full
                         ? ReadFullNodeOrMark(obj, defaults, nodeIds, infra, dropped, failures, keepUnreadable)
-                        : ReadNamed(obj, defaults, () => ReadNameNode(obj, defaults), keepUnreadable: false));
+                        : ReadNamed(obj, defaults, () => ReadNameNode(obj, defaults), keepUnreadable, KeptBy(obj, failures)));
             }
 
             // One line per read, not per wire, so a bad document cannot flood the log.
@@ -54,8 +55,7 @@ namespace Cordyceps.Core.Canvas
                 DebugLog.Debug($"CanvasReader: skipped {dropped.Count} wire source(s) it could not place: {string.Join("; ", dropped.Take(10))}{(dropped.Count > 10 ? "; ..." : "")}");
 
             // The read went on, so no caller will log these: a tool that fails logs its own exception.
-            var failed = failures.LogText();
-            if (failed != null) DebugLog.Error($"CanvasReader: {failed}");
+            ToolHelpers.LogReadFailures(failures);
 
             var solver = detail == CanvasDetail.Full
                 ? new SolverFlags
@@ -74,11 +74,21 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>
         /// The health of a live object by the shared rule, for a caller that already holds the object
-        /// and needs no snapshot (<c>tree</c>). Must be called on the UI thread.
+        /// and needs no snapshot (<c>tree</c>). One that throws when asked is UNREADABLE, and the
+        /// exception goes to the log. Must be called on the UI thread.
         /// </summary>
         public static HealthResult Health(IGH_ActiveObject obj)
         {
             if (obj == null) throw new ArgumentNullException(nameof(obj));
+            return NodeRead.Try(() => ReadHealth(obj), ex =>
+            {
+                DebugLog.Error($"CanvasReader: the health of object {obj.InstanceGuid} ({obj.GetType().FullName}) could not be read: {ex}");
+                return new HealthResult(HealthStatus.Unreadable, new[] { NodeRead.MessageOf(ex) }, null);
+            });
+        }
+
+        private static HealthResult ReadHealth(IGH_ActiveObject obj)
+        {
             var level = ToLevel(obj.RuntimeMessageLevel);
             var comp = obj as IGH_Component;
             return ObjectHealth.Classify(
@@ -173,63 +183,22 @@ namespace Cordyceps.Core.Canvas
                     return node;
                 },
                 keepUnreadable,
-                onKept: ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex));
+                onKept: KeptBy(obj, failures));
+
+        private static Action<Exception> KeptBy(IGH_DocumentObject obj, ReadFailures failures) =>
+            ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex);
 
         // The rule for a failed read, given what names this object. Its id is the one thing that is
         // not guarded: Grasshopper itself cannot hold an object that has none.
         private static CanvasNode ReadNamed(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
-            Func<CanvasNode> read, bool keepUnreadable, Action<Exception> onKept = null) =>
+            Func<CanvasNode> read, bool keepUnreadable, Action<Exception> onKept) =>
             NodeRead.Read(obj.InstanceGuid, KindOf(obj), obj is IGH_ActiveObject, read,
                 nickName: () => obj.NickName,
                 typeName: () => obj.Name,
                 category: () => CategoryOf(obj, defaults),
                 keepUnreadable: keepUnreadable,
-                onKept: onKept);
-
-        /// <summary>
-        /// The infrastructure ids, by the shared scan. That scan asks every component its name, so one
-        /// that throws there would end the read before any object is reported; the ids are then
-        /// collected with each object guarded.
-        /// </summary>
-        private static HashSet<Guid> ReadInfrastructure(GH_Document doc, ReadFailures failures) =>
-            NodeRead.Try(() => ToolHelpers.GetCordycepsInfrastructureIds(doc), _ => ScanInfrastructure(doc, failures));
-
-        // The inputs of the shared rule (InfrastructureIds.Compute), as the shared scan gathers them.
-        private static HashSet<Guid> ScanInfrastructure(GH_Document doc, ReadFailures failures)
-        {
-            var bridges = new List<BridgeLinks>();
-            var groups = new List<GroupMembers>();
-            foreach (var obj in doc.Objects)
-            {
-                // A component whose name throws is not a bridge: a bridge is known by its .NET type
-                // before its name is asked. The throw is reported when the object itself is read.
-                if (obj is IGH_Component comp && NodeRead.Try(() => ToolHelpers.IsCordycepsComponent(comp), _ => false))
-                    bridges.Add(new BridgeLinks(comp.InstanceGuid,
-                        OwnerIds(comp.Params.Input.SelectMany(i => i.Sources), failures),
-                        OwnerIds(comp.Params.Output.SelectMany(o => o.Recipients), failures)));
-                else if (obj is GH_Group group)
-                    groups.Add(new GroupMembers(group.InstanceGuid, group.ObjectIDs));
-            }
-            return InfrastructureIds.Compute(bridges, groups);
-        }
-
-        private static List<Guid> OwnerIds(IEnumerable<IGH_Param> wired, ReadFailures failures) =>
-            wired.Select(p => NodeRead.Try(() => p.Attributes?.GetTopLevel?.DocObject?.InstanceGuid, ex =>
-                {
-                    failures.Add("the owner of a wire on the Cordyceps component", ex);
-                    return null;
-                }))
-                .Where(id => id.HasValue).Select(id => id.Value).ToList();
-
-        // As ToolHelpers.GetActiveObjects, except that an object which throws when asked whether it is
-        // active is kept: the document holds it, and leaving it out would hide it.
-        private static List<IGH_DocumentObject> ReadActiveObjects(GH_Document doc, HashSet<Guid> infra, ReadFailures failures) =>
-            doc.Objects.Where(o => !ToolHelpers.IsCordycepsInfrastructure(o, infra)
-                                   && NodeRead.Try(() => ToolHelpers.IsActiveDocumentObject(o, doc), ex =>
-                                   {
-                                       failures.Add($"whether object {o.InstanceGuid} ({o.GetType().FullName}) is in the document", ex);
-                                       return true;
-                                   })).ToList();
+                onKept: onKept,
+                isDefaultNickName: () => IsDefaultNickName(obj, defaults));
 
         private static CanvasNode ReadFullNode(IGH_DocumentObject obj, Dictionary<Guid, TypeDefaults> defaults,
             HashSet<Guid> nodeIds, HashSet<Guid> infra, List<string> dropped, ReadFailures failures)
@@ -275,10 +244,13 @@ namespace Cordyceps.Core.Canvas
             }
             else if (obj is IGH_Param param)
             {
-                // A parameter object is its own port.
+                // A parameter object is its own port on both sides. Read once, or a wire into it
+                // that cannot be placed would be counted twice.
+                var port = ReadPort(param, nodeIds, infra, dropped, failures);
                 if (CanvasNode.ParameterHasInput(param.Attributes?.HasInputGrip, param.SourceCount))
-                    inputs.Add(ReadPort(param, nodeIds, infra, dropped, failures));
-                outputs.Add(ReadPort(param, nodeIds, infra, dropped, failures));
+                    inputs.Add(port);
+                if (CanvasNode.ParameterHasOutput(param.Attributes?.HasOutputGrip, param.Recipients.Count, param is GH_ClusterOutputHook))
+                    outputs.Add(port);
             }
 
             return new CanvasNode
@@ -363,7 +335,7 @@ namespace Cordyceps.Core.Canvas
             return new PortSource(owner.InstanceGuid, index);
         }
 
-        private static CanvasGroup ReadGroup(GH_Group g, HashSet<Guid> nodeIds, HashSet<Guid> groupIds)
+        private static CanvasGroup ReadGroup(GH_Group g, HashSet<Guid> nodeIds, HashSet<Guid> groupIds, ReadFailures failures)
         {
             var members = new List<Guid>();
             var children = new List<Guid>();
@@ -373,7 +345,12 @@ namespace Cordyceps.Core.Canvas
                 else if (groupIds.Contains(id) && id != g.InstanceGuid) { if (!children.Contains(id)) children.Add(id); }
             }
 
-            var bounds = g.Attributes?.Bounds ?? default;
+            // Computed from the members' own bounds, so a member can throw here. It only orders the group.
+            var bounds = NodeRead.Try(() => g.Attributes?.Bounds ?? default, ex =>
+            {
+                failures.Add($"the bounds of group {g.InstanceGuid}", ex);
+                return default;
+            });
             return new CanvasGroup
             {
                 Id = g.InstanceGuid,

@@ -4,7 +4,6 @@ using System.Linq;
 using Grasshopper;
 using Cordyceps.Core.Canvas;
 using Grasshopper.Kernel;
-using Grasshopper.Kernel.Special;
 using Rhino;
 
 namespace Cordyceps.Core
@@ -127,30 +126,16 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Count the objects in <paramref name="documentId"/> that <c>gh_inspect(action='status')</c>
-        /// would report as ERROR and as WARNING. It walks the same population (infrastructure and
-        /// phantoms left out, then <see cref="ObjectHealth.IsSubject(bool, bool)"/>) and classifies
-        /// each object with the same rule (<see cref="CanvasReader.Health"/>), so a change to that
-        /// rule moves these counts with status and outline. Null when the document is no longer
-        /// open. Must be called on the UI thread.
+        /// Count the objects in <paramref name="documentId"/> by what <c>gh_inspect(action='status')</c>
+        /// would report for each. It is read from the same snapshot by the same rule, so the counts
+        /// cannot disagree, and an object that throws is counted as unreadable instead of failing the
+        /// reply of a solve that finished. Null when the document is no longer open. Must be called on
+        /// the UI thread.
         /// </summary>
-        public static (int Errors, int Warnings)? CountRuntimeMessages(Guid documentId)
+        public static HealthCounts CountRuntimeMessages(Guid documentId)
         {
             var doc = FindDocument(documentId);
-            if (doc == null) return null;
-
-            var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-            int errors = 0, warnings = 0;
-            foreach (var obj in ToolHelpers.GetActiveObjects(doc, infraIds))
-            {
-                if (!ObjectHealth.IsSubject(obj is GH_Group, obj is IGH_ActiveObject)) continue;
-                switch (CanvasReader.Health((IGH_ActiveObject)obj).Status)
-                {
-                    case HealthStatus.Error: errors++; break;
-                    case HealthStatus.Warning: warnings++; break;
-                }
-            }
-            return (errors, warnings);
+            return doc == null ? null : HealthCounts.Of(CanvasReader.Read(doc, CanvasDetail.Full, keepUnreadable: true));
         }
 
         // The canvas's document first: a reverted snapshot is on the canvas without being in the

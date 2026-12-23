@@ -44,7 +44,7 @@ namespace Cordyceps.Core
     /// <summary>What one waited-for solve came to, as a reply reports it.</summary>
     public sealed class SolveOutcome
     {
-        public SolveOutcome(SolveState state, long? elapsedMs = null, long? solveMs = null, int? errors = null, int? warnings = null, bool documentEnabled = true)
+        public SolveOutcome(SolveState state, long? elapsedMs = null, long? solveMs = null, int? errors = null, int? warnings = null, bool documentEnabled = true, int unreadable = 0)
         {
             State = state;
             ElapsedMs = elapsedMs;
@@ -52,6 +52,7 @@ namespace Cordyceps.Core
             Errors = errors;
             Warnings = warnings;
             DocumentEnabled = documentEnabled;
+            Unreadable = unreadable;
         }
 
         public SolveState State { get; }
@@ -68,15 +69,18 @@ namespace Cordyceps.Core
         /// <summary>Objects at warning level after the solve; null when they were not counted.</summary>
         public int? Warnings { get; }
 
+        /// <summary>Objects that threw while being counted, so they are in neither count.</summary>
+        public int Unreadable { get; }
+
         /// <summary>The document's own solver switch, for the locked-solver remedy.</summary>
         public bool DocumentEnabled { get; }
 
         /// <summary>This outcome with the runtime-message counts added.</summary>
-        public SolveOutcome WithCounts(int? errors, int? warnings)
-            => new SolveOutcome(State, ElapsedMs, SolveMs, errors, warnings, DocumentEnabled);
+        public SolveOutcome WithCounts(int? errors, int? warnings, int unreadable = 0)
+            => new SolveOutcome(State, ElapsedMs, SolveMs, errors, warnings, DocumentEnabled, unreadable);
 
         /// <summary>The reply's <c>solve</c> object.</summary>
-        public JObject ToField() => SolvePolicy.SolveField(State, ElapsedMs, Errors, Warnings, DocumentEnabled, SolveMs);
+        public JObject ToField() => SolvePolicy.SolveField(State, ElapsedMs, Errors, Warnings, DocumentEnabled, SolveMs, Unreadable);
     }
 
     /// <summary>
@@ -239,15 +243,17 @@ namespace Cordyceps.Core
         /// The <c>solve</c> object for a reply: <c>state</c>, then whichever of <c>elapsedMs</c> (how
         /// long Cordyceps waited), <c>solveMs</c> (how long Grasshopper says the solve took),
         /// <c>errors</c>, <c>warnings</c> and <c>remedy</c> apply. Null members are left out so a
-        /// reply carries only what is known.
+        /// reply carries only what is known. <c>unreadable</c> appears only when it is not zero, as in
+        /// <c>status</c>: that many objects are in neither count because they threw.
         /// </summary>
-        public static JObject SolveField(SolveState state, long? elapsedMs = null, int? errors = null, int? warnings = null, bool documentEnabled = true, long? solveMs = null)
+        public static JObject SolveField(SolveState state, long? elapsedMs = null, int? errors = null, int? warnings = null, bool documentEnabled = true, long? solveMs = null, int unreadable = 0)
         {
             var solve = new JObject { ["state"] = Name(state) };
             if (elapsedMs.HasValue) solve["elapsedMs"] = elapsedMs.Value;
             if (solveMs.HasValue) solve["solveMs"] = solveMs.Value;
             if (errors.HasValue) solve["errors"] = errors.Value;
             if (warnings.HasValue) solve["warnings"] = warnings.Value;
+            if (unreadable > 0) solve["unreadable"] = unreadable;
             var remedy = Remedy(state, documentEnabled);
             if (remedy != null) solve["remedy"] = remedy;
             return solve;

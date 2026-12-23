@@ -71,6 +71,37 @@ namespace Cordyceps.Core.Canvas
         };
     }
 
+    /// <summary>How many objects have each health a summary counts.</summary>
+    public sealed class HealthCounts
+    {
+        private HealthCounts(int errors, int warnings, int disconnected, int unreadable)
+        {
+            Errors = errors;
+            Warnings = warnings;
+            Disconnected = disconnected;
+            Unreadable = unreadable;
+        }
+
+        public int Errors { get; }
+        public int Warnings { get; }
+        public int Disconnected { get; }
+
+        /// <summary>Objects that threw while being read, so any of them may belong in the other counts.</summary>
+        public int Unreadable { get; }
+
+        public static HealthCounts Of(IEnumerable<HealthResult> results)
+        {
+            var all = results.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Count());
+            int Number(HealthStatus status) => all.TryGetValue(status, out var n) ? n : 0;
+            return new HealthCounts(Number(HealthStatus.Error), Number(HealthStatus.Warning),
+                Number(HealthStatus.Disconnected), Number(HealthStatus.Unreadable));
+        }
+
+        /// <summary>Over the objects <c>status</c> lists. Needs a Full snapshot.</summary>
+        public static HealthCounts Of(CanvasSnapshot snapshot) =>
+            Of(snapshot.Nodes.Where(ObjectHealth.IsSubject).Select(ObjectHealth.Classify));
+    }
+
     /// <summary>
     /// Host-free health rule, in this order: an Error-level object is ERROR; a Warning-level object
     /// is WARNING; otherwise a component with any input that is required, has no source and holds no

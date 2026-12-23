@@ -697,8 +697,8 @@ Key points:
   targetParam always an input. An index that does not exist is refused and the error names the
   valid range — it is never rescued as a name match, so add the port first (gh_canvas
   action='zoomable') rather than re-asking. A free-floating parameter object has no ports of its
-  own, so it IS the target: omit the spec, or give 0 or its own name or nickname; gh_wire and
-  gh_canvas modifier refuse any other
+  own, so it IS the target: omit the spec (except in gh_wire disconnect, which needs both), or give
+  0 or its own name or nickname; gh_wire, gh_canvas modifier and gh_inspect tree refuse any other
 - Spacing: 150px horizontal, 70px vertical
 - Annotate with labeled groups (group_create with name/color), panels, or scribbles — do NOT rename components while building; renamed components are hard to find on the canvas and it is not the Grasshopper convention. Track components by the returned id
 - CRITICAL: Inside a cluster editor, NEVER advise the user to press F5 or use Grasshopper's native recompute. It will destroy cluster inputs. Use gh_document(action='recompute') instead — it is cluster-safe.

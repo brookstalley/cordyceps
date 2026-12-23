@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Cordyceps.Tests
@@ -139,6 +140,23 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void HealthCounts_CountTheUnreadableObjectApart_AndEveryOtherAsStatusDoes()
+        {
+            var snap = TestCanvas.Snap(new[]
+            {
+                Good(A, "a"), Bad(B),
+                new CanvasNode { Id = C, Kind = NodeKind.Component, NickName = "c", TypeName = "Loft", HasSolveState = true, MessageLevel = MessageLevel.Error },
+                Bad(D, solves: false) // a scribble has no health, so it is not counted
+            });
+
+            var counts = HealthCounts.Of(snap);
+            Assert.Equal((1, 0, 0, 1), (counts.Errors, counts.Warnings, counts.Disconnected, counts.Unreadable));
+
+            var summary = StatusView.Reply(snap)["summary"];
+            Assert.Equal(((int)summary["error"], (int)summary["unreadable"]), (counts.Errors, counts.Unreadable));
+        }
+
+        [Fact]
         public void Status_ListsTheUnreadableObject_AndStillReportsEveryOther()
         {
             var snap = TestCanvas.Snap(new[] { Good(A, "a"), Bad(B), Good(C, "c", In("X")) });
@@ -208,6 +226,147 @@ namespace Cordyceps.Tests
             var unread = (string)TraceView.Reply(snap, A, "upstream")["unread"];
             Assert.StartsWith(OutlineView.UnreadText(2) + ". Also, wires into these objects", unread);
             Assert.Contains("'BAD'", unread);
+        }
+
+        // a -> BAD -> c, and d on its own. The wire into BAD is lost with it.
+        private static CanvasSnapshot BrokenMiddle(params CanvasGroup[] groups) =>
+            TestCanvas.Snap(new[] { Good(A, "a"), Bad(B), Good(C, "c", In("X", B)), Good(D, "d") }, groups);
+
+        [Fact]
+        public void Outline_Overview_ReportsEverythingElse_AndNamesTheUnreadableObject()
+        {
+            var o = OutlineView.Overview(BrokenMiddle());
+
+            Assert.True((bool)o["success"]);
+            // The three healthy ones have not solved in this fixture; BAD is not said to be one of them.
+            Assert.EndsWith(" · 0 disconnected · 0 disabled · 3 not solved · 0 preview off · 1 unreadable", (string)o["summary"]);
+            Assert.Equal(new[] { "BAD · Widget · unreadable: boom" }, o["problems"].Values<string>());
+            Assert.Equal(new[] { "network · 2 objects · named: BAD · ends: c (0 stale)" }, o["networks"].Values<string>());
+            // 'a' feeds BAD, which cannot be known; BAD itself is never called unconnected.
+            Assert.Equal("2 objects: a, d", (string)o["unconnected"]);
+            Assert.Equal($"wires into these objects are missing because they threw while being read: 'BAD' ({B}): boom", (string)o["unread"]);
+        }
+
+        [Fact]
+        public void Outline_NeverCallsAnUnreadableObjectAloneOrUnsolved()
+        {
+            var o = OutlineView.Overview(TestCanvas.Snap(new[] { Bad(B) }));
+            Assert.Null(o["unconnected"]);
+            Assert.Null(o["networks"]);
+            Assert.Contains("0 not solved", (string)o["summary"]);
+        }
+
+        [Fact]
+        public void Outline_Group_CountsTheUnreadableMember_AndPrintsWhatItFeeds()
+        {
+            var snap = BrokenMiddle(
+                TestCanvas.Group(TestCanvas.Id(0x101), "LEFT", new[] { A, B }),
+                TestCanvas.Group(TestCanvas.Id(0x102), "RIGHT", new[] { C }));
+
+            var detail = (JObject)OutlineView.Groups(snap, new[] { TestCanvas.Id(0x101) });
+            var left = detail["groups"][0];
+            Assert.Equal("2 objects · 1 unreadable", (string)left["summary"]);
+            Assert.Equal(new[] { "a · Addition", "BAD · Widget · unreadable: boom" }, left["objects"].Values<string>());
+            Assert.Equal(new[] { "BAD (?) → RIGHT" }, left["out"].Values<string>());
+            Assert.Contains("'BAD'", (string)detail["unread"]);
+            Assert.Contains("LEFT · 2 objects · 1 unreadable · out: BAD (?) → RIGHT", OutlineView.Overview(snap)["groups"].Values<string>());
+        }
+
+        [Fact]
+        public void Outline_Around_PrintsTheUnreadableSource_WithoutClaimingItsOutput()
+        {
+            var o = OutlineView.Around(BrokenMiddle(), C, 1);
+            Assert.Equal(new[] { "BAD · Widget · unreadable: boom", "c · Addition · X ← BAD (?)" }, o["objects"].Values<string>());
+            Assert.Contains("'BAD'", (string)o["unread"]);
+        }
+
+        [Fact]
+        public void Outline_PrintsAQuestionMark_ForATypeThatCouldNotBeRead()
+        {
+            Func<string> fail = () => throw new Exception("no name");
+            var nameless = ReadThrowing(new Exception("no name"), keep: true, nick: fail, type: fail);
+            var o = OutlineView.Overview(TestCanvas.Snap(new[] { nameless }));
+            Assert.Equal(new[] { "00000002 · ? · unreadable: no name" }, o["problems"].Values<string>());
+            Assert.Null(o["labels"]);
+        }
+
+        [Fact]
+        public void Read_TellsWhetherAKeptNicknameWasRead_AndWhetherItIsTheDefault()
+        {
+            CanvasNode Go(Func<string> nick, Func<bool> isDefault) => NodeRead.Read(B, NodeKind.Component, true,
+                () => throw new Exception("x"), nick, () => "Widget", () => "", true, null, isDefault);
+
+            var chosen = Go(() => "BAD", () => false);
+            Assert.Equal((false, false), (chosen.NickNameUnread, chosen.IsDefaultNickName));
+            // An empty nickname that was read is known to be empty, so it may not carry a name.
+            Assert.False(Go(() => "", () => false).NickNameUnread);
+            Assert.True(Go(() => throw new Exception(), () => false).NickNameUnread);
+            // Unknown counts as the default: nobody can say that somebody chose it.
+            Assert.True(Go(() => "BAD", () => throw new Exception()).IsDefaultNickName);
+        }
+
+        // 'a' can be read; B threw when asked its nickname, so it may be called 'a' too.
+        private static CanvasSnapshot WithANamelessObject() => TestCanvas.Snap(new[]
+        {
+            Good(A, "a"), ReadThrowing(new Exception("no name"), keep: true, nick: () => throw new Exception("no name"))
+        }, new[] { TestCanvas.Group(TestCanvas.Id(0x101), "LEFT", new[] { A }) });
+
+        [Fact]
+        public void ANickname_StillResolvesForAReadOrAnEdit_ThoughAnotherObjectsNicknameThrows()
+        {
+            Assert.Equal(A, ObjectResolver.Resolve(WithANamelessObject(), "a", ResolveScope.Objects).Entry?.Id);
+        }
+
+        [Fact]
+        public void ANickname_DoesNotSelectWhatIsRemoved_WhileAnotherObjectsNicknameThrows()
+        {
+            var snap = WithANamelessObject();
+            Resolution Remove(string text, ResolveScope scope = ResolveScope.Objects) =>
+                ObjectResolver.Resolve(snap, text, scope, ResolveIntent.Destructive);
+
+            Assert.Equal(
+                $"'a' is the nickname of 00000001 Addition, but 1 object(s) could not be read and may carry it too ({B}), "
+                + "so it does not select what this action removes. Pass id '00000001'",
+                Remove("a").Error);
+            // The id it prints works, the unreadable object can be removed by its own, and a group's
+            // name is never in doubt.
+            Assert.Equal(A, Remove("00000001").Entry?.Id);
+            Assert.Equal(B, Remove(B.ToString()).Entry?.Id);
+            Assert.True(Remove("LEFT", ResolveScope.Groups).IsResolved);
+        }
+
+        [Fact]
+        public void ANickname_SelectsWhatIsRemoved_WhenTheUnreadableObjectGaveItsOwn()
+        {
+            var snap = TestCanvas.Snap(new[] { Good(A, "a"), Bad(B) });
+            Assert.Equal(A, ObjectResolver.Resolve(snap, "a", ResolveScope.Objects, ResolveIntent.Destructive).Entry?.Id);
+        }
+
+        [Fact]
+        public void UnreadObjects_NameEachObjectOnce_AndKeepTheOthersAnswers()
+        {
+            var unread = new UnreadObjects();
+            Assert.Equal("fine", unread.Read(A, () => "fine", null));
+            Assert.Null(unread.Text("x"));
+
+            Assert.Null(unread.Read<string>(B, () => throw new Exception("first"), null));
+            Assert.Null(unread.Read<string>(B, () => throw new Exception("second"), null));
+            Assert.Equal($"1 object(s) threw while being read, so they are not listed: {B}: first", unread.Text("they are not listed"));
+            Assert.Contains("second", unread.Failures.LogText()); // the log keeps both
+        }
+
+        [Fact]
+        public void UnreadObjects_NameTen_AndCountTheRest()
+        {
+            var unread = new UnreadObjects();
+            for (int i = 1; i <= NodeRead.NamedCap + 2; i++)
+                unread.Read<string>(TestCanvas.Id(i), () => throw new Exception($"e{i}"), null);
+
+            var text = unread.Text("x");
+            Assert.StartsWith("12 object(s) threw", text);
+            Assert.Contains(": e10;", text);
+            Assert.DoesNotContain("e11", text);
+            Assert.EndsWith("; +2 more, which gh_inspect(action='status') lists", text);
         }
 
         [Fact]
