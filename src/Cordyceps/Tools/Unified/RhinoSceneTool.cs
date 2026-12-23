@@ -33,7 +33,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "types: brep, curve, mesh, point, surface, etc.",
                         "limit defaults to 100 (clamped to >= 1); truncated=true only when more matches exist beyond the limit",
-                        "includeHidden defaults to true",
+                        "includeHidden defaults to true: hidden objects and objects on hidden layers are listed with visible=false. includeHidden=false leaves both out",
                         "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
                     }
                 },
@@ -327,7 +327,9 @@ namespace Cordyceps.Tools.Unified
                 var typeFilter = ParseObjectType(type);
                 var layerFilter = string.IsNullOrEmpty(layer) ? null : GetLayerFilterIndices(doc, layer);
 
-                foreach (var obj in doc.Objects)
+                // The hidden enumeration also returns objects on hidden layers, so includeHidden=false
+                // keeps to the default one, which returns neither.
+                foreach (var obj in includeHidden ? ObjectsIncludingHidden(doc) : doc.Objects)
                 {
                     if (obj.IsDeleted) continue;
 
@@ -356,7 +358,9 @@ namespace Cordyceps.Tools.Unified
                         type = obj.ObjectType.ToString(),
                         layer = doc.Layers[obj.Attributes.LayerIndex].Name,
                         name = obj.Attributes.Name ?? "",
-                        visible = !obj.IsHidden,
+                        // IsHidden is documented as the object's own mode, which says nothing of a
+                        // hidden layer, so Rhino's overall answer is asked for too.
+                        visible = !obj.IsHidden && obj.Visible,
                         selected = obj.IsSelected(true) > 0,
                         bbox = bbox.IsValid ? new { minX = bbox.Min.X, minY = bbox.Min.Y, minZ = bbox.Min.Z, maxX = bbox.Max.X, maxY = bbox.Max.Y, maxZ = bbox.Max.Z } : null
                     });
