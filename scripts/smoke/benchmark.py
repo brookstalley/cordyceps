@@ -340,15 +340,21 @@ def repair(look):
 
 # ---- running ----
 
+def until_answered(run, ask):
+    """The reply to `ask()`, repeated while it is refused because of a solve. Every call schedules a short
+    one, and a recompute or a sweep is refused while any runs."""
+    deadline = time.monotonic() + SOLVE_WAIT * run.pace
+    reply = ask()
+    while refused_as_solving(reply) and time.monotonic() < deadline:
+        time.sleep(0.2 * run.pace)
+        reply = ask()
+    return reply
+
+
 def send(run, call, ids, names):
     """One call of a setup or a sequence; keeps the id it names."""
     arguments = {key: fill(value, ids, names) for key, value in call.items() if key not in ("tool", "action", "as")}
-    deadline = time.monotonic() + SOLVE_WAIT * run.pace
-    reply = run.client.replay(run, call["tool"], call["action"], arguments)
-    # Every edit schedules a solve, and a recompute or a sweep is refused while one runs.
-    while refused_as_solving(reply) and time.monotonic() < deadline:
-        time.sleep(0.2 * run.pace)
-        reply = run.client.replay(run, call["tool"], call["action"], arguments)
+    reply = until_answered(run, lambda: run.client.replay(run, call["tool"], call["action"], arguments))
     if refused_as_solving(reply):
         run.client.answered(call["action"], arguments, reply)
     if (call["tool"], call["action"]) == ("gh_canvas", "batch") and reply.ok:
@@ -365,9 +371,10 @@ def final_state(run, one, ids, replies):
     look = Look(run, ids, replies)
     if not look.ask("gh_document", "info")["solverEnabled"]:
         return ["the solver was left off"]
-    solve = run.call("gh_document", "recompute").get("solve") or {}
+    reply = until_answered(run, lambda: run.call("gh_document", "recompute"))
+    solve = reply.get("solve") or {}
     if solve.get("state") != "completed":
-        raise Unclear(f"the final solve did not complete: {solve}")
+        raise Unclear(f"the final solve did not complete: {solve or brief(reply)}")
     left = [f"the canvas has {solve[kind]} {kind}" for kind in ("errors", "warnings") if solve.get(kind)]
     return left + one.goal(look)
 

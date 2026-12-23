@@ -146,6 +146,19 @@ class Benchmark(unittest.TestCase):
                 self.assertEqual({**calm[name], "waits": 2, "received": results[name]["received"]}, results[name], text)
                 self.assertEqual(0, code)
 
+    def test_the_final_solve_waits_for_a_solve_that_is_running(self):
+        class Busy(Fake):
+            left = 2
+
+            def gh_document__recompute(self, a):
+                if self.left:
+                    self.left -= 1
+                    raise fake_server.Refusal("A solution is already running", solving=True)
+                return super().gh_document__recompute(a)
+        code, results, text, fake = self.go("--task", "explore", fake=Busy(pace=PACE))  # sends no recompute itself
+        self.assertEqual((True, 0, 0), (results["explore"]["reached"], results["explore"]["waits"], fake.left), text)
+        self.assertEqual(0, code)
+
     def test_a_call_refused_as_solving_to_the_end_is_an_error(self):
         class Stuck(Fake):
             def gh_document__sweep(self, a):
