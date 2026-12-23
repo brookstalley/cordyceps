@@ -373,6 +373,16 @@ namespace Cordyceps.Tests
             Assert.Equal(expected, CanvasNode.ParameterHasInput(grip, sources));
         }
 
+        [Theory]
+        [InlineData(true, 0, true)]    // a slider nothing reads yet
+        [InlineData(null, 0, true)]    // no attributes to ask
+        [InlineData(false, 0, false)]  // a Quick Graph
+        [InlineData(false, 1, true)]   // wired from by code: the wire exists
+        public void ParameterHasOutput_WhenItDrawsAGrip_OrAWireLeaves(bool? grip, int recipients, bool expected)
+        {
+            Assert.Equal(expected, CanvasNode.ParameterHasOutput(grip, recipients));
+        }
+
         [Fact]
         public void FullSnapshot_AnswersSolverWiresAndNeighbours()
         {

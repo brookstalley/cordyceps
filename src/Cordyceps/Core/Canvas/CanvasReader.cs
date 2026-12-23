@@ -275,10 +275,13 @@ namespace Cordyceps.Core.Canvas
             }
             else if (obj is IGH_Param param)
             {
-                // A parameter object is its own port.
+                // A parameter object is its own port on both sides. Read once, or a wire into it
+                // that cannot be placed would be counted twice.
+                var port = ReadPort(param, nodeIds, infra, dropped, failures);
                 if (CanvasNode.ParameterHasInput(param.Attributes?.HasInputGrip, param.SourceCount))
-                    inputs.Add(ReadPort(param, nodeIds, infra, dropped, failures));
-                outputs.Add(ReadPort(param, nodeIds, infra, dropped, failures));
+                    inputs.Add(port);
+                if (CanvasNode.ParameterHasOutput(param.Attributes?.HasOutputGrip, param.Recipients.Count))
+                    outputs.Add(port);
             }
 
             return new CanvasNode

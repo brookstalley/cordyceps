@@ -333,6 +333,22 @@ namespace Cordyceps.Tests
             }, Labels(o));
         }
 
+        [Fact]
+        public void AnObjectWithNoOutput_IsNotAnEnd_AndPrintsNoCount()
+        {
+            var c = new Canvas();
+            var start = c.Slider("START", "1", "0", "2", x: 0);
+            var graph = c.Param("Quick Graph", x: 100);
+            graph.Outputs.Clear();
+            c.Wire(start, 0, graph, 0);
+
+            var snapshot = c.Build();
+            Assert.Equal("network · 2 objects · inputs: START = 1 (0..2)", Lines(OutlineView.Overview(snapshot)["networks"]).Single());
+            Assert.Equal(
+                new[] { "START · Number Slider = 1 (0..2)", $"{Short(graph)} · Quick Graph · ← START" },
+                Lines(OutlineView.Around(snapshot, graph.Id, 1)["objects"]));
+        }
+
         // ---- ported from Hyperceps: group detail ---------------------------------------------------
 
         [Fact]
