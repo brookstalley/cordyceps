@@ -20,6 +20,7 @@ jobs:
       # fails when a tool's arguments or actions, or the verification queue, move away from the checks.
       - name: Test the live-check harness
         run: python3 scripts/smoke/run.py --self-test
+        timeout-minutes: 10
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4

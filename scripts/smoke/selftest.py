@@ -7,6 +7,7 @@ import sys
 import time
 import types
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 
@@ -18,7 +19,7 @@ from client import Client, ProtocolError, TransportError, parse_tool_result
 from runner import (CHECKS, FAIL, LOOK, NOT_RUN, OBSERVED, PASS, SKIP, STEP_FAILED, STEP_LOOK, STEP_NOT_RUN, STEP_OBSERVED,
                     STEP_OPEN, STEP_PASSED, UNCLEAR, Context, Operator)
 
-PACE = 0.05
+PACE = 0.1  # the slowest solve still leaves a loaded machine a second for the calls made during it
 
 
 def new_fake(*faults):
@@ -43,7 +44,10 @@ class Hands:
         elif "ONCE" in text:
             self.fake.undo()
         elif "hold Escape" in text:
+            deadline = time.monotonic() + 30
             while self.fake.solving_since is None:
+                if time.monotonic() > deadline:
+                    raise AssertionError("no solve started for Escape to stop")
                 time.sleep(0.001)
             self.fake.escape.set()
         elif "Lock Solver" in text:
@@ -277,6 +281,14 @@ class Faults(Harness):
                 code, result, _, _ = self.go("--only", "slider-add", "--only", "rollback", fake=fake)
                 self.assertEqual((1, UNCLEAR, NOT_RUN), (code, self.status(result, "slider-add"), self.status(result, "rollback")))
                 self.assertIn(words, result["stopped"])
+
+    def test_a_call_that_gets_no_answer_in_time_stops_the_run(self):
+        fake = new_fake()
+        self.after(fake, lambda t, a: a.get("action") == "config", lambda reply: time.sleep(2) or reply)
+        with unittest.mock.patch.object(Client.__init__, "__defaults__", ("127.0.0.1", 1)):
+            code, result, _, _ = self.go("--only", "slider-add", "--only", "rollback", fake=fake)
+        self.assertEqual((1, UNCLEAR, NOT_RUN), (code, self.status(result, "slider-add"), self.status(result, "rollback")))
+        self.assertIn("did not answer a call in time", result["stopped"])
 
     def test_a_solver_the_operator_leaves_locked_stops_the_run(self):
         fake = new_fake()

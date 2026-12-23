@@ -7,6 +7,7 @@ a reply that never arrived, and a Reply with success=false is the tool answering
 import http.client
 import itertools
 import json
+import socket
 import time
 
 LOOPBACK = ("127.0.0.1", "localhost")
@@ -74,7 +75,7 @@ class Client:
             data = response.read()
         except ConnectionRefusedError as ex:
             raise TransportError("refused", ex) from ex
-        except TimeoutError as ex:
+        except socket.timeout as ex:  # TimeoutError itself only from Python 3.10
             raise TransportError("timeout", ex) from ex
         except http.client.IncompleteRead as ex:
             raise TransportError("incomplete", ex) from ex
