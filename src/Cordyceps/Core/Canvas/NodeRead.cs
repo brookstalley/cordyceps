@@ -23,10 +23,11 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public static CanvasNode Read(Guid id, NodeKind kind, bool hasSolveState,
             Func<CanvasNode> read, Func<string> nickName, Func<string> typeName, Func<string> category,
-            bool keepUnreadable, Action<Exception> onKept = null) =>
+            bool keepUnreadable, Action<Exception> onKept = null, Func<bool> isDefaultNickName = null) =>
             Try(read, ex =>
             {
-                var nick = OrEmpty(nickName);
+                bool nickNameUnread = false;
+                var nick = Try(nickName, _ => { nickNameUnread = true; return string.Empty; }) ?? string.Empty;
                 var error = MessageOf(ex);
                 if (!keepUnreadable)
                     throw new InvalidOperationException($"Could not read canvas object '{nick}' ({id}): {error}", ex);
@@ -38,6 +39,10 @@ namespace Cordyceps.Core.Canvas
                     Kind = kind,
                     TypeName = OrEmpty(typeName),
                     NickName = nick,
+                    NickNameUnread = nickNameUnread,
+                    // When it cannot be told, nobody can say the name was chosen, so it is treated as
+                    // the default: such a name never selects what a call removes.
+                    IsDefaultNickName = isDefaultNickName != null && Try(isDefaultNickName, _ => true),
                     Category = OrEmpty(category),
                     HasSolveState = hasSolveState,
                     ReadError = error
@@ -80,6 +85,19 @@ namespace Cordyceps.Core.Canvas
             return string.Join("; ", named);
         }
 
+        /// <summary>
+        /// The <c>unread</c> statement of a view that prints wiring: the wires the reader could not
+        /// place, and the objects that threw, whose own wires are unknown. Null when the canvas was
+        /// read whole.
+        /// </summary>
+        public static string UnreadText(CanvasSnapshot snapshot)
+        {
+            var wires = OutlineView.UnreadText(snapshot.UnreadWires);
+            var objects = UnreadableText(snapshot);
+            if (objects != null) objects = "wires into these objects are missing because they threw while being read: " + objects;
+            return wires != null && objects != null ? $"{wires}. Also, {objects}" : wires ?? objects;
+        }
+
         // The object is already being reported as unreadable, and its id still names it.
         private static string OrEmpty(Func<string> read) => Try(read, _ => string.Empty) ?? string.Empty;
     }
@@ -104,6 +122,42 @@ namespace Cordyceps.Core.Canvas
             var lines = _items.Take(Cap).Select(i => $"{i.What}: {i.Error}").ToList();
             if (_items.Count > Cap) lines.Add($"+{_items.Count - Cap} more");
             return $"{_items.Count} canvas read(s) failed: " + string.Join(Environment.NewLine, lines);
+        }
+    }
+
+    /// <summary>
+    /// The objects a listing that walks the live canvas could not describe, for its <c>unread</c>
+    /// field: such a listing answers for every other object and names these.
+    /// </summary>
+    public sealed class UnreadObjects
+    {
+        private readonly List<(Guid Id, string Error)> _objects = new List<(Guid, string)>();
+
+        /// <summary>The exceptions themselves, for the log.</summary>
+        public ReadFailures Failures { get; } = new ReadFailures();
+
+        /// <summary>
+        /// What <paramref name="read"/> returns, or <paramref name="fallback"/> when it throws. An
+        /// object is named once however many of its reads throw, with the first error.
+        /// </summary>
+        public T Read<T>(Guid id, Func<T> read, T fallback) => NodeRead.Try(read, ex =>
+        {
+            Failures.Add($"object {id}", ex);
+            if (_objects.All(o => o.Id != id)) _objects.Add((id, NodeRead.MessageOf(ex)));
+            return fallback;
+        });
+
+        /// <summary>
+        /// The <c>unread</c> field: <paramref name="consequence"/> and the objects with their errors,
+        /// up to <see cref="NodeRead.NamedCap"/>. Null when every object was read.
+        /// </summary>
+        public string Text(string consequence)
+        {
+            if (_objects.Count == 0) return null;
+            var named = _objects.Take(NodeRead.NamedCap).Select(o => $"{o.Id}: {o.Error}").ToList();
+            if (_objects.Count > NodeRead.NamedCap)
+                named.Add($"+{_objects.Count - NodeRead.NamedCap} more, which gh_inspect(action='status') lists");
+            return $"{_objects.Count} object(s) threw while being read, so {consequence}: {string.Join("; ", named)}";
         }
     }
 }

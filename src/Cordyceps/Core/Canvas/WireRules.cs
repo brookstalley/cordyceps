@@ -106,6 +106,18 @@ namespace Cordyceps.Core.Canvas
     }
 
     /// <summary>
+    /// Recognises what Grasshopper puts on the canvas in place of an object whose plugin is missing.
+    /// The interface that marks one is internal to Grasshopper, so it is found by its name.
+    /// </summary>
+    public static class MissingPlugin
+    {
+        private const string PlaceholderInterface = "IGH_PlaceholderObject";
+
+        public static bool IsPlaceholder(object canvasObject) =>
+            canvasObject != null && canvasObject.GetType().GetInterfaces().Any(i => i.Name == PlaceholderInterface);
+    }
+
+    /// <summary>
     /// Why a wire that names two real ports is still refused, in the caller's terms. Host-free so
     /// the wording, which is what an agent acts on, is tested.
     /// </summary>
@@ -122,6 +134,13 @@ namespace Cordyceps.Core.Canvas
         public static string GivesNoOutput(string id, string typeName) =>
             $"'{id}' is a {typeName}, which gives no output wire (it has no output grip on the canvas). " +
             "Wire from the object that feeds it instead";
+
+        /// <param name="id">The object as the caller named it.</param>
+        /// <param name="typeName">The type the placeholder stands in for, as the file names it.</param>
+        public static string IsPlaceholder(string id, string typeName) =>
+            $"'{id}' is a placeholder for {(string.IsNullOrWhiteSpace(typeName) ? "" : $"'{typeName}', ")}an object whose plugin is not loaded. " +
+            "It never computes, so a wire to or from it carries no data. " +
+            "Install the plugin and reopen the file, or wire to an installed component instead";
 
         /// <param name="names">The loop's objects in flow order, as <see cref="WireLoop.Path"/> lists them.</param>
         /// <param name="usesAcceptedWires">Whether part of the loop is wired by this same call.</param>

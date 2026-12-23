@@ -288,7 +288,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Remove components from a group",
                     Required = new[] { "id", "ids" },
                     Example = "action='group_remove', id='group-id', ids='[\"comp-a\"]'",
-                    Tips = new[] { GroupIdTip, MembersTip, "An entry that resolves but is not in the group is listed in 'notMembers'. A call where no entry is a member changes nothing and returns no undo" }
+                    Tips = new[] { GroupIdTip, MembersTip, "An entry that resolves but is not in the group is listed in 'notMembers'. A call where no entry is a member changes nothing and returns no undo", "A member whose object is no longer on the canvas (group_move names it in notMoved) is removed by its full GUID, not by a prefix or a name. The reply lists it in notOnCanvas as well as removedIds; undoing the delete then no longer puts the object back in the group." }
                 },
                 ["group_list"] = new ActionInfo
                 {
@@ -315,10 +315,10 @@ namespace Cordyceps.Tools.Unified
                 ["group_move"] = new ActionInfo
                 {
                     Name = "group_move",
-                    Description = "Move all components in a group by offset",
+                    Description = "Move every object in a group by an offset, those in nested groups included",
                     Required = new[] { "id", "dx", "dy" },
                     Example = "action='group_move', id='abc', dx=100, dy=50",
-                    Tips = new[] { GroupIdTip, "movedCount counts the members with a position on the canvas. Any other id the group lists is named in notMoved [{id, error}]. One no longer on the canvas (Grasshopper keeps a deleted object's id in its group) leaves success true. One that is on the canvas but has no canvas attributes makes success false, with failedCount: the other members still move, as one undo step, so do not repeat the call", "dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, notMoved, offset and bounds" }
+                    Tips = new[] { GroupIdTip, "movedCount counts the objects moved, each once, those inside nested groups included; nestedGroups lists the ids of those groups (absent when there are none). Any id left behind is named in notMoved [{id, error}], which says when a nested group is the one listing it. One no longer on the canvas (Grasshopper keeps a deleted object's id in its group) leaves success true. One that is on the canvas but has no canvas attributes makes success false, with failedCount: the other members still move, as one undo step, so do not repeat the call", "dx=0 and dy=0 moves nothing and returns no undo, with the same movedCount, notMoved, offset and bounds" }
                 },
                 ["zoomable"] = new ActionInfo
                 {

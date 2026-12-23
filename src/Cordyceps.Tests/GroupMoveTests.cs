@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using Cordyceps.Core;
 using Xunit;
 
@@ -15,24 +16,38 @@ namespace Cordyceps.Tests
         private static readonly Guid GroupId = TestCanvas.Id(0x9);
         private static readonly Guid A = TestCanvas.Id(1), Stale = TestCanvas.Id(2), Bare = TestCanvas.Id(3), B = TestCanvas.Id(4);
 
+        private static readonly Guid Inner = TestCanvas.Id(0x10), Deep = TestCanvas.Id(0x11), C = TestCanvas.Id(5),
+            Bridge = TestCanvas.Id(6), BridgeGroup = TestCanvas.Id(0x12), Empty = TestCanvas.Id(0x13);
+
         private sealed class Member
         {
             public string Name;
             public bool HasPosition = true;
+            public Guid[] Lists; // set for a group
         }
 
         private static readonly Dictionary<Guid, Member> Document = new Dictionary<Guid, Member>
         {
             [A] = new Member { Name = "A" },
             [Bare] = new Member { Name = "Odd", HasPosition = false },
-            [B] = new Member { Name = "B" }
+            [B] = new Member { Name = "B" },
+            [Inner] = new Member { Name = "INNER", Lists = new[] { B, Deep, Stale } },
+            [Deep] = new Member { Name = "DEEP", Lists = new[] { C, B, Inner, GroupId } },
+            [C] = new Member { Name = "C" },
+            [GroupId] = new Member { Name = "OUTER", Lists = new[] { Inner } },
+            [Bridge] = new Member { Name = "Cordyceps" },
+            [BridgeGroup] = new Member { Name = "Bridge parts", Lists = new[] { Bridge, Stale, C } },
+            [Empty] = new Member { Name = "EMPTY", Lists = Array.Empty<Guid>() }
         };
 
         private static GroupMoveSplit<Member> Split(params Guid[] memberIds) => GroupMove.Split(
+            GroupId,
             memberIds,
             id => Document.TryGetValue(id, out var m) ? m : null,
             m => m.HasPosition,
-            m => m.Name);
+            m => m.Name,
+            m => m.Lists,
+            id => id == Bridge || id == BridgeGroup);
 
         [Fact]
         public void EveryMemberMovable_KeepsTheirOrder_AndLeavesNoneBehind()
@@ -62,6 +77,60 @@ namespace Cordyceps.Tests
                     Assert.Equal($"'Odd' ({Bare}) has no canvas attributes, so it has no position to set", m.Error);
                 });
             Assert.Equal(1, split.FailedCount); // the absent one is not a failure
+        }
+
+        [Fact]
+        public void NestedGroups_MoveWhatTheyHold_EachObjectOnce()
+        {
+            // B is in the group, in INNER and in DEEP; DEEP also holds INNER and the group itself.
+            var split = Split(A, Inner, B);
+
+            Assert.Equal(new[] { Document[A], Document[B], Document[C] }, split.Movable);
+            Assert.Equal(new[] { Inner, Deep }, split.NestedGroups.Select(g => g.Id));
+            Assert.Equal(0, split.FailedCount);
+        }
+
+        [Fact]
+        public void AnAbsentId_IsNamedForEachGroupThatListsIt()
+        {
+            Assert.Equal(new[]
+            {
+                (Stale.ToString(), $"No longer on the canvas, though the nested group 'INNER' ({Inner}) still lists it"),
+                (Stale.ToString(), "No longer on the canvas, though the group still lists it")
+            }, Split(Inner, Stale).NotMoved.Select(m => (m.Id, m.Error)));
+        }
+
+        [Fact]
+        public void CordycepsOwnObjects_AreNeitherMovedNorCountedNorNamed()
+        {
+            var split = Split(A, Bridge);
+
+            Assert.Equal(new[] { Document[A] }, split.Movable);
+            Assert.Empty(split.NestedGroups);
+            Assert.Empty(split.NotMoved);
+        }
+
+        [Fact]
+        public void AGroupHoldingACordycepsObject_StillMovesThePersonsOwnObjectsInIt()
+        {
+            var split = Split(A, BridgeGroup);
+
+            Assert.Equal(new[] { Document[A], Document[C] }, split.Movable); // C is the person's; Bridge stays
+            Assert.Equal(new[] { Document[BridgeGroup] }, split.HiddenGroups);
+            // No action can reach that group, so neither it nor a stale id only it lists is named.
+            Assert.Empty(split.NestedGroups);
+            Assert.Empty(split.NotMoved);
+        }
+
+        [Fact]
+        public void Reply_WithNestedGroups_NamesThem_AndCountsOnlyObjects()
+        {
+            var reply = GroupMove.Reply(GroupId, Split(A, Empty), 10, 0, new RectangleF(0, 0, 1, 1));
+
+            Assert.Equal(
+                $"{{\"success\":true,\"groupId\":\"{GroupId}\",\"movedCount\":1,\"nestedGroups\":[\"{Empty}\"],"
+                + "\"offset\":{\"dx\":10.0,\"dy\":0.0},\"bounds\":{\"x\":0.0,\"y\":0.0,\"width\":1.0,\"height\":1.0}}",
+                reply);
         }
 
         [Fact]

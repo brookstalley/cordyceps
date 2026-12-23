@@ -117,16 +117,16 @@ From a canvas with four groups (two of them overlapping), an error, a warning an
 
 | Field | Content |
 |-------|---------|
-| `summary` | Always present, always the same eight counts in this order: `objects · groups · errors · warnings · disconnected · disabled · not solved · preview off`. An object in several groups is counted once |
+| `summary` | Always present, always the same eight counts in this order: `objects · groups · errors · warnings · disconnected · disabled · not solved · preview off`. A ninth, `N unreadable`, follows only when some objects threw while being read (see Unreadable objects). An object in several groups is counted once |
 | `solver`, `note` | See above |
 | `controls` | Sliders, toggles and value lists: `NAME · Type = VALUE[ (min..max)][ [GROUPS]]`, left to right. Values are written in invariant culture (`0.5`, never `0,5`) |
-| `groups` | One line per top-level group, upstream groups first: `GROUP · N objects[ · E errors][ · W warnings][ · D disconnected][ · contains: CHILD (n objects), …][ · shares K objects with OTHER, …][ · in ← NAME, …][ · out: NAME (COUNT) → GROUP, …]`. `out:` entries are separated by `; `; a recipient in no group is named directly |
-| `ungrouped` | Objects in no group: `N objects · inputs: … · ends: … · feeds: GROUP, …`. An input is a control, or an unwired panel with text, that nothing feeds; an end is an object whose outputs feed nothing |
-| `networks`, `unconnected` | Instead of `groups`/`ungrouped` on a canvas with no groups: one line per set of wired-together objects, largest first, `network k · N objects · inputs: NAME = VALUE, … · named: … · ends: NAME (PORT: COUNT, …)` (just `network ·` when there is one; every output of an end is counted); then `unconnected`, `N objects: NAME, …`, for objects with no wire |
-| `problems` | Errors, then warnings, then disconnected, each left to right: `NAME · Type[ [GROUPS]] · error: MSG[ (+K more)]`, `… · warning: …`, `… · disconnected: missing PORT, …` |
+| `groups` | One line per top-level group, upstream groups first: `GROUP · N objects[ · E errors][ · W warnings][ · D disconnected][ · U unreadable][ · contains: CHILD (n objects), …][ · shares K objects with OTHER, …][ · in ← NAME, …][ · out: NAME (COUNT) → GROUP, …]`. `out:` entries are separated by `; `; a recipient in no group is named directly |
+| `ungrouped` | Objects in no group: `N objects · inputs: … · ends: … · feeds: GROUP, …`. An input is a control, or an unwired panel with text, that nothing feeds; an end is an object whose outputs feed nothing. An object with no output to wire from (a Quick Graph, a Custom Preview) is not an end; it is only counted. Inside a cluster, a Cluster Output is an end: its count is what the cluster gives out |
+| `networks`, `unconnected` | Instead of `groups`/`ungrouped` on a canvas with no groups: one line per set of wired-together objects, largest first, `network k · N objects · inputs: NAME = VALUE, … · named: … · ends: NAME (PORT: COUNT, …)` (just `network ·` when there is one; every output of an end is counted; `named:` lists the other objects somebody gave a nickname, by id and type when the nickname cannot be printed or is shared, so `labels` has it); then `unconnected`, `N objects: NAME, …`, for objects with no wire |
+| `problems` | Errors, then warnings, then disconnected, then unreadable, each left to right: `NAME · Type[ [GROUPS]] · error: MSG[ (+K more)]`, `… · warning: …`, `… · disconnected: missing PORT, …`, `… · unreadable: MSG` |
 | `disabled` | Locked objects |
 | `more` | How many entries each capped field left out; absent when nothing was capped |
-| `unread` | Only when Cordyceps could not read some wires (in all three views): `N wire(s) could not be read, so some inputs may show as unfed; gh_inspect(action='log') names them`. Treat an unfed input as unknown, not as unwired, when this is present |
+| `unread` | Only when Cordyceps could not read some wires or objects (in all three views): `N wire(s) could not be read, so some inputs may show as unfed; gh_inspect(action='log') names them`, or `wires into these objects are missing because they threw while being read: 'NAME' (id): MSG; …`, or both. Treat an unfed input as unknown, not as unwired, when this is present |
 | `labels` | In all three views: an object mapping each printed id to the nickname it stands in for, for objects and groups whose own nickname was not printed (unprintable or shared). Default nicknames, the group name `Group` and blank nicknames are not listed, nor is anything a cap left out. One entry does not mean the nickname is unique: another object with the same nickname may not be printed in this response. To act on a name the user said, pass the nickname itself: if several objects share it, nothing is changed and the error lists every candidate's id. A nickname missing from `labels` may still be on the canvas, just not printed here. Absent when there is nothing to list |
 | `next` | What to call next. When `problems` is capped it also says to run `gh_inspect(action='status')`, which lists every object's status, parameter objects included |
 
@@ -135,8 +135,19 @@ From a canvas with four groups (two of them overlapping), an error, a warning an
 `problems` classifies with the rule `status` uses, over the same objects: an error or warning on an
 object; DISCONNECTED for a component with a required input that has no wire and no data. A
 parameter object has no inputs to miss, so it is listed only for an error or warning (in `status`
-it reads ERROR, WARNING or OK). The summary's error, warning and disconnected counts therefore
-match `status`'s `summary`.
+it reads ERROR, WARNING or OK). The summary's error, warning, disconnected and unreadable counts
+therefore match `status`'s `summary`.
+
+## Unreadable objects
+
+A plugin's object can throw when Cordyceps reads it. Outline still reports everything else. That
+object is a problem line (`NAME · Type · unreadable: MSG`), is counted as `unreadable`, and is named
+in `unread`. Its own inputs and outputs are unknown, so:
+
+- `?` stands for what could not be read: its type (`a1b2c3d4 · ?`), or which output and how many items
+  (`NAME (?) → GROUP`, `← NAME (?)`);
+- the wires into it are missing, so what feeds it may be shown as `unconnected` or as an end;
+- it is never listed as `unconnected` or counted as `not solved`.
 
 ## Overlapping and nested groups
 
@@ -176,7 +187,7 @@ reads `N objects · inside PARENT`. Group order follows the wires between groups
 
 - `in`: what feeds the group from outside, with the sources' groups. `out`: what leaves it, and where to.
 - `objects`, upstream first. An object line is
-  `NAME · Type[ = VALUE][ [GROUPS]][ · disabled][ · preview off][ · PORT[ (mods)] ← SOURCE[ (PORT)][ [GROUPS]], …][ · error: MSG | warning: MSG | disconnected: missing PORT, …]`.
+  `NAME · Type[ = VALUE][ [GROUPS]][ · disabled][ · preview off][ · PORT[ (mods)] ← SOURCE[ (PORT)][ [GROUPS]], …][ · error: MSG | warning: MSG | disconnected: missing PORT, … | unreadable: MSG]`.
   Unwired inputs without modifiers are left out. A parameter object's input has no port label
   (`← SOURCE`). The tags leave out the group being shown.
 - A child group is one line: `GROUP · group · N objects · in ← … · out: …` (the name first, then

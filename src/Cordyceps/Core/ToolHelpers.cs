@@ -144,70 +144,83 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Get only the active, valid objects from a document, filtering out phantoms/orphans.
+        /// Get only the active, valid objects from a document, filtering out phantoms/orphans. An
+        /// object that throws when asked whether it is one is kept: the document holds it, and
+        /// leaving it out would hide it.
         /// </summary>
         /// <param name="doc">The Grasshopper document</param>
         /// <param name="infraIds">Pre-computed set of Cordyceps infrastructure IDs to exclude</param>
+        /// <param name="failures">Where a throw is recorded for the caller to log; null logs it here</param>
         /// <returns>Enumerable of active document objects</returns>
-        public static IEnumerable<IGH_DocumentObject> GetActiveObjects(GH_Document doc, HashSet<Guid> infraIds)
+        public static IEnumerable<IGH_DocumentObject> GetActiveObjects(GH_Document doc, HashSet<Guid> infraIds, ReadFailures failures = null)
         {
             if (doc == null) yield break;
 
+            var found = failures ?? new ReadFailures();
             foreach (var obj in doc.Objects)
             {
                 // Skip Cordyceps infrastructure
                 if (IsCordycepsInfrastructure(obj, infraIds)) continue;
 
                 // Skip orphaned/phantom objects
-                if (!IsActiveDocumentObject(obj, doc)) continue;
+                if (!NodeRead.Try(() => IsActiveDocumentObject(obj, doc), ex =>
+                    {
+                        found.Add($"whether object {obj.InstanceGuid} ({obj.GetType().FullName}) is in the document", ex);
+                        return true;
+                    })) continue;
 
                 yield return obj;
             }
+            if (failures == null) LogReadFailures(found);
         }
 
         /// <summary>
         /// Get the set of GUIDs for the Cordyceps component, all components directly connected to it,
         /// and any groups containing those components.
         /// These are internal infrastructure components that should be filtered from user-facing results.
+        /// <para>Every component is asked its name here, so one that throws must not end the scan: it
+        /// would fail each action that filters by these ids, whatever object that action is about.</para>
         /// </summary>
         /// <param name="doc">The Grasshopper document</param>
+        /// <param name="failures">Where a throw is recorded for the caller to log; null logs it here</param>
         /// <returns>HashSet of GUIDs to filter out</returns>
-        public static HashSet<Guid> GetCordycepsInfrastructureIds(GH_Document doc)
+        public static HashSet<Guid> GetCordycepsInfrastructureIds(GH_Document doc, ReadFailures failures = null)
         {
             if (doc == null) return new HashSet<Guid>();
 
+            var found = failures ?? new ReadFailures();
             // Every Cordyceps bridge component is infrastructure, not just the first.
             var bridges = new List<BridgeLinks>();
             var groups = new List<GroupMembers>();
             foreach (var obj in doc.Objects)
             {
-                if (obj is IGH_Component comp && IsCordycepsComponent(comp))
-                {
-                    var sources = new List<Guid>();
-                    foreach (var input in comp.Params.Input)
-                        foreach (var source in input.Sources)
-                        {
-                            var o = source.Attributes?.GetTopLevel?.DocObject;
-                            if (o != null) sources.Add(o.InstanceGuid);
-                        }
-
-                    var recipients = new List<Guid>();
-                    foreach (var output in comp.Params.Output)
-                        foreach (var recipient in output.Recipients)
-                        {
-                            var o = recipient.Attributes?.GetTopLevel?.DocObject;
-                            if (o != null) recipients.Add(o.InstanceGuid);
-                        }
-
-                    bridges.Add(new BridgeLinks(comp.InstanceGuid, sources, recipients));
-                }
+                // A component whose name throws is not a bridge: a bridge is known by its .NET type
+                // before its name is asked. Whoever reads that object reports the throw.
+                if (obj is IGH_Component comp && NodeRead.Try(() => IsCordycepsComponent(comp), _ => false))
+                    bridges.Add(new BridgeLinks(comp.InstanceGuid,
+                        OwnerIds(comp.Params.Input.SelectMany(i => i.Sources), found),
+                        OwnerIds(comp.Params.Output.SelectMany(o => o.Recipients), found)));
                 else if (obj is Grasshopper.Kernel.Special.GH_Group group)
-                {
                     groups.Add(new GroupMembers(group.InstanceGuid, group.ObjectIDs));
-                }
             }
+            if (failures == null) LogReadFailures(found);
 
             return InfrastructureIds.Compute(bridges, groups);
+        }
+
+        private static List<Guid> OwnerIds(IEnumerable<IGH_Param> wired, ReadFailures failures) =>
+            wired.Select(p => NodeRead.Try(() => p.Attributes?.GetTopLevel?.DocObject?.InstanceGuid, ex =>
+                {
+                    failures.Add("the owner of a wire on the Cordyceps component", ex);
+                    return null;
+                }))
+                .Where(id => id.HasValue).Select(id => id.Value).ToList();
+
+        /// <summary>Write what a guarded read survived to the debug log, in one entry; nothing when it survived nothing.</summary>
+        internal static void LogReadFailures(ReadFailures failures)
+        {
+            var text = failures.LogText();
+            if (text != null) DebugLog.Error(text);
         }
 
         /// <summary>
@@ -300,8 +313,8 @@ namespace Cordyceps.Core
         /// <summary>
         /// For a call that resolved <paramref name="id"/> ordinarily and then learned, before
         /// changing anything, that it removes ports: re-resolve the id with
-        /// <see cref="ResolveIntent.Destructive"/> so a default nickname never selects the component
-        /// whose wires are cut. An empty <paramref name="removal"/> passes without resolving again,
+        /// <see cref="ResolveIntent.Destructive"/> so a default or doubtful nickname never selects the
+        /// component whose wires are cut. An empty <paramref name="removal"/> passes without resolving again,
         /// because a call that removes nothing is not destructive. On refusal the error says which
         /// ports the call would have removed, then the resolver's teaching error. Must be called on
         /// the UI thread, before the first mutation.
@@ -320,7 +333,7 @@ namespace Cordyceps.Core
             }
             if (obj.InstanceGuid != resolved.InstanceGuid)
             {
-                // Intent changes only whether a default nickname may select; a different object
+                // Intent changes only whether a nickname may select; a different object
                 // here means the document changed between the two lookups, so act on neither.
                 error = $"'{id}' resolved to two different objects; nothing was changed. Pass the id {resolved.InstanceGuid}.";
                 return false;
@@ -1101,6 +1114,7 @@ namespace Cordyceps.Core
 
         public HashSet<Guid> Infrastructure => _infrastructure ??= ToolHelpers.GetCordycepsInfrastructureIds(Document);
 
-        public IObjectIndex Index => _snapshot ??= CanvasReader.Read(Document, CanvasDetail.Names);
+        /// <summary>An object whose nickname threw is in it by id, so it costs no other object its lookup.</summary>
+        public IObjectIndex Index => _snapshot ??= CanvasReader.Read(Document, CanvasDetail.Names, keepUnreadable: true);
     }
 }
