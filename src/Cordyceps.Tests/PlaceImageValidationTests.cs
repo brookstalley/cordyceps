@@ -91,6 +91,14 @@ public class PlaceImageValidationTests
     }
 
     [Fact]
+    public void Error_WhenTextStartsWithTheLettersOfABmpHeader()
+    {
+        var path = TempFile(System.Text.Encoding.UTF8.GetBytes("BM is how this note about bitmaps begins"), ".bmp");
+        try { Assert.StartsWith("File is not a recognized image:", PlaceImageValidation.Validate(path, 200, 150)); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Error_WhenTextFileHasNoExtension()
     {
         var path = TempFile(System.Text.Encoding.UTF8.GetBytes("plain text, not a picture"), "");

@@ -33,3 +33,10 @@ queue steps they were copied from is corrected.
 Both fixes were proven in the live Rhino on the rebuilt plugin: a tool call two seconds into a ten-second
 solve answers at once and says a solve is running; a text file named `bad.png` is refused and the picture
 it would have replaced stays.
+
+## Consumer note
+On macOS, a tool call made during a solve now answers at once where it used to wait for the solve to end, so
+a second `recompute` that used to queue and succeed is refused as busy: poll
+`gh_inspect(action='connection')` until `grasshopper.solving` is false. `place_image` refuses a file that is
+not an image, which it used to accept on macOS; real PNG, JPEG, GIF, BMP, TIFF, WebP, `.tga` and `.pcx`
+files are placed as before.

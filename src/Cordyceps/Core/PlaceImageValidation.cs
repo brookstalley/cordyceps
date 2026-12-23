@@ -89,13 +89,21 @@ namespace Cordyceps.Core
             return true;
         }
 
+        // "BM" alone is two letters any text can start with, so the four reserved bytes that
+        // follow the file size in a BMP header, always zero, are required as well.
+        private static bool IsBmp(byte[] h, int read)
+        {
+            return StartsWith(h, read, 0x42, 0x4D) && read >= 10
+                && h[6] == 0 && h[7] == 0 && h[8] == 0 && h[9] == 0;
+        }
+
         private static bool HasImageSignature(byte[] h, int read)
         {
             return StartsWith(h, read, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)   // PNG
                 || StartsWith(h, read, 0xFF, 0xD8, 0xFF)                                  // JPEG
                 || StartsWith(h, read, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61)                // GIF87a
                 || StartsWith(h, read, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61)                // GIF89a
-                || StartsWith(h, read, 0x42, 0x4D)                                        // BMP
+                || IsBmp(h, read)
                 || StartsWith(h, read, 0x49, 0x49, 0x2A, 0x00)                            // TIFF little-endian
                 || StartsWith(h, read, 0x4D, 0x4D, 0x00, 0x2A)                            // TIFF big-endian
                 || (StartsWith(h, read, 0x52, 0x49, 0x46, 0x46) && read >= 12

@@ -260,6 +260,10 @@ STEPS = {
     "048": [("1", "it loads", "it needs the build from develop installed in place of the released one"),
             ("2", "prompts", NO_CHECK), ("3", "guides", NO_CHECK), ("4", "replies", NO_CHECK),
             ("5", "help text", NO_CHECK), ("6", "a throwing object", "it needs a plugin component that throws when read")],
+    "049": [("1", "a call answers during a solve", "solve-busy decides the same thing as 012.probe and 012.busy; read its result there"),
+            ("2", "the same on Windows", "it needs a Windows machine"),
+            ("3", "a call answers behind a dialog", "open a Save dialog by hand and call connection"),
+            ("4", "a file that is not a picture is refused", "image-replace decides the refusal as 007.image; the .tga half needs a real .tga file")],
 }
 
 

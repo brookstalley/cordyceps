@@ -51,7 +51,10 @@ namespace Cordyceps.Core
         public void Request(Action work)
         {
             if (work == null) throw new ArgumentNullException(nameof(work));
-            Volatile.Write(ref _latest, work);
+            // A full fence, here and where the loop takes the pending round: with weaker writes this
+            // store and the loop's could each sit unseen by the other's read that follows, and the
+            // round that is owed would run the work before this one.
+            Interlocked.Exchange(ref _latest, work);
 
             while (true)
             {
@@ -104,7 +107,7 @@ namespace Cordyceps.Core
                 // Posting -> Idle ends the loop; a request that arrived meanwhile left
                 // PostingWithPending, which becomes Posting for one more round.
                 if (Interlocked.CompareExchange(ref _state, Idle, Posting) == Posting) return;
-                Volatile.Write(ref _state, Posting);
+                Interlocked.Exchange(ref _state, Posting);
             }
         }
 
