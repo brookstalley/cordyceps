@@ -222,5 +222,21 @@ namespace Cordyceps.Tests
                 $"1 object(s) threw while being read, so the bounds of these groups are null here (a member of each threw): {C}: Bounds boom",
                 (string)reply["unread"]);
         }
+
+        [Fact]
+        public void Groups_AMemberThatIsGone_StaysInMemberIds_AndIsAlsoNamedInNotOnCanvas()
+        {
+            var group = new CanvasGroup { Id = C, NickName = "POSTS", Color = "#96C8FF", ListedIds = new[] { A, D }, StaleIds = new[] { D } };
+
+            var reply = GroupListView.Reply(Listing(new[] { TestCanvas.Node(A, "a") }, new[] { group, ListedGroup(B, "WHOLE", A) }));
+
+            var stale = (JObject)reply["groups"][0];
+            Assert.Equal(new[] { "id", "name", "color", "memberCount", "memberIds", "bounds", "notOnCanvas" }, stale.Properties().Select(p => p.Name));
+            Assert.Equal(2, (int)stale["memberCount"]);
+            Assert.Equal(new[] { A.ToString(), D.ToString() }, stale["memberIds"].Values<string>());
+            Assert.Equal(new[] { D.ToString() }, stale["notOnCanvas"].Values<string>());
+            Assert.Null(reply["groups"][1]["notOnCanvas"]);
+            Assert.Null(reply["unread"]); // nothing went unread: the object is gone, not silent
+        }
     }
 }

@@ -118,7 +118,7 @@ refused name; `rolledBack` (boolean) and `rollbackFailures`
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
 that id is no longer on the canvas; `notOnCanvas` (array of ids) on a `group_remove` that dropped a
-member whose object is gone; `solve.state` and `solve.remedy`.
+member whose object is gone, and on a group in `group_list` that lists one; `solve.state` and `solve.remedy`.
 
 ### Codes
 

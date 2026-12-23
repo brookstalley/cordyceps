@@ -9,7 +9,9 @@ namespace Cordyceps.Core.Canvas
     {
         /// <summary>
         /// Every group, in document order. One whose bounds could not be read (a member threw when
-        /// asked for its own) has null for them and is named in <c>unread</c>. Needs a Listing snapshot.
+        /// asked for its own) has null for them and is named in <c>unread</c>. One that lists the id of
+        /// an object no longer there has it in <c>memberIds</c>, as the group does, and again in
+        /// <c>notOnCanvas</c>. Needs a Listing snapshot.
         /// </summary>
         public static JObject Reply(CanvasSnapshot snapshot)
         {
@@ -20,7 +22,7 @@ namespace Cordyceps.Core.Canvas
             foreach (var g in snapshot.Groups)
             {
                 unread.AddParts(g.Id, g.Unread, NodePart.Bounds);
-                groups.Add(new JObject
+                var group = new JObject
                 {
                     ["id"] = g.Id.ToString(),
                     ["name"] = g.NickName,
@@ -30,7 +32,9 @@ namespace Cordyceps.Core.Canvas
                     ["bounds"] = g.Unread.ContainsKey(NodePart.Bounds)
                         ? null
                         : new JObject { ["x"] = g.Bounds.X, ["y"] = g.Bounds.Y, ["width"] = g.Bounds.Width, ["height"] = g.Bounds.Height }
-                });
+                };
+                if (g.StaleIds.Count > 0) group["notOnCanvas"] = new JArray(g.StaleIds.Select(id => id.ToString()));
+                groups.Add(group);
             }
 
             var reply = new JObject { ["success"] = true, ["count"] = groups.Count, ["groups"] = groups };

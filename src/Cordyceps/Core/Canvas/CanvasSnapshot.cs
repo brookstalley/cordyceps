@@ -322,6 +322,11 @@ namespace Cordyceps.Core.Canvas
         /// </summary>
         public IReadOnlyList<Guid> ListedIds { get; init; } = Array.Empty<Guid>();
 
+        /// <summary>
+        /// Listing detail: those of <see cref="ListedIds"/> the document holds no object for, each once.
+        /// </summary>
+        public IReadOnlyList<Guid> StaleIds { get; init; } = Array.Empty<Guid>();
+
         /// <summary>Listing detail: the colour as HTML text (<c>#96C8FF</c>, or a colour's name).</summary>
         public string Color { get; init; } = string.Empty;
 

@@ -46,7 +46,7 @@ namespace Cordyceps.Core.Canvas
             foreach (var obj in objects)
             {
                 if (obj is GH_Group g)
-                    groups.Add(ReadGroup(g, detail, nodeIds, groupIds, infra, failures));
+                    groups.Add(ReadGroup(doc, g, detail, nodeIds, groupIds, infra, failures));
                 else
                     nodes.Add(detail switch
                     {
@@ -396,7 +396,7 @@ namespace Cordyceps.Core.Canvas
             return new PortSource(owner.InstanceGuid, index);
         }
 
-        private static CanvasGroup ReadGroup(GH_Group g, CanvasDetail detail, HashSet<Guid> nodeIds, HashSet<Guid> groupIds,
+        private static CanvasGroup ReadGroup(GH_Document doc, GH_Group g, CanvasDetail detail, HashSet<Guid> nodeIds, HashSet<Guid> groupIds,
             HashSet<Guid> infra, ReadFailures failures)
         {
             var members = new List<Guid>();
@@ -413,6 +413,7 @@ namespace Cordyceps.Core.Canvas
             var parts = new PartReads(ex => failures.Add($"the bounds of group {g.InstanceGuid}", ex));
             var bounds = parts.Read(NodePart.Bounds, () => g.Attributes?.Bounds ?? RectangleF.Empty, RectangleF.Empty);
             bool listing = detail == CanvasDetail.Listing;
+            var listed = listing ? ids.Where(id => !infra.Contains(id)).ToList() : new List<Guid>();
             return new CanvasGroup
             {
                 Id = g.InstanceGuid,
@@ -421,7 +422,10 @@ namespace Cordyceps.Core.Canvas
                 Y = bounds.Y,
                 MemberIds = members,
                 ChildGroupIds = children,
-                ListedIds = listing ? ids.Where(id => !infra.Contains(id)).ToList() : new List<Guid>(),
+                ListedIds = listed,
+                // Asked of the document, as group_remove does, and not of the snapshot: an object it holds
+                // but does not show is not one that is gone.
+                StaleIds = listed.Distinct().Where(id => !nodeIds.Contains(id) && !groupIds.Contains(id) && doc.FindObject(id, true) == null).ToList(),
                 Color = listing ? ColorTranslator.ToHtml(g.Colour) : string.Empty,
                 Bounds = bounds,
                 Unread = parts.Unread
