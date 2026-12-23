@@ -96,17 +96,22 @@ it before you send it again: the same call gets the same answer, unless the host
 | `pin_mismatch` | Do not resend it: the answer stays the same until the focus or the pin changes. If you set the pin and the focused definition is the one to work on, pin that one. If you set it and it is not, ask the person to focus the pinned one. If you did not set the pin, ask before you move it |
 | `no_document` | Ask the person to open a Grasshopper definition |
 
-**`unused_argument`**: `error` has a sentence for each name in `unused`.
+**`unused_argument`**: `error` has a sentence for each name in `unused`, here called Y. Except for two names
+of one argument, another value of Y does not help: what can change is whether Y is sent, and in some
+forms the value of Z.
 
 - **"has no argument 'Y'. It takes …"**: if `error` adds a hint, in brackets after Y or as a sentence
   after "It takes …", do what it says first. If Y is a misspelling of one it takes, correct it. Otherwise
   drop it, and if you meant Y for another action (`action='help'` lists what each takes), make that call
   once this one has succeeded.
-- **"'Y' is not used when 'Z' is given"**, **"when Z='…'"** or **"unless Z='…'"**: Y and Z, as sent, do
-  not go together. Keep the one that says what you meant, and drop or change the other. A changed value
-  changes what the call does, so change one only if that is what you meant. If you meant Y to name one
-  more object, put it in Z's list (`ids`, `moves`) instead.
-- **"'Y' is not used without 'Z'"**: Y needs Z. If you meant Y, add Z; if not, drop Y.
+- **"'Y' is not used when 'Z' is given"**: whatever their values, one of the two goes. Send only the one
+  you meant. If you meant Y as one more entry of Z's list (`ids`, `moves`, `connections`), add it there
+  instead.
+- **"'Y' is not used when Z='…'"**: with Z at that value, Y does nothing. Drop Y. If you meant what Y
+  does, send Z with another value instead; do not leave Z out, as it may be required. Its new value
+  changes what the call does.
+- **"'Y' is not used unless Z='…'"** or **"without 'Z'"**: Y works only beside Z, at that value where one
+  is named. If you meant what Y does, send Z as the sentence names it; otherwise drop Y.
 - **"'Y' is another name for 'Z'"**: send one of them.
 - **Any other sentence** (the form a batch step takes, or what a kind of object does not use) says what to
   do: do it. A panel, toggle or value list is added without a value, then given one with `set`.
