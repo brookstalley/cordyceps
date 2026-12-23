@@ -69,7 +69,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='trace', id='abc', direction='upstream'",
                     Tips = new[]
                     {
-                        "direction: 'upstream' (default) or 'downstream'",
+                        "direction: 'upstream' (default) or 'downstream', case ignored; anything else is an error",
                         "Each object is listed once, for the first path that reached it: depth and via describe that path, and a shorter one may exist. The start itself is listed only when a wiring loop leads back to it.",
                         "Order: depth-first, port by port. Upstream follows each input's wires in their order on that input; downstream lists the objects on one output in document order, not the order they were wired.",
                         "unread appears only when some wires or objects on the canvas could not be read, so the list may be missing objects. An object that could not be read has an error field; what feeds it is unknown, so an upstream trace stops there and a downstream trace never reaches it.",
@@ -261,6 +261,10 @@ namespace Cordyceps.Tools.Unified
 
         private string ActionTrace(string id, string direction)
         {
+            // Asked before the canvas is read: a bad argument should not cost a full read.
+            if (!TraceView.TryParseDirection(direction, out _, out var directionError))
+                return ToolHelpers.ErrorResponse(directionError);
+
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
