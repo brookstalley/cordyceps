@@ -4,9 +4,9 @@
 
 Before building, analyze what you need following this structured approach:
 
-## Step 1: Read Layout Guide
-First, read the layout best practices:
+## Step 1: Read How to Work and How to Lay Out
 ```
+resources/read: gh://docs/best-practices
 resources/read: gh://docs/canvas-layout
 ```
 
@@ -76,6 +76,9 @@ INPUTS        MATH         SEQUENCES     TRANSFORM     OUTPUT
 
 ## Step 7: Build with Solver Disabled
 
+Build and check one stage at a time (say, inputs to sequences first), so a wrong list is found before
+anything depends on it. For each stage:
+
 ```
 gh_document(action='solver', enabled='false')
 ```
@@ -94,7 +97,8 @@ gh_inspect(action='status')
 ```
 
 The solver call waits for the solve: read `solve.state` in its reply before trusting `status`
-(`over_budget` means it is still running; poll `gh_inspect(action='connection')` first).
+(`over_budget` means it is still running; poll `gh_inspect(action='connection')` first). Then check that
+the stage's last component has the item count you planned: `gh_inspect(action='tree', id='...')`.
 
 ## Step 8: Validate and Organize
 

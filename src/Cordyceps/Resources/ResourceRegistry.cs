@@ -66,8 +66,8 @@ namespace Cordyceps.Resources
                 "Type compatibility, coercion rules, and parameter types in Grasshopper");
 
             RegisterEmbeddedResource("gh://docs/best-practices", "Knowledge.BestPracticesGuide.md",
-                "Grasshopper Best Practices",
-                "Patterns, anti-patterns, and recommendations for effective Grasshopper development");
+                "Best Practices: How to Work",
+                "The working method: look, plan, change, verify, recover, and when to stop and ask, with the call for each step and what to read in its reply");
 
             RegisterEmbeddedResource("gh://docs/component-patterns", "Knowledge.ComponentPatternsGuide.md",
                 "Common Component Patterns",

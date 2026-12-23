@@ -33,6 +33,21 @@ parameter objects such as sliders and panels) and lists every error, warning and
 
 ## Workflow
 
+Work one block at a time (one stage of the definition, with a result you can check):
+
+1. **Look** once with `outline`, and only at the parts the task touches.
+2. **Plan** the block, and how its lists meet (`gh://docs/data-trees`).
+3. **Change** it with as few calls as fit: a list form or one call for many edits, not one call per wire.
+4. **Verify**: read the whole reply (`success: true` can still list what was left out), let it solve, then
+   check for new errors and the item count you planned.
+5. **Recover** by the reply's `code` and `candidates`. Never resend a refused call unchanged, unless the
+   host was only busy.
+6. **Stop** when the result is right, or when only a person can go on: a dialog, a locked solver, a pin
+   you did not set.
+
+`gh://docs/best-practices` has the call for each step and what each reply field asks of you. Read it before
+you build or change more than one or two objects. Building with single calls looks like this:
+
 ```
 gh_document(action='solver', enabled=false)
 gh_canvas(action='add', type='...', x=..., y=...)
@@ -255,6 +270,7 @@ When the cluster editor is open, `gh_document(action='recompute')` and `gh_docum
 
 ## Resources
 
+- `gh://docs/best-practices` — how to work: look, plan, change, verify, recover, stop
 - `gh://docs/canvas-outline` — reading `gh_canvas(action='outline')`
 - `gh://docs/data-trees` — essential for list/tree ops; `gh_inspect(action='tree')`
 - `gh://docs/common-errors` — error→fix reference
