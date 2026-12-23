@@ -78,6 +78,8 @@ public class LayerInputsTests
         public Node FindChild(Node parent, string name) =>
             _nodes.FirstOrDefault(n => n.Parent == parent && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
 
+        public bool IsValidName(string name) => !name.StartsWith("(");
+
         public Node Add(Node parent, string name)
         {
             if (name == Refuses) return null;
@@ -108,7 +110,7 @@ public class LayerInputsTests
     {
         var table = new Table();
 
-        Assert.False(LayerTarget.TryResolve(table, path, createIfMissing: true, out var layer, out var error));
+        Assert.False(LayerTarget.TryResolve(table, path, createIfMissing: true, out var layer, out _, out var error));
 
         Assert.Null(layer);
         Assert.Equal($"Invalid layer path '{path}': empty segment", error);
@@ -120,7 +122,7 @@ public class LayerInputsTests
     {
         var table = new Table("a");
 
-        Assert.True(LayerTarget.TryResolve(table, "A::B::C", createIfMissing: true, out var layer, out _));
+        Assert.True(LayerTarget.TryResolve(table, "A::B::C", createIfMissing: true, out var layer, out _, out _));
 
         Assert.Equal("a::B::C", layer.Path);
         Assert.Equal(new[] { "add B", "add C" }, table.Changes);
@@ -131,7 +133,7 @@ public class LayerInputsTests
     {
         var table = new Table("A::B");
 
-        Assert.True(LayerTarget.TryResolve(table, "b", createIfMissing: true, out var layer, out _));
+        Assert.True(LayerTarget.TryResolve(table, "b", createIfMissing: true, out var layer, out _, out _));
 
         Assert.Equal("A::B", layer.Path);
         Assert.Empty(table.Changes);
@@ -142,7 +144,7 @@ public class LayerInputsTests
     {
         var table = new Table("A::X", "B::X");
 
-        Assert.False(LayerTarget.TryResolve(table, "X", createIfMissing: true, out var layer, out var error));
+        Assert.False(LayerTarget.TryResolve(table, "X", createIfMissing: true, out var layer, out _, out var error));
 
         Assert.Null(layer);
         Assert.Equal("ambiguous: A::X, B::X", error);
@@ -154,19 +156,19 @@ public class LayerInputsTests
     {
         var table = new Table("A");
 
-        Assert.True(LayerTarget.TryResolve(table, "A::B", createIfMissing: false, out var layer, out var error));
+        Assert.True(LayerTarget.TryResolve(table, "A::B", createIfMissing: false, out var layer, out _, out var error));
         Assert.Null(layer);
         Assert.Null(error);
         Assert.Empty(table.Changes);
 
-        Assert.True(LayerTarget.TryResolve(table, "A", createIfMissing: false, out layer, out _));
+        Assert.True(LayerTarget.TryResolve(table, "A", createIfMissing: false, out layer, out _, out _));
         Assert.Equal("A", layer.Path);
     }
 
     [Fact]
     public void Resolve_NothingToPutOnIt_StillRefusesABadPath()
     {
-        Assert.False(LayerTarget.TryResolve(new Table(), "New::", createIfMissing: false, out _, out var error));
+        Assert.False(LayerTarget.TryResolve(new Table(), "New::", createIfMissing: false, out _, out _, out var error));
         Assert.Equal("Invalid layer path 'New::': empty segment", error);
     }
 
@@ -175,11 +177,58 @@ public class LayerInputsTests
     {
         var table = new Table("A") { Refuses = "D" };
 
-        Assert.False(LayerTarget.TryResolve(table, "A::B::C::D", createIfMissing: true, out var layer, out var error));
+        Assert.False(LayerTarget.TryResolve(table, "A::B::C::D", createIfMissing: true, out var layer, out _, out var error));
 
         Assert.Null(layer);
         Assert.Equal("Failed to create layer 'A::B::C::D'", error);
         Assert.Equal(new[] { "add B", "add C", "remove C", "remove B" }, table.Changes);
         Assert.Equal(new[] { "A" }, table.Paths);
+    }
+
+    [Fact]
+    public void Resolve_AnInvalidNameLaterInThePath_CreatesNothing()
+    {
+        var table = new Table();
+
+        Assert.False(LayerTarget.TryResolve(table, "New::(bad", createIfMissing: true, out var layer, out var created, out var error));
+
+        Assert.Null(layer);
+        Assert.Empty(created);
+        Assert.Equal("Invalid layer path 'New::(bad': '(bad' is not a valid layer name", error);
+        Assert.Empty(table.Changes);
+    }
+
+    [Fact]
+    public void Resolve_AnExistingLayerWithANameRhinoWouldRefuse_IsStillUsed()
+    {
+        var table = new Table("(old");
+
+        Assert.True(LayerTarget.TryResolve(table, "(old::New", createIfMissing: true, out var layer, out _, out _));
+
+        Assert.Equal("(old::New", layer.Path);
+        Assert.Equal(new[] { "add New" }, table.Changes);
+    }
+
+    [Fact]
+    public void Discard_RemovesOnlyWhatTheCallCreated_InnermostFirst()
+    {
+        var table = new Table("A");
+        Assert.True(LayerTarget.TryResolve(table, "A::B::C", createIfMissing: true, out _, out var created, out _));
+
+        LayerTarget.Discard(table, created);
+
+        Assert.Equal(new[] { "add B", "add C", "remove C", "remove B" }, table.Changes);
+        Assert.Equal(new[] { "A" }, table.Paths);
+    }
+
+    [Fact]
+    public void Discard_AfterFindingAnExistingLayer_RemovesNothing()
+    {
+        var table = new Table("A");
+        Assert.True(LayerTarget.TryResolve(table, "A", createIfMissing: true, out _, out var created, out _));
+
+        LayerTarget.Discard(table, created);
+
+        Assert.Empty(table.Changes);
     }
 }

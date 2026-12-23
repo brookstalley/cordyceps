@@ -46,7 +46,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "add=true adds to selection, false replaces",
                         "At least one of ids/type/layer is required; type='all' explicitly selects everything",
-                        "Locked/hidden objects cannot be selected — they are reported in notSelectable and make success:false (the others stay selected); stale ids in notFound",
+                        "Locked/hidden objects cannot be selected and are listed in notSelectable. Named in ids, they make success:false (the others stay selected); matched by type/layer, they are skipped, success stays true and note says how many. Stale ids are in notFound",
                         "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
                     }
                 },
@@ -63,7 +63,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "ids", "layer" },
                     Example = "action='set_layer', ids='[\"abc\"]', layer='NewLayer'",
                     Tips = new[] {
-                        "Creates the layer (including 'Parent::Child' hierarchies) if it doesn't exist and some id names an object; a path with an empty segment is refused and creates nothing",
+                        "Creates the layer (including 'Parent::Child' hierarchies) if it doesn't exist and some id names an object; a path with an empty or invalid segment is refused, and a refused call leaves no new layer behind",
                         "A bare short name matching multiple existing layers is an error listing the candidate full paths"
                     }
                 },
@@ -118,14 +118,16 @@ namespace Cordyceps.Tools.Unified
                     Name = "hide",
                     Description = "Hide objects by ID or selection",
                     Optional = new[] { "ids", "selected" },
-                    Example = "action='hide', selected=true OR action='hide', ids='[\"abc\"]'"
+                    Example = "action='hide', selected=true OR action='hide', ids='[\"abc\"]'",
+                    Tips = new[] { "selected=true skips objects Rhino will not hide: success stays true, they are listed in skipped, and note says how many" }
                 },
                 ["show"] = new ActionInfo
                 {
                     Name = "show",
                     Description = "Show hidden objects",
                     Optional = new[] { "ids", "all" },
-                    Example = "action='show', all=true"
+                    Example = "action='show', all=true",
+                    Tips = new[] { "all=true skips objects Rhino will not show: success stays true, they are listed in skipped, and note says how many" }
                 },
                 ["delete"] = new ActionInfo
                 {
@@ -185,7 +187,7 @@ namespace Cordyceps.Tools.Unified
             {
                 "Object IDs are GUIDs that can be used across calls",
                 "Use 'layers' to see valid layer names for filtering",
-                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array, as do hide selected=true and show all=true. success:false with an error when any object was refused (the others stay changed) or when no requested object was affected. A repeated id is acted on once",
+                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array. success:false with an error when any object named by id was refused (the others stay changed) or when no requested object was affected. A repeated id is acted on once. Calls that name no ids (select by type/layer, hide selected=true, show all=true) succeed and report what they skipped",
                 "Document-mutating actions (objects, layers, place_image) run inside one undo record ('Cordyceps <action>'), so a single Ctrl-Z in Rhino reverts the whole action — including bulk operations. Exceptions: action='script' (native Rhino commands create their own undo records) and select/deselect (selection is not undoable)"
             }
         };
@@ -373,7 +375,7 @@ namespace Cordyceps.Tools.Unified
                 if (doc == null)
                     return ToolHelpers.ErrorResponse("No active Rhino document");
 
-                var outcome = new BulkOutcome(BulkAction.Select);
+                BulkOutcome outcome;
 
                 if (!string.IsNullOrEmpty(ids))
                 {
@@ -386,6 +388,7 @@ namespace Cordyceps.Tools.Unified
                         doc.Objects.UnselectAll();
 
                     // Select() fails for locked/hidden objects.
+                    outcome = new BulkOutcome(BulkAction.Select);
                     outcome.Apply(guids, guid => FindLive(doc, guid) == null
                         ? BulkStep.Missing
                         : BulkOutcome.Changed(doc.Objects.Select(guid)));
@@ -408,13 +411,13 @@ namespace Cordyceps.Tools.Unified
                     if (!add)
                         doc.Objects.UnselectAll();
 
-                    // A filter asks for whatever it matches, so that is what was requested.
-                    var matches = doc.Objects
-                        .Where(obj => !obj.IsDeleted && !obj.IsHidden
-                            && (!typeFilter.HasValue || obj.ObjectType == typeFilter.Value)
+                    // Hidden matches are included so the reply can say they were skipped.
+                    var matches = ObjectsIncludingHidden(doc)
+                        .Where(obj => (!typeFilter.HasValue || obj.ObjectType == typeFilter.Value)
                             && (layerFilter == null || layerFilter.Contains(obj.Attributes.LayerIndex)))
                         .Select(obj => obj.Id)
                         .ToList();
+                    outcome = new BulkOutcome(BulkAction.SelectMatching);
                     outcome.Apply(matches, id => BulkOutcome.Changed(doc.Objects.Select(id)));
                 }
 
@@ -454,16 +457,22 @@ namespace Cordyceps.Tools.Unified
 
                 // A missing layer is created only when some id names an object to put on it.
                 var anyObject = guids.Any(guid => FindLive(doc, guid) != null);
-                if (!LayerTarget.TryResolve(new DocLayers(doc), layer, anyObject, out var target, out var layerError))
+                var layers = new DocLayers(doc);
+                if (!LayerTarget.TryResolve(layers, layer, anyObject, out var target, out var createdLayers, out var layerError))
                     return ToolHelpers.ErrorResponse(layerError);
+                var layerPath = target?.FullPath;
 
                 // With no object found, every id is reported missing and no attribute is written.
                 var outcome = new BulkOutcome(BulkAction.SetLayer);
                 ModifyEach(doc, outcome, guids, attrs => attrs.LayerIndex = target.Index);
 
+                // Rhino refused every object, so a layer created for them must not stay behind.
+                if (!outcome.ChangedAny)
+                    LayerTarget.Discard(layers, createdLayers);
+
                 doc.Views.Redraw();
 
-                return outcome.Reply(target?.FullPath);
+                return outcome.Reply(layerPath);
             }));
         }
 
@@ -529,6 +538,13 @@ namespace Cordyceps.Tools.Unified
             var obj = doc.Objects.FindId(id);
             return obj == null || obj.IsDeleted ? null : obj;
         }
+
+        /// <summary>
+        /// Every live object, hidden ones included: the table's default enumeration is documented to
+        /// return only normal and locked objects.
+        /// </summary>
+        private static IEnumerable<RhinoObject> ObjectsIncludingHidden(RhinoDoc doc) =>
+            doc.Objects.GetObjectList(new ObjectEnumeratorSettings { HiddenObjects = true });
 
         private static void ModifyEach(RhinoDoc doc, BulkOutcome outcome, IEnumerable<Guid> ids, Action<ObjectAttributes> change)
         {
@@ -645,7 +661,7 @@ namespace Cordyceps.Tools.Unified
 
                 if (showAll)
                 {
-                    var hidden = doc.Objects.Where(obj => obj.IsHidden).Select(obj => obj.Id).ToList();
+                    var hidden = ObjectsIncludingHidden(doc).Where(obj => obj.IsHidden).Select(obj => obj.Id).ToList();
                     var allOutcome = new BulkOutcome(BulkAction.ShowAll);
                     allOutcome.Apply(hidden, id => BulkOutcome.Changed(doc.Objects.Show(id, true)));
 

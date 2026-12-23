@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
 using Newtonsoft.Json;
@@ -36,10 +37,12 @@ namespace Cordyceps.Tools.Unified
 
                 // Resolve the destination layer (current layer when none specified).
                 int layerIndex = doc.Layers.CurrentLayerIndex;
+                var layers = new DocLayers(doc);
+                var createdLayers = new List<Layer>();
                 if (!string.IsNullOrEmpty(layer))
                 {
-                    if (!LayerTarget.TryResolve(new DocLayers(doc), layer, createIfMissing: true,
-                            out var target, out var layerError))
+                    if (!LayerTarget.TryResolve(layers, layer, createIfMissing: true,
+                            out var target, out createdLayers, out var layerError))
                         return ToolHelpers.ErrorResponse(layerError);
                     layerIndex = target.Index;
                 }
@@ -53,7 +56,10 @@ namespace Cordyceps.Tools.Unified
                 var objectId = doc.Objects.AddPictureFrame(
                     plane, path, asMesh, width, height, selfIllumination, embedBitmap);
                 if (objectId == Guid.Empty)
+                {
+                    LayerTarget.Discard(layers, createdLayers);
                     return ToolHelpers.ErrorResponse("AddPictureFrame failed to create the object");
+                }
 
                 // Idempotent replace: delete prior objects with the same name on the target layer.
                 // Runs AFTER the new add succeeded so a failed add never destroys the old picture;
@@ -140,6 +146,8 @@ namespace Cordyceps.Tools.Unified
                     !l.IsDeleted && l.ParentLayerId == parentId &&
                     l.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             }
+
+            public bool IsValidName(string name) => ModelComponent.IsValidComponentName(name);
 
             public Layer Add(Layer parent, string name)
             {

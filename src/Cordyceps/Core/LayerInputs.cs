@@ -64,6 +64,9 @@ namespace Cordyceps.Core
         /// <summary>The layer of this name directly under <paramref name="parent"/> (null: top level), or null.</summary>
         TLayer FindChild(TLayer parent, string name);
 
+        /// <summary>Whether the host accepts this as the name of a new layer.</summary>
+        bool IsValidName(string name);
+
         /// <summary>Create a layer under <paramref name="parent"/> (null: top level); null when the host refuses.</summary>
         TLayer Add(TLayer parent, string name);
 
@@ -72,8 +75,9 @@ namespace Cordyceps.Core
     }
 
     /// <summary>
-    /// The layer an action puts objects on, created when it is missing. Everything that can refuse
-    /// the call is decided before the first layer is created.
+    /// The layer an action puts objects on, created when it is missing. Every refusal that can be
+    /// known beforehand is decided before the first layer is created; when the host then refuses
+    /// something it was asked to do, the layers this call created are removed.
     /// </summary>
     public static class LayerTarget
     {
@@ -81,7 +85,9 @@ namespace Cordyceps.Core
         /// Find <paramref name="path"/>, or create it segment by segment ("::" is illegal inside a
         /// layer name, so each segment is its own layer under the one before). The order is: the
         /// lookup (an ambiguous short name creates nothing), then every segment of the path, then
-        /// creation. If the host refuses a segment, the ones created before it are removed.
+        /// creation. If the host refuses a segment, the ones created before it are removed. Only the
+        /// segments to be created need a valid name: an existing layer may carry one the host would
+        /// not accept today.
         /// </summary>
         /// <param name="layers">The layer table.</param>
         /// <param name="path">A short name or a "Parent::Child" path.</param>
@@ -90,13 +96,18 @@ namespace Cordyceps.Core
         /// missing layer then succeeds with <paramref name="layer"/> null.
         /// </param>
         /// <param name="layer">The layer; null on failure, or when it is missing and not created.</param>
+        /// <param name="created">
+        /// The layers this call created, outermost first; pass them to <see cref="Discard"/> if
+        /// nothing ends up on the layer.
+        /// </param>
         /// <param name="error">Why the call must be refused; null on success.</param>
         public static bool TryResolve<TLayer>(ILayerTable<TLayer> layers, string path, bool createIfMissing,
-            out TLayer layer, out string error) where TLayer : class
+            out TLayer layer, out List<TLayer> created, out string error) where TLayer : class
         {
             if (layers == null) throw new ArgumentNullException(nameof(layers));
             if (path == null) throw new ArgumentNullException(nameof(path));
 
+            created = new List<TLayer>();
             layer = layers.Find(path, out error);
             if (layer != null)
                 return true;
@@ -113,32 +124,52 @@ namespace Cordyceps.Core
                 }
             }
 
-            if (!createIfMissing)
+            // Scoped to the parent, so an existing 'a::b' serves a request for 'A::B::c'.
+            TLayer current = null;
+            int depth = 0;
+            while (depth < segments.Length && layers.FindChild(current, segments[depth]) is TLayer child)
+            {
+                current = child;
+                depth++;
+            }
+
+            for (int i = depth; i < segments.Length; i++)
+            {
+                if (!layers.IsValidName(segments[i]))
+                {
+                    error = $"Invalid layer path '{path}': '{segments[i]}' is not a valid layer name";
+                    return false;
+                }
+            }
+
+            if (depth < segments.Length && !createIfMissing)
                 return true;
 
-            var created = new List<TLayer>();
-            TLayer current = null;
-            for (int i = 0; i < segments.Length; i++)
+            for (int i = depth; i < segments.Length; i++)
             {
-                // Scoped to the parent, so an existing 'a::b' serves a request for 'A::B::c'.
-                var next = layers.FindChild(current, segments[i]);
-                if (next == null)
+                current = layers.Add(current, segments[i]);
+                if (current == null)
                 {
-                    next = layers.Add(current, segments[i]);
-                    if (next == null)
-                    {
-                        for (int c = created.Count - 1; c >= 0; c--)
-                            layers.Remove(created[c]);
-                        error = $"Failed to create layer '{string.Join("::", segments, 0, i + 1)}'";
-                        return false;
-                    }
-                    created.Add(next);
+                    Discard(layers, created);
+                    created.Clear();
+                    error = $"Failed to create layer '{string.Join("::", segments, 0, i + 1)}'";
+                    return false;
                 }
-                current = next;
+                created.Add(current);
             }
 
             layer = current;
             return true;
+        }
+
+        /// <summary>Remove the layers a call created, innermost first, when it put nothing on them.</summary>
+        public static void Discard<TLayer>(ILayerTable<TLayer> layers, IReadOnlyList<TLayer> created)
+            where TLayer : class
+        {
+            if (layers == null) throw new ArgumentNullException(nameof(layers));
+            if (created == null) throw new ArgumentNullException(nameof(created));
+            for (int i = created.Count - 1; i >= 0; i--)
+                layers.Remove(created[i]);
         }
     }
 }

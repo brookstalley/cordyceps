@@ -98,11 +98,35 @@ public class BulkOutcomeTests
     }
 
     [Fact]
-    public void Select_AFilterThatMatchesNothing_IsNotAFailure()
+    public void Select_ByFilter_SkipsWhatRhinoWouldNotSelect_AndSaysSo()
     {
         Assert.Equal(
-            "{\"success\":true,\"selectedCount\":0,\"notFound\":null,\"notSelectable\":null}",
-            Outcome(BulkAction.Select).Reply());
+            "{\"success\":true,\"selectedCount\":1,\"notFound\":null,\"notSelectable\":[" + IdB + "],"
+                + "\"note\":\"1 of 2 matching objects were skipped: they are locked or hidden\"}",
+            Outcome(BulkAction.SelectMatching, Done(A), Refused(B)).Reply());
+        Assert.Equal(
+            "{\"success\":true,\"selectedCount\":0,\"notFound\":null,\"notSelectable\":[" + IdB + "],"
+                + "\"note\":\"1 of 1 matching objects were skipped: they are locked or hidden\"}",
+            Outcome(BulkAction.SelectMatching, Refused(B)).Reply());
+    }
+
+    [Fact]
+    public void Select_ByFilter_NothingSkipped_HasNoNote()
+    {
+        Assert.Equal(
+            "{\"success\":true,\"selectedCount\":1,\"notFound\":null,\"notSelectable\":null,\"note\":null}",
+            Outcome(BulkAction.SelectMatching, Done(A)).Reply());
+        Assert.Equal(
+            "{\"success\":true,\"selectedCount\":0,\"notFound\":null,\"notSelectable\":null,\"note\":null}",
+            Outcome(BulkAction.SelectMatching).Reply());
+    }
+
+    [Fact]
+    public void ChangedAny_IsTrueOnlyWhenTheHostChangedSomething()
+    {
+        Assert.True(Outcome(BulkAction.SetLayer, Refused(A), Done(B)).ChangedAny);
+        Assert.False(Outcome(BulkAction.SetLayer, Missing(A), Refused(B)).ChangedAny);
+        Assert.False(Outcome(BulkAction.Hide, Already(A)).ChangedAny);
     }
 
     // ---- set_layer, set_name, set_color ----
@@ -206,15 +230,15 @@ public class BulkOutcomeTests
     public void HideSelected_Replies()
     {
         Assert.Equal(
-            "{\"success\":true,\"hiddenCount\":0,\"failed\":null}",
+            "{\"success\":true,\"hiddenCount\":0,\"skipped\":null,\"note\":null}",
             Outcome(BulkAction.HideSelected).Reply());
         Assert.Equal(
-            "{\"success\":false,\"error\":\"Not every object was hidden: Rhino refused the change for 1 of 2 (see failed)\","
-                + "\"hiddenCount\":1,\"failed\":[" + RefusedB + "]}",
+            "{\"success\":true,\"hiddenCount\":1,\"skipped\":[" + RefusedB + "],"
+                + "\"note\":\"1 of 2 selected objects were skipped: Rhino refused to hide them (e.g. locked)\"}",
             Outcome(BulkAction.HideSelected, Done(A), Refused(B)).Reply());
         Assert.Equal(
-            "{\"success\":false,\"error\":\"No objects were hidden: the selected objects could not be hidden (e.g. locked)\","
-                + "\"hiddenCount\":0,\"failed\":[" + RefusedB + "]}",
+            "{\"success\":true,\"hiddenCount\":0,\"skipped\":[" + RefusedB + "],"
+                + "\"note\":\"1 of 1 selected objects were skipped: Rhino refused to hide them (e.g. locked)\"}",
             Outcome(BulkAction.HideSelected, Refused(B)).Reply());
     }
 
@@ -238,11 +262,11 @@ public class BulkOutcomeTests
     public void ShowAll_Replies()
     {
         Assert.Equal(
-            "{\"success\":true,\"shownCount\":1,\"failed\":null}",
+            "{\"success\":true,\"shownCount\":1,\"skipped\":null,\"note\":null}",
             Outcome(BulkAction.ShowAll, Done(A)).Reply());
         Assert.Equal(
-            "{\"success\":false,\"error\":\"No objects were shown: the hidden objects could not be shown\","
-                + "\"shownCount\":0,\"failed\":[" + RefusedB + "]}",
+            "{\"success\":true,\"shownCount\":0,\"skipped\":[" + RefusedB + "],"
+                + "\"note\":\"1 of 1 hidden objects were skipped: Rhino refused to show them\"}",
             Outcome(BulkAction.ShowAll, Refused(B)).Reply());
     }
 

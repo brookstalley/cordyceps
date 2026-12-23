@@ -32,12 +32,19 @@ namespace Cordyceps.Core
     {
         private const string NoSuchObjects = "none of the given ids exist in the document";
         private const string NoSuchLights = "none of the given ids match lights in the document";
+        private const string RhinoRefused = "Rhino refused the change";
         private const string AttributesRejected = "the attribute change was rejected for every object";
 
         public static readonly BulkAction Select = new BulkAction(
             "selectedCount", "No objects selected", "Not every object was selected", NoSuchObjects,
             "the matching objects are locked or hidden", refusedField: "notSelectable",
             refusedReason: null, partlyRefused: "{0} of {1} are locked or hidden");
+
+        /// <summary><c>select</c> by type or layer: the caller names a filter, not objects.</summary>
+        public static readonly BulkAction SelectMatching = new BulkAction(
+            "selectedCount", refusedField: "notSelectable", refusedReason: null,
+            skippedNote: "{0} of {1} matching objects were skipped: they are locked or hidden",
+            listsNotFound: true);
 
         public static readonly BulkAction SetLayer = new BulkAction(
             "movedCount", "No objects were moved", "Not every object was moved", NoSuchObjects,
@@ -55,19 +62,21 @@ namespace Cordyceps.Core
             "hiddenCount", "No objects were hidden", "Not every object was hidden", NoSuchObjects,
             "the matching objects could not be hidden (e.g. locked)", alreadyField: "alreadyHidden");
 
-        /// <summary><c>hide selected=true</c>: the caller names no ids, so none can be missing.</summary>
+        /// <summary><c>hide selected=true</c>: the caller names the selection, not objects.</summary>
         public static readonly BulkAction HideSelected = new BulkAction(
-            "hiddenCount", "No objects were hidden", "Not every object was hidden", NoSuchObjects,
-            "the selected objects could not be hidden (e.g. locked)", listsNotFound: false);
+            "hiddenCount", refusedField: "skipped", refusedReason: RhinoRefused,
+            skippedNote: "{0} of {1} selected objects were skipped: Rhino refused to hide them (e.g. locked)",
+            listsNotFound: false);
 
         public static readonly BulkAction Show = new BulkAction(
             "shownCount", "No objects were shown", "Not every object was shown", NoSuchObjects,
             "the matching objects could not be shown", alreadyField: "alreadyVisible");
 
-        /// <summary><c>show all=true</c>: the caller names no ids, so none can be missing.</summary>
+        /// <summary><c>show all=true</c>: the caller names every hidden object, not particular ones.</summary>
         public static readonly BulkAction ShowAll = new BulkAction(
-            "shownCount", "No objects were shown", "Not every object was shown", NoSuchObjects,
-            "the hidden objects could not be shown", listsNotFound: false);
+            "shownCount", refusedField: "skipped", refusedReason: RhinoRefused,
+            skippedNote: "{0} of {1} hidden objects were skipped: Rhino refused to show them",
+            listsNotFound: false);
 
         public static readonly BulkAction Delete = new BulkAction(
             "deletedCount", "No objects were deleted", "Not every object was deleted", NoSuchObjects,
@@ -85,8 +94,8 @@ namespace Cordyceps.Core
 
         private BulkAction(string countField, string nothingDone, string notAllDone, string noneExist,
             string otherwise, string detailField = null, string alreadyField = null,
-            string refusedField = "failed", string refusedReason = "Rhino refused the change",
-            string partlyRefused = "Rhino refused the change for {0} of {1}", bool listsNotFound = true,
+            string refusedField = "failed", string refusedReason = RhinoRefused,
+            string partlyRefused = RhinoRefused + " for {0} of {1}",
             string noneApply = null, string someDoNotApply = null)
         {
             CountField = countField;
@@ -99,9 +108,23 @@ namespace Cordyceps.Core
             RefusedField = refusedField;
             RefusedReason = refusedReason;
             PartlyRefused = partlyRefused;
-            ListsNotFound = listsNotFound;
+            ListsNotFound = true;
             NoneApply = noneApply;
             SomeDoNotApply = someDoNotApply;
+        }
+
+        /// <summary>
+        /// An action whose caller names a filter or a class of objects. An object the host refuses
+        /// is not one the caller named, so it is skipped and reported, and never fails the call.
+        /// </summary>
+        private BulkAction(string countField, string refusedField, string refusedReason,
+            string skippedNote, bool listsNotFound)
+        {
+            CountField = countField;
+            RefusedField = refusedField;
+            RefusedReason = refusedReason;
+            SkippedNote = skippedNote;
+            ListsNotFound = listsNotFound;
         }
 
         /// <summary>The field holding how many objects were acted on.</summary>
@@ -134,7 +157,13 @@ namespace Cordyceps.Core
         /// <summary>The reason given when some objects were refused: {0} refused of {1} requested.</summary>
         public string PartlyRefused { get; }
 
-        /// <summary>Whether the reply has a <c>notFound</c> list: true for the actions given ids.</summary>
+        /// <summary>
+        /// The <c>note</c> of an action whose caller names a filter or a class: {0} skipped of {1}
+        /// matched. Null when the caller names ids, where a refused object fails the call instead.
+        /// </summary>
+        public string SkippedNote { get; }
+
+        /// <summary>Whether the reply has a <c>notFound</c> list.</summary>
         public bool ListsNotFound { get; }
 
         /// <summary>
@@ -166,6 +195,9 @@ namespace Cordyceps.Core
         {
             _action = action ?? throw new ArgumentNullException(nameof(action));
         }
+
+        /// <summary>Whether the host changed any object.</summary>
+        public bool ChangedAny => _done > 0;
 
         /// <summary>The step for a change the host was asked to make and answered.</summary>
         public static BulkStep Changed(bool accepted) => accepted ? BulkStep.Done : BulkStep.Refused;
@@ -211,15 +243,17 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// The reply. The call failed when any object that exists was not changed as asked, or when
-        /// it was asked to act on something and no object was acted on or already as requested. A
-        /// partly failed call still says what it did.
+        /// The reply. A call given ids failed when any object that exists was not changed as asked,
+        /// or when it was asked to act on something and no object was acted on or already as
+        /// requested; a partly failed call still says what it did. A call given a filter or a class
+        /// succeeds, and its <c>note</c> says how many matches were skipped and why.
         /// </summary>
         /// <param name="detail">The value of <see cref="BulkAction.DetailField"/>.</param>
         public string Reply(object detail = null)
         {
-            bool nothing = _done == 0 && _already == 0 && _requested.Count > 0;
-            bool success = !nothing && _failed.Count == 0;
+            bool byIds = _action.SkippedNote == null;
+            bool nothing = byIds && _done == 0 && _already == 0 && _requested.Count > 0;
+            bool success = !byIds || (!nothing && _failed.Count == 0);
 
             var reply = new JObject { ["success"] = success };
             if (!success)
@@ -237,6 +271,10 @@ namespace Cordyceps.Core
             if (_action.ListsNotFound)
                 reply["notFound"] = ListOrNull(_notFound);
             reply[_action.RefusedField] = ListOrNull(_failed);
+            if (!byIds)
+                reply["note"] = _failed.Count > 0
+                    ? new JValue(string.Format(_action.SkippedNote, _failed.Count, _requested.Count))
+                    : JValue.CreateNull();
 
             return JsonConvert.SerializeObject(reply);
         }
