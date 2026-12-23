@@ -83,14 +83,14 @@ Critic mode: one `cumulative` review at the end; the last chunk built is `cumula
 
 ## Status
 
-- [ ] Chunk 01: a refused name carries a code and candidates
-- [ ] Chunk 02: entries of a list carry them too
-- [ ] Chunk 03: one written vocabulary, and three help texts that were short
-- [ ] Chunk 04: gh_wire list reads the snapshot
-- [ ] Chunk 05: gh_wire list says when it left out a wire
-- [ ] Chunk 06: group_list reads the snapshot
-- [ ] Chunk 07: group_list names stale members
-- [ ] Chunk 08: list and find read the snapshot
+- [x] Chunk 01: a refused name carries a code and candidates
+- [x] Chunk 02: entries of a list carry them too
+- [x] Chunk 03: one written vocabulary, and three help texts that were short
+- [x] Chunk 04: gh_wire list reads the snapshot
+- [x] Chunk 05: gh_wire list says when it left out a wire
+- [x] Chunk 06: group_list reads the snapshot
+- [x] Chunk 07: group_list names stale members
+- [x] Chunk 08: list and find read the snapshot
 
 ### Chunk 01: a refused name carries a code and candidates
 
@@ -220,74 +220,11 @@ object that threw.
 
 ## Held for the wave records commit
 
-Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
-`.prawduct/operator-verification.md`, because several PRs appending to those two files at once
-collide at merge; the coordinator applies the entries below in one records commit after the wave
-merges.
-
-### For `CHANGELOG.md`, under `[Unreleased]`
-
-Added:
-
-- **A refused object name says what it could have meant, as data** - Beside the unchanged `error` sentence, a name or id that does not resolve now replies `code` (`ambiguous_name`, `unknown_object`, `default_nickname`, `uncertain_nickname`, `wrong_kind`, `id_required`) and `candidates: [{id, nickname, type}]`, the objects the action would accept instead, best first, at most 10 (`candidatesOmitted` counts the rest). `gh_wire` adds `argument` to say which end was refused, and `gh_document sweep` to say whether `control` or `read` was. In a per-id reply the fields are on each failed entry. A list that must resolve whole (`group_create`, `group_add`, `group_remove`, `outline group=[…]`, `sweep read=[…]`) answers `unresolved_ids` with `unresolved: [{index, id, error, code, candidates}]`, and `gh_inspect tree` has the same `unresolved` beside its `errors`. Every code is in the common errors guide ([#101](https://github.com/brookstalley/cordyceps/issues/101)).
-- **`group_list` says which members are gone** - Grasshopper keeps a deleted object's id in its group. A group that lists any now has `notOnCanvas`, as `group_remove` calls them; `memberIds` and `memberCount` are unchanged ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
-
-Changed:
-
-- **Breaking: `gh_canvas` `list`, `find` and `group_list` no longer fail when one object throws** - They answer for everything else and name the object in `unread`. In `list` and `find` its entry has null for what it did not give, and `list` keeps it under a filter it cannot be judged by; in `group_list` its group has null `bounds`. A caller that read every field as present must allow for null when `unread` is there ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
-
-- **Breaking: `gh_wire list` and `group_list` no longer list what is not on the canvas** - A wire from something that is no longer an output of its owner, a wire to or from an object the document holds but does not show, and a group it does not show (an undo can leave either) were listed as if they were sound. They are now left out, as `list` always left out such objects, and `unread` names each one ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
-
-Fixed:
-
-- **`gh_wire list` says when it leaves out a wire** - A wire whose source has no owner was skipped without a word. `unread` now counts such wires and gives the object each goes into and why ([#99](https://github.com/brookstalley/cordyceps/issues/99)).
-
-### For `.prawduct/operator-verification.md`
-
-## VRF-NNN — structured-name-errors Chunks 01–08 — codes and candidates on a refused name; the listings read the snapshot
-
-**Status:** pending
-**Added:** 2026-12-22 (structured-name-errors)
-**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a definition with the
-Cordyceps component and: two unrenamed Point parameters, a slider with the nickname `COUNT` wired into
-an Addition, a group `POSTS` holding the slider and the Addition, and a scribble.
-
-**Why this needs a human:** what a refusal and a listing say is unit-tested host-free. Which refusal
-each tool action passes on, and how the reader fills the snapshot from live Grasshopper objects, are
-host code that has only been compiled.
-
-**Verify:**
-
-1. **Before installing this build**, on the same definition, save the replies of `gh_canvas(action='list')`,
-   `gh_canvas(action='list', category='Params')`, `gh_canvas(action='list', group='POSTS')`,
-   `gh_canvas(action='find', nickname='COUNT', exact=true)`, `gh_canvas(action='group_list')`,
-   `gh_wire(action='list')`, `gh_wire(action='list', id='COUNT')` and `gh_canvas(action='info', id='COUNT')`.
-   Repeat them on this build:
-   each is identical, apart from `status`.
-2. **One name:** `gh_canvas(action='info', id='Pt')` fails with the sentence it always gave, plus
-   `code: ambiguous_name` and two `candidates`. Pass one's `id` to `info`: it works.
-3. **A removal:** `gh_canvas(action='delete', id='A+B')` (the Addition's nickname, never renamed) deletes nothing:
-   `code: default_nickname`, one candidate.
-4. **A wire's end:** `gh_wire(action='connect', sourceId='COUNT', targetId='nope')` has
-   `code: unknown_object`, `argument: targetId`.
-5. **Lists:** `gh_canvas(action='enable', ids='["COUNT","Pt"]', enabled=true)` succeeds for the slider and has
-   the fields on the second entry. `gh_canvas(action='group_create', ids='["COUNT","Pt"]')` creates nothing and has
-   `code: unresolved_ids` with one `unresolved` entry, `index: 1`.
-   `gh_inspect(action='tree', ids='["COUNT","Pt"]')` returns the slider's tree and `unresolved`.
-   `gh_document(action='sweep', control='nope', values='[1]', read='["COUNT"]')` has `code: unknown_object`
-   and `argument: control`; with `control='COUNT'` and `read='["Pt"]'` it has `code: unresolved_ids` and
-   `argument: read`. Neither changes the slider.
-6. **A group where a component belongs:** `gh_canvas(action='get', id='POSTS')` and
-   `gh_canvas(action='get', id='<id of POSTS>')` both have `code: wrong_kind` and `candidates: []`.
-   `gh_canvas(action='info', id='POSTS')` has `code: unknown_object` and the group as its one candidate.
-7. **A stale member:** delete the Addition by its id, then `group_list`: `POSTS` has the id in both
-   `memberIds` and `notOnCanvas`. Undo in Grasshopper, and `notOnCanvas` is gone.
-8. **An object that throws (only if one is at hand):** a plugin component that throws from a member
-   Grasshopper itself does not call while drawing. A script component will not do: an exception in its
-   code is an ordinary runtime error and appears in no `unread`. Put it in `POSTS`. `list`,
-   `find(nickname='COUNT', exact=true)`, `group_list` and `gh_wire list` all answer with
-   `success: true`. What each says depends on the member that throws: `list` has the object with null
-   for it (name, nickname, position, category, message level or port count) and names it in `unread`;
-   `find` names it only when its nickname throws; `gh_wire list` names it when its ports or wires
-   throw, or when its name does and a listed wire ends at it; `group_list` never names the object, and
-   has `POSTS` with `bounds: null`, named in `unread`, only when the position or bounds throw.
+Applied on 2026-12-22 in the records commit `records-sweep-2`: the bullets are in `CHANGELOG.md`
+under `[Unreleased]`, and the live check is VRF-041 in `.prawduct/operator-verification.md`.
+Corrected against the merged code: the codes bullet takes in canvas-smalls' `pin_mismatch` and
+`no_document`, names `gh_wire`'s `argument` values, and says `outline group=[…]` answers
+`unresolved_ids` with two or more groups; the bullet on an object that throws is merged with the
+canvas-followups and canvas-smalls ones; the bullet on what is not on the canvas takes in this
+plan's Fixed bullet and canvas-smalls' `list`/`find` `unread`, since those two no longer leave such
+objects out in silence. Do not apply it again.

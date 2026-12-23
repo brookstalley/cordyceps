@@ -1374,9 +1374,9 @@ facts of the running host.
 **Verify** (in an empty Rhino document with a few boxes):
 
 1. **layer_set refuses whole:** `layer_create name='L' color='#000000'`, then `rhino_scene(action='layer_set',
-   name='L', color='#FF0000', visible='maybe')` answers `Invalid visible: maybe`; `layers` shows `L`
-   still black. Same with `locked='maybe'`. Then `layer_set visible='false'` on the current layer:
-   record whether `modified` lists `visible` although `layers` still shows it visible.
+   name='L', color='#FF0000', visible='maybe')` answers `Invalid 'visible' value: 'maybe'. Use true/false, 1/0,
+   or yes/no.`; `layers` shows `L` still black. Same with `locked='maybe'`, which names `locked`.
+   (Whether `modified` lists `visible` on the current layer is VRF-042 step 7.)
 2. **Bad path creates nothing:** `set_layer ids='["<box>"]' layer='New::'` and `place_image … layer='New::'`
    answer `Invalid layer path 'New::': empty segment`; `layers` has no `New`. `layer='New::(bad'` answers that `(bad` is not a valid layer name, and
    creates nothing; record whether Rhino's own Layers panel refuses the same name.
@@ -1453,3 +1453,393 @@ reopen, that a "Save As" copy shares it, and that `save` leaves the open documen
 10. **Move and clear:** `target` with B's id while A is focused answers `callsAllowed: false` with a
     `note`; focus B and calls work. `target` with `id='none'`: `pinned: null`, and calls follow the tab
     again. `gh_inspect(action='log')` shows a `Document pin:` line for each change.
+
+## VRF-037 — expressions Chunks 01–03 — stored slider values, Expression formulas, port expressions, their undo
+
+**Status:** pending
+**Added:** 2026-12-22 (expressions)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on an empty definition
+holding only the Cordyceps component.
+
+**Why this needs a human:** the rules and replies are unit-tested host-free (`Core/ControlChange`,
+`Core/SliderConfig`, `Core/DataModifiers`, `Core/ExpressionComponent`), but the Grasshopper side has
+only been compiled and read in decompiled source: `Core/GhControl`, that a slider rounds to its
+decimals, that the Expression component is found by its type name, and that the generic undo record
+restores a port's expression and its wires.
+
+**Verify:**
+
+1. **A slider rounds and says so:** `add type='slider' min=0 max=10 decimals=0 value='2.5'` replies
+   `value: 3.0`, `requested: "2.5"` and a `note`, and the slider shows 3. `set value='7.7'` replies
+   `value: "8"`, `requested: "7.7"` and a `note`, and the slider shows 8. `set value='4'` replies
+   `value: "4"` with neither. `config value='5.6'` replies `value: 6.0` with both.
+2. **Nothing changed, nothing to undo:** with the slider at 6, `set value='6.2'` replies
+   `value: "6"`, `requested` and `note`, with no `undo` field. `config value='6.2'` does the same.
+   Then right-click the slider, set Slider type to Integers, and `config decimals=1 value='7.4'`: the
+   slider holds 7 and `note` says its type holds only whole numbers, not to raise `decimals`.
+   On a new slider, `add` with `min=0 max=9.6 decimals=1 value='2.7'`, then `config decimals=0`:
+   the reply gives `max: 10.0` and `value: 3.0`, and the slider shows the same after a solve.
+3. **The other controls still set:** a panel, a toggle (`yes`) and a value list (an item's name in
+   another case) each take `set`, reply with the text you sent, and come back with one Cmd+Z.
+4. **Expression component:** `add type='Maths/Expression'` (use the spelling the error gives if it is
+   refused), wire a slider at 3 into `x`. `set value='-x*2'` replies with that `value`; the component
+   draws `-x*2` at a width that fits it, and after `recompute` it outputs -6. `get` replies
+   `valueType: "expression"`, `value: "-x*2"`. One Cmd+Z brings back the previous formula with the
+   wire still connected; Shift+Cmd+Z puts `-x*2` back.
+5. **A formula that does not parse:** `set value='x*'` succeeds, and after `recompute`
+   `gh_inspect(action='status')` lists the component with an error.
+6. **Port expression on an input:** on a Circle component with a slider wired into `R`,
+   `modifier param='R' expression='x*2'` replies `changed: ["expression"]`, `previous.expression: ""`
+   and `modifiers.expression: "x*2"`; the port shows the expression tag and the radius doubles without
+   touching the slider or calling `recompute`. One
+   Cmd+Z removes it with the wire still connected and the radius back; redo restores both.
+7. **Together with other modifiers:** on the same port, `modifier mapping='graft' expression='x+1'`
+   is one undo step, and one Cmd+Z restores both. Then `expression=''` clears an expression, the tag
+   goes, and `info` shows `expression: ""`.
+8. **On an output and a free-floating param:** the same set, read, undo on a Number output (Addition's
+   result may be generic and refuse; use Division's or any port whose `info` shows an `expression`
+   field) and on a `Params/Number` object. Downstream values change and come back.
+9. **Refused** (a Number Slider takes one: VRF-044 step 2): `modifier expression='x'` on a geometry port, on a Boolean Toggle and on the
+   Expression component's `x` port is refused, naming the supported types, and changes nothing.
+   `mapping='graft'` in the same refused call is not applied either. `mapping='graft' expression=''`
+   on the geometry port, already solved and wired, does graft it and downstream recomputes at once, and `expression=''` alone there replies `mode: "read"`.
+
+## VRF-038 — canvas-followups Chunks 01–13 — replies that say what was and was not done
+
+**Status:** pending
+**Added:** 2026-12-22 (canvas-followups)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a scratch definition.
+Step 6 needs a definition saved with a plugin this Rhino does not have. Step 7 needs a component that
+throws when read, for example a small test plugin whose component throws from its `Name` or
+`RuntimeMessages` override; skip it, and say so, if there is none to hand.
+
+**Why this needs a human:** what each reply says is unit-tested host-free, but the Grasshopper side
+that feeds it was checked by reading and by decompiling the package only. No step has run in Rhino.
+
+**Verify:**
+
+1. Group slider A with a second group that holds slider B and panel C, and put B in the outer group
+   too. `group_move` the outer group with `dx=100`: A, B and C each move by 100, `movedCount` is 3,
+   `nestedGroups` holds the inner group's id, and both outlines still fit their objects. One Ctrl+Z
+   puts all three back. Then wire a panel to the Cordyceps component, group that panel with a slider D,
+   and nest this group in the outer one (create the outer group first): `group_move` on the outer group
+   moves D, leaves the wired panel and names neither the panel nor its group.
+2. Delete A by hand. `group_move` names its id in `notMoved`. `group_remove` with that full GUID
+   replies `removedCount: 1` with the id in `notOnCanvas`; `group_move` then has no `notMoved`. One
+   Ctrl+Z restores the membership entry. `group_remove` with a made-up GUID fails and changes nothing.
+3. On a slider, `gh_inspect(action='tree', param='9')` and `param='nope'` give an error naming what is
+   available; `param='0'`, its nickname, and no `param` give its tree. On a component, `param` works as
+   before, for both sides.
+4. `gh_inspect(action='trace', direction='sideways')` is an error. `outputs` on an output holding a null
+   has `nulls`. `reports` does not list a script wired to the Cordyceps component, and does list another.
+5. On a canvas without groups, wire slider → addition nicknamed `Sum (m)` → panel. `outline` lists the
+   addition under `named:` by id, and `labels` has `Sum (m)`. Wire a Quick Graph to the slider: it is
+   not under `ends:`. Inside a cluster editor, the Cluster Output is under `ends:` with its count.
+6. Open the definition with the missing plugin. `gh_wire(action='connect')` to and from the placeholder
+   is refused, naming its type; so is `validate`. `disconnect` removes a wire it already has.
+7. With the throwing component on the canvas: `outline` lists it as `unreadable`, with `?` for what is
+   unknown, and shows everything else; `disconnected`, `reports` and `gh_wire(action='list')` succeed,
+   and name it in `unread` when they had to read it; `tree` with it and a slider in `ids` returns both
+   trees when only its `Name` or `RuntimeMessages` throws (with `message` saying that its messages could
+   not be read, if they threw at error or warning level), and the slider's tree and one error when what
+   throws is something `tree` reads, such as an output's data; `recompute` completes with `solve.unreadable: 1`; `info` on another
+   object by nickname works. If its nickname is what throws, `delete` of another object by nickname is
+   refused with the id to pass, and `delete` with that id works.
+
+## VRF-039 — sweep Chunks 01-02 — a sweep reads each value and puts the control back (#97)
+
+**Status:** pending
+**Added:** 2026-12-22 (sweep)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use a saved canvas with a
+slider `W` (0 to 10, one decimal, at 3) feeding a Multiplication `M` (by 10), and a Python script `S`
+that can be wired to `W` and sleeps for a time you can edit.
+
+**Do VRF-040 step 1 first**, before any step here.
+
+**Why this needs a human:** the tests run the sweep against a fake Grasshopper. Setting a live
+control, solving it, reading it, putting it back from Rhino's message queue, and recognising scripts,
+clusters and plugins are compiled but have never run.
+
+**Verify:**
+
+1. **Rows and restore:** `sweep control='W' values='[1, 2.26, 5]' read='["M"]'` returns three rows
+   reading 10, 23 and 50. The second has `value: "2.3"`, `requested` and `note`.
+   `restore.state` is `restored`, `W` shows 3, `M` shows 30, and Grasshopper's undo list has no new step.
+2. **Other controls:** sweep a toggle, a value list by item name, an unwired panel, and an Expression
+   formula. Each is put back; a check list with two items ticked has both ticked again.
+3. **Named side effects:** wire `S` to `W`. The sweep is refused and `sideEffects` lists `S`; `W` did not
+   move. Repeat with a cluster, a plugin's component, Data Output, a panel with Stream Contents on and
+   a recording Data Recorder, each wired from `W` but not into `M`. Each is named. (Between `W` and `M`
+   a Data Recorder is refused as `heldBack` instead: VRF-040 step 2.) `M` alone is not. Disabling `S` clears it.
+4. **Rhino stays usable:** with `S` sleeping 1 s, sweep ten values with `allowSideEffects=true
+   timeout=60`. Rhino can be orbited between solves, and `gh_inspect(action='connection')` answers.
+5. **Out of time:** the same with `timeout=5`: `stopped.reason` is `out_of_time`, `notRun` lists the
+   rest, `W` is back at 3.
+6. **Over budget:** `S` sleeping 10 s, `timeout=3`: the reply has `over_budget` and
+   `restore.state: "pending"`. When the solve ends, `W` goes back to 3 by itself. A second sweep
+   sent before that is refused, and `gh_inspect(action='log')` then has the line that
+   `restore.note` names.
+   Repeat, and set `W` to 7 by hand the moment the solve ends or send `gh_canvas(action='set')`
+   during it: 7 stays.
+7. **Escape:** press Escape during a step: `stopped.reason` is `aborted` and `W` is back.
+8. **Moving `W` by hand** during a sweep: `control_changed`, `restore.holds` is your value, and it
+   stays. Then sweep again and connect a wire elsewhere, by hand and by `gh_wire`: `canvas_changed`,
+   and `W` is back at 3. A sweep nobody disturbs never reports `canvas_changed`.
+9. **Change tab** during a sweep. Record whether the reply arrives. Return to the tab: `W` is at 3 and
+   `M` shows 30.
+10. **Close the document** during a sweep: no error dialog in Rhino. With `S` showing a message box
+    and `timeout=3`: the reply is `pending`, no "expired during a solution" dialog appears, and `W` is
+    back at 3 after the box is closed and the solve ends.
+11. **Refusals:** a slider wired to the Cordyceps component's inputs is not found or is refused, a
+    sweep inside a cluster editor is refused, and a disabled slider is refused. With the solver
+    off (`gh_document(action='solver', enabled=false)`), the sweep is refused and `M` keeps its value.
+
+## VRF-040 — sweep-followups Chunks 01-03 — a sweep's rows are true, and its restore cannot be lost
+
+**Status:** pending
+**Added:** 2026-12-22 (sweep-followups)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use a saved canvas with a
+slider `W` (0 to 10, at 3) and a slider `B` (0 to 10, at 10) feeding a Multiplication `M`, and a
+Python script `S` that can be wired to `W` and sleeps for a time you can edit. Run it with the steps
+of the sweep's own entry, VRF-039.
+
+**Why this needs a human:** the rules are tested against a fake Grasshopper. That the real one says
+when an object expires, for these edits and not for the sweep's own, was read in decompiled source.
+
+**Verify:**
+
+1. **No false stop (do this first):** sweep `W` over five values reading `M`, then with a script, a cluster and a
+   plugin's component in between (`allowSideEffects=true`). None stops with `canvas_changed` or
+   `recomputed`. A component that expires itself after every solve would make the sweep useless for
+   definitions that hold it; if one stops, note the object that `stopped.message` names.
+2. **Data Dam:** put a Data Dam set to Never between `W` and `M`. The sweep reading `M` is refused and
+   `heldBack` names the dam; so it is at 1 second, and with `allowSideEffects=true`. Set to Always, it
+   runs. Reading an object before the dam runs too. Repeat with a Data Recorder, on and off.
+3. **Edits without an undo step:** with `S` on `W` sleeping 1 s and `allowSideEffects=true`, sweep ten
+   values reading `M`. During it, in turn: keep dragging `B`, having begun before the call; change `B`
+   in the Remote Control Panel; press a Button wired into `M`; move a Rhino object that feeds what is
+   read. Each stops with `canvas_changed`, `stopped.message` names the object that was changed and not one
+   it feeds, and `W` is back at 3. A slider behind a Data Dam set to Never, feeding `M` beside `W`, can be
+   dragged without stopping the sweep only if the drag began before it (a drag records an undo step).
+4. **Something that goes on computing:** read a Panel after a Kangaroo solver that `W` feeds, and then `M`
+   with a Trigger on it at 500 ms, over enough values to last several seconds. Each stops with
+   `recomputed`, and the message names the solver (not the Panel) and `M`. Sweep the first with one value
+   only: it still says `recomputed`.
+5. **Waiting for Rhino:** start a long bake or capture from another client, and at once a sweep with
+   `timeout=2`: `stopped.reason` is `out_of_time`, not `not_started`. The same when the bake is sent just
+   after the sweep.
+6. **Spelling:** a value list with items "1.0" and "2.0", `values='[1.0, 2.0]'`: both run.
+7. **A lost restore:** `S` sleeping 10 s, `timeout=3`. While it solves, have a script on another thread
+   call `RhinoApp.InvokeOnUiThread` with a function that throws, before the reply arrives. The reply is
+   `pending`; within half a minute of the solve's end `W` is at 3 and the log has the named line. Repeat
+   and sweep again as soon as `solving` is false: it is let in, and `original` is 3.
+8. **Removing the bridge:** delete the Cordyceps component during a sweep. `W` goes back to 3 and `M`
+   shows 30. Undo the deletion: calls work again.
+
+## VRF-041 — structured-name-errors Chunks 01–08 — codes and candidates on a refused name; the listings read the snapshot
+
+**Status:** pending
+**Added:** 2026-12-22 (structured-name-errors)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a definition with the
+Cordyceps component and: two unrenamed Point parameters, a slider with the nickname `COUNT` wired into
+an Addition, a group `POSTS` holding the slider and the Addition, and a scribble.
+
+**Why this needs a human:** what a refusal and a listing say is unit-tested host-free. Which refusal
+each tool action passes on, and how the reader fills the snapshot from live Grasshopper objects, are
+host code that has only been compiled.
+
+**Verify:**
+
+1. **Before installing this build**, on the same definition, save the replies of `gh_canvas(action='list')`,
+   `gh_canvas(action='list', category='Params')`, `gh_canvas(action='list', group='POSTS')`,
+   `gh_canvas(action='find', nickname='COUNT', exact=true)`, `gh_canvas(action='group_list')`,
+   `gh_wire(action='list')`, `gh_wire(action='list', id='COUNT')` and `gh_canvas(action='info', id='COUNT')`.
+   Repeat them on this build:
+   each is identical, apart from `status`.
+2. **One name:** `gh_canvas(action='info', id='Pt')` fails with the sentence it always gave, plus
+   `code: ambiguous_name` and two `candidates`. Pass one's `id` to `info`: it works.
+3. **A removal:** `gh_canvas(action='delete', id='A+B')` (the Addition's nickname, never renamed) deletes nothing:
+   `code: default_nickname`, one candidate.
+4. **A wire's end:** `gh_wire(action='connect', sourceId='COUNT', targetId='nope')` has
+   `code: unknown_object`, `argument: targetId`.
+5. **Lists:** `gh_canvas(action='enable', ids='["COUNT","Pt"]', enabled=true)` succeeds for the slider and has
+   the fields on the second entry. `gh_canvas(action='group_create', ids='["COUNT","Pt"]')` creates nothing and has
+   `code: unresolved_ids` with one `unresolved` entry, `index: 1`.
+   `gh_inspect(action='tree', ids='["COUNT","Pt"]')` returns the slider's tree and `unresolved`.
+   `gh_document(action='sweep', control='nope', values='[1]', read='["COUNT"]')` has `code: unknown_object`
+   and `argument: control`; with `control='COUNT'` and `read='["Pt"]'` it has `code: unresolved_ids` and
+   `argument: read`. Neither changes the slider.
+6. **A group where a component belongs:** `gh_canvas(action='get', id='POSTS')` and
+   `gh_canvas(action='get', id='<id of POSTS>')` both have `code: wrong_kind` and `candidates: []`.
+   `gh_canvas(action='info', id='POSTS')` has `code: unknown_object` and the group as its one candidate.
+7. **A stale member:** delete the Addition by its id, then `group_list`: `POSTS` has the id in both
+   `memberIds` and `notOnCanvas`. Undo in Grasshopper, and `notOnCanvas` is gone.
+8. **An object that throws (only if one is at hand):** a plugin component that throws from a member
+   Grasshopper itself does not call while drawing. A script component will not do: an exception in its
+   code is an ordinary runtime error and appears in no `unread`. Put it in `POSTS`. `list`,
+   `find(nickname='COUNT', exact=true)`, `group_list` and `gh_wire list` all answer with
+   `success: true`. What each says depends on the member that throws: `list` has the object with null
+   for it (name, nickname, position, category, message level or port count) and names it in `unread`;
+   `find` names it only when its nickname throws; `gh_wire list` names it when its ports or wires
+   throw, or when its name does and a listed wire ends at it; `group_list` never names the object, and
+   has `POSTS` with `bounds: null`, named in `unread`, only when the position or bounds throw.
+
+## VRF-042 — rhino-server-smalls Chunks 01–05 — Rhino replies against what Rhino really did
+
+**Status:** pending
+**Added:** 2026-12-22 (rhino-server-smalls)
+**Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
+
+**Why this needs a human:** the parsing, the comparisons and every reply are unit-tested host-free
+(`Core/BoolArguments`, `Core/BulkOutcome`, `Core/LayerReplies`). Which objects Rhino enumerates or
+refuses, what a layer does when it is told to hide while current, and that the tools feed the helpers
+correctly are facts of the running host, taken here from the SDK's documentation and decompiled code.
+
+**Verify** (in an empty Rhino document with a few boxes):
+
+1. **Booleans:** `layer_create name='L'`, move a box onto it, then `layer_delete name='L'
+   deleteObjects='maybe'` answers `Invalid 'deleteObjects' value: 'maybe'. Use true/false, 1/0, or
+   yes/no.`; the layer and the box are still there. `layer_delete name='L' deleteObjects='yes'` deletes both.
+   `rhino_render(action='ground', enabled='maybe')` answers the same way and changes nothing.
+   `gh_document(action='capture_canvas', fit='maybe')` writes no file, and
+   `gh_inspect(action='log', clear='maybe')` leaves the log as it was; both name the argument.
+2. **Deleted and stale ids:** delete a box and keep its id. `bbox` with that id and a live one answers
+   `success: false`, the deleted id in `notFound`, `objectCount: 1` and the box of the live one.
+   `rhino_render(action='material_apply')` with the same two answers `total: 2`, `succeeded: 1`, the
+   deleted id in `notFound`, and the live box has the material. Both with live ids only answer
+   `success: true`. `rhino_render(action='zoom')` with the same two ids fits the view to the live box and
+   answers `success: false`, `objectCount: 1`, the deleted id in `notFound`; with only the deleted id the
+   view does not move.
+3. **Locked object, material_apply:** lock a box and apply a material to it. Record whether Rhino
+   refuses: a refusal answers `success: false` with the id in `failed`, and `success: true` must mean
+   the box has the material.
+4. **Lights:** `light_set intensity=0.5` with a light's id and a box's id answers `success: false`, "1 of 2
+   match no light in the document (see notFound)", and the light changed.
+5. **layer_delete:** put a free, a locked and a hidden box on layer `D`. `layer_delete name='D'
+   deleteObjects='true'` answers `success: false`, the locked and the hidden one in `failed` with the
+   reason, and the layer and all three boxes are still there. Unlock and show them, lock the layer, and
+   repeat: refused again, all three in `failed`. Unlock the layer and repeat: `success: true`,
+   `objectsDeleted: 3`, no layer `D`. Then put the same three kinds of box on a layer `E` and use
+   `deleteObjects='false'`: record whether Rhino moves the locked and the hidden one. Any it refused is
+   in `skipped` with the layer it is really on, and `success` agrees with whether `E` is gone.
+   **Layers below it:** make `P`, `P::Empty` and `P::Full`, with a box on `P` and one on `P::Full`.
+   `layer_delete name='P'`, with `deleteObjects` `'true'` and then `'false'`, answers `success: false` naming
+   `P::Full` (1 object) and nothing has changed. Move that box to a new `P::Empty::Deep`: the same, naming
+   `P::Empty::Deep`. Delete that box, lock `P::Empty`, make `P::Full`
+   the current layer and run it with `'true'`: record whether Rhino deletes the locked layer; the expected
+   reply is `success: true` with all three in `childLayersDeleted`, and the panel shows none. Then confirm
+   the premise by hand: with a box on a child layer, does Rhino itself refuse to delete the parent
+   (`rhinoscriptsyntax.DeleteLayer('P')` in a script answers False)?
+6. **place_image:** place a picture with a `name`, lock it, and place it again with `replace='true'`:
+   `success: true`, `replaced: 0`, the locked one in `notReplaced`, a `note` counting it, two pictures
+   in the scene. Unlock both and repeat: `replaced: 2`, `notReplaced: null`, one picture.
+7. **layer_set on the current layer:** `layer_set visible='false'` on the current layer. If Rhino ignores
+   it: `success: false`, `notApplied: ["visible"]`, `visible: true`, and an error naming the current
+   layer. If Rhino hides it: `modified: ["visible"]`. The Layers panel must agree with the reply. Same
+   with `locked='true'`, and with a color in the same call: the color is in `modified` and did change.
+8. **layer_set, already so and under a hidden parent:** `layer_set visible='true'` on a visible layer
+   answers `alreadySet: ["visible"]`, `modified: []`. Hide a parent layer, then `layer_set visible='true'`
+   on its child, then `visible='false'`: record both replies, then show the parent. The child must be what
+   the `note` of the last reply said it would be.
+9. **Hidden objects:** hide one box, and put another on a hidden layer. `objects` lists both with
+   `visible: false`, and the free ones with `visible: true`. `objects includeHidden='false'` lists neither.
+
+## VRF-043 — rhino-server-smalls Chunk 06 — the listener still accepts and stops promptly; logs name the port
+
+**Status:** pending
+**Added:** 2026-12-22 (rhino-server-smalls)
+**Where to verify:** Rhino 8 + Grasshopper with two Cordyceps components on two ports.
+
+**Why this needs a human:** the delays and the wait's response to a stop are unit-tested host-free
+(`Core/AcceptBackoff`). That the loop in `McpServer.cs` uses them correctly was only read, and a
+failing accept cannot be provoked on demand.
+
+**Verify:**
+
+1. **Port in the log:** send `curl -X POST http://127.0.0.1:<second port>/mcp -H 'Accept: application/json'
+   -d 'not json'`. It answers 400, and `gh_inspect(action='log')` has `Malformed request (port <second port>)`.
+2. **Stop and start:** change one component's `HttpPort` input to a free port and back several times. Each
+   stop is prompt, the old port is free at once, and the server answers on the new one. The log has no `Listener error`.
+
+## VRF-044 — canvas-smalls Chunks 01–11 — bake's layer, a slider's expression, and what a reply says about odd states
+
+**Status:** pending
+**Added:** 2026-12-22 (canvas-smalls)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a throwaway definition saved
+to disk, holding a Circle, a Number Slider (0 to 10, one decimal) and the Cordyceps component.
+
+**Why this needs a human:** the rules and reply shapes are tested without Rhino. What Rhino's layer table,
+Grasshopper's slider and its undo do was read in the decompiled SDK and not run.
+
+**Verify:**
+
+1. **Bake, no layer (#164):** in Rhino, make `Walls::Inner` and set it current.
+   `gh_canvas(action='bake', id='<circle>')` replies `layer: "Walls::Inner"`, and the circle is on it.
+   With `layer='Baked'` (not there yet) it creates that layer and replies `Baked`. The current layer is unchanged.
+2. **Slider expression (#168):** set the slider to 5.
+   `gh_canvas(action='modifier', id='<slider>', expression='x*2')` succeeds with one `undo`. The slider
+   shows the expression in its right-click menu and outputs 10. `get` and `config` with `decimals=1`
+   reply `value` 10, `expression: "x*2"`, `sliderValue` 5; `info` has it under `modifiers`. Ctrl+Z removes
+   it and the output is 5 again. Set it again, then `expression=''` clears it.
+3. **A bound that rounds (#169):** `config` with `max=10.04` replies `max: 10` and no `undo`, and Ctrl+Z
+   undoes the step before it. `max=12` has an `undo`, and Ctrl+Z restores 10. On a slider of type Even
+   from 2 to 4, `max=2` has no `undo`, and nor has it on one of type Integer from 2 to 3.
+4. **Nested groups (#171):** group the Cordyceps component alone, then group that group with the Circle.
+   `group_list` shows the outer group and not the inner. Remake them in the other order, the outer group
+   first: the same.
+5. **Pin (#165, #173):** with a Grasshopper template file set, save and pin a document made from it, close it
+   and make a new one. Any `gh_canvas` call answers `code: "pin_mismatch"`, and `error` says it was never
+   saved and is most likely a new document from the same template. Clear the pin, close every document:
+   if a client still answers, `gh_canvas(action='list')` has `code: "no_document"`.
+6. **Save (#167):** `gh_document(action='save')` to a new path; `info` still shows the document's own
+   `filePath`, and Ctrl+S writes to that file.
+7. **A throwing object (#170, #172), if a plugin that throws is at hand; otherwise record it as not run:**
+   `validate`, `zoom` without an `id`, and `capture_canvas` succeed and name it in `unread`. Run `find` three times: the
+   log has its exception once. Clear the log and run `find` again: it is there again.
+8. **Nothing focused (#166), if it can be arranged:** start a long solve, close every tab but keep the
+   client connected. `gh_inspect(action='connection')` names no focused document.
+
+## VRF-045 — batch Chunks 01-03 — a batch is all or nothing, and matches the single actions (#96)
+
+**Status:** pending
+**Added:** 2026-12-22 (batch)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a saved canvas that has a
+slider nicknamed `W` (0 to 10) feeding a Multiplication nicknamed `M`. Take a snapshot first.
+
+**Why this needs a human:** reading the steps, the names, the limits and the replies are tested. That
+Grasshopper's objects can be built, set and checked before they are in a document, that one undo step
+holds a whole batch, and that the single actions still behave after sharing their code with it, are
+compiled and were read in decompiled Grasshopper. None has run.
+
+**Verify:**
+
+1. **A batch is done:** `gh_canvas(action='batch', timeout=30, steps='[{"action":"add","type":"Number
+   Slider","x":0,"y":300,"max":10,"value":4,"ref":"r"},{"action":"add","type":"Curve/Circle","x":250,"y":300,"ref":"c"},{"action":"connect","from":"r","to":"c.Radius"},{"action":"set","id":"W","value":7},{"action":"move","id":"M","x":400,"y":0},{"action":"group_create","name":"Ring","ids":["r","c"]}]')`.
+   Everything is on the canvas, a circle of radius 4 shows, `W` holds 7, `results` has six entries with
+   real ids, `solve.state` is `completed`.
+2. **One undo step:** press Ctrl+Z once. All six changes are gone. Redo once: all are back, the wire and the group's
+   members included.
+3. **Redo with the target added first:** a batch that adds the circle before the slider, then connects
+   them. Undo, redo: the wire is back.
+4. **Nothing on a mistake:** send step 1's batch with `"type":"Circle"` and `"id":"Wx"`. `success` is
+   false; `failed` has step 1 (`ambiguous_name`, with `matches`) and step 3 (`unknown_object`); `notChecked` has steps 2 and 5. The canvas is unchanged, and Grasshopper's undo list has no new
+   entry.
+5. **Order:** add a slider with ref `s` and `max` 10, set `s` to 8, then set `s` to 3. It holds 3. Then a
+   batch that adds the same slider and sets it to 50 is refused with the range 0 to 10.
+6. **A loop made by the batch alone:** add two Multiplications `a` and `b`, connect `a` to `b.A` and `b`
+   to `a.A`. The second connect is refused, and nothing is added.
+7. **Into an existing object:** a batch that adds a slider and connects it to `M.B`. `M` recomputes. Undo:
+   the wire and the slider are gone and `M`'s other wires are intact.
+8. **Without `timeout`:** the reply has `solve: {state: "scheduled"}` and comes back before a slow
+   definition has solved. With the solver off, `solve.state` is `solver_disabled` and `success` is true.
+9. **A busy batch:** 200 adds in one call. Note how long Rhino is held.
+10. **The single actions still work**, each undone by one Ctrl+Z: `add` a slider with `max` and `value`,
+    and one with `value` outside the range (refused); `move` one object, and one to where it already is
+    (no `undo` in the reply); `group_create` with a colour and members; `move` that group, then the same two
+    as one batch with a ref for the group (both answer alike, neither is refused); `gh_wire` `connect`, a connect
+    that closes a loop (refused), and `validate`; `gh_document(action='recompute')` reports its solve.
+11. **Deleting still works:** add and wire a component, then `delete` it. No error appears in `gh_inspect(action='log')`,
+    and what it fed recomputes.
+12. **Both ends wrong:** a batch with one `connect` step whose `from` names no object and whose `to` names a
+    port `M` does not have. `failed` has two entries for the step, `argument` `from` (`unknown_object`)
+    and `to` (with `availableInputs`). `gh_wire` `connect` with the same ends reports the source alone.
