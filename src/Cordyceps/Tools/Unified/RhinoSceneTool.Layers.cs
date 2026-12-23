@@ -209,7 +209,8 @@ namespace Cordyceps.Tools.Unified
                 var targetLayer = doc.Layers[layerIndex];
                 var layerName = targetLayer.Name;
                 // FindByLayer is documented to return null when no objects are found.
-                var objectsOnLayer = doc.Objects.FindByLayer(targetLayer) ?? Array.Empty<RhinoObject>();
+                var objectsOnLayer = (doc.Objects.FindByLayer(targetLayer) ?? Array.Empty<RhinoObject>())
+                    .Where(obj => !obj.IsDeleted).ToArray();
 
                 // Resolve everything BEFORE mutating anything, so a doomed delete (e.g. the only
                 // layer, or the current layer with nowhere to go) fails cleanly with no side
@@ -233,6 +234,23 @@ namespace Cordyceps.Tools.Unified
                     if (destLayer == null)
                         return ToolHelpers.ErrorResponse(
                             $"Cannot delete layer '{layerName}': no other layer exists to become current or receive its objects. Create another layer first.");
+                }
+
+                // Rhino deletes an object only when nothing holds it. Asked for all of them to go, a
+                // call that would leave some behind is refused while nothing has changed yet.
+                if (deleteObjects)
+                {
+                    var blocked = new List<(Guid Id, string Why)>();
+                    foreach (var obj in objectsOnLayer)
+                    {
+                        var why = LayerReplies.WhyNotDeletable(deletable: obj.IsDeletable, reference: obj.IsReference,
+                            locked: obj.IsLocked, hidden: obj.IsHidden,
+                            layerLocked: targetLayer.IsLocked, layerHidden: !targetLayer.IsVisible);
+                        if (why != null)
+                            blocked.Add((obj.Id, why));
+                    }
+                    if (blocked.Count > 0)
+                        return LayerReplies.DeleteRefused(layerName, blocked, objectsOnLayer.Length);
                 }
 
                 // The current layer can never be deleted — repoint it first (before any object
@@ -276,7 +294,14 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
 
-                return LayerReplies.Deleted(layerName, deleteError, objects, moved: !deleteObjects, destLayer?.FullPath);
+                return LayerReplies.Deleted(layerName, deleteError, objects, moved: !deleteObjects, destLayer?.FullPath, id =>
+                {
+                    var obj = FindLive(doc, id);
+                    if (obj == null)
+                        return null;
+                    var layer = doc.Layers[obj.Attributes.LayerIndex];
+                    return (layer.FullPath, layer.IsDeleted);
+                });
             }));
         }
 

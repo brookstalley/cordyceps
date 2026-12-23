@@ -156,8 +156,10 @@ and up to 50 of their ids are in `notSelectable` (`select`) or `skipped` (`hide`
 `layer_set` reads the layer back: `modified` is what changed, `alreadySet` what already had the
 value, and `notApplied` what Rhino ignored, which makes the reply `success:false`.
 
-`layer_delete` deletes or moves every object on the layer first. If Rhino refuses any, the reply is
-`success:false` with up to 50 of them in `failed`; `layerDeleted` says whether the layer went.
+`layer_delete` succeeds when the layer went. With `deleteObjects=true`, one object Rhino would keep
+(locked, hidden, or on a locked or hidden layer) refuses the call before anything changes, and `failed`
+says which and why. An object Rhino refuses while the call runs is in `skipped` with where it is now,
+and `note` counts them (both lists hold up to 50).
 
 ## Undo Behavior
 

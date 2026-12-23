@@ -193,7 +193,10 @@ namespace Cordyceps.Tools.Unified
             if (validationError != null)
                 return validationError;
 
-            bool clearBool = ToolHelpers.ParseBool(clear, false);
+            var flags = new BoolArguments();
+            bool clearBool = flags.Read("clear", clear) ?? false;
+            if (flags.Error != null)
+                return ToolHelpers.ErrorResponse(flags.Error);
 
             return action.ToLowerInvariant() switch
             {

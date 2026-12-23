@@ -110,7 +110,8 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='layer_delete', name='MyLayer'",
                     Tips = new[] {
                         "deleteObjects=true deletes objects; false moves them to another layer (reported as movedToLayer)",
-                        "Objects Rhino will not delete or move (e.g. locked or hidden) make success:false: up to 50 are listed in failed, and layerDeleted says whether the layer itself went. The objects that were deleted or moved stay so",
+                        "deleteObjects=true with an object on the layer that Rhino would keep (locked, hidden, or on a locked or hidden layer) is refused and changes nothing: up to 50 are in failed, each with the reason",
+                        "success is whether the layer went. An object Rhino refuses while the call runs is in skipped (up to 50) with where it is now, and note counts them",
                         "Deleting the current layer works: another layer is made current first; deleting the only layer fails without changing anything",
                         "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths"
                     }

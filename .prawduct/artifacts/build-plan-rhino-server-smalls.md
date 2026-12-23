@@ -25,10 +25,9 @@ Critic mode: one `cumulative` review at the end; Chunk 07 is `cumulative-final`.
   direction. An argument the tool cannot read is an error that names it, never a default.
 - **Architecture:** the bulk replies stay in one shape, `src/Cordyceps/Core/BulkOutcome.cs`. The
   accepted boolean spellings are written once, in a host-free `Core` file both sides can use.
-- **Out of scope:** the Grasshopper tool classes, `ToolHelpers.cs`, `ObjectResolver.cs` and
-  `GetServerInstructions()` (other tracks); what `McpServer.Stop()` does to connections (#121). The
-  Grasshopper callers of the lenient parser are listed under Chunk 01 for a later track, so #156
-  is closed here for the Rhino tools only.
+- **Out of scope:** the Grasshopper tool classes and `ToolHelpers.cs` beyond their boolean
+  arguments, `ObjectResolver.cs` and `GetServerInstructions()` (other tracks); what
+  `McpServer.Stop()` does to connections (#121).
 - **Inferences** (made by the builder under the owner's 2026-12-22 ruling, for the boundary review
   to show the owner, unless marked as the coordinator's):
   1. (Coordinator.) Unreadable boolean text is an error naming the argument and the accepted
@@ -40,16 +39,23 @@ Critic mode: one `cumulative` review at the end; Chunk 07 is `cumulative-final`.
   3. Every unreadable boolean in a call is named in one error, before the action runs, including one
      the chosen action does not take. Why: the caller fixes them all at once, and garbage is never
      evidence of what was meant.
-  4. The lenient parser (unreadable text takes the default) is left as it is, with its tests, for the
-     three Grasshopper arguments that still use it. Why: it is their contract until they convert.
+  4. (Coordinator.) The three Grasshopper arguments that used the lenient parser (`fit` and
+     `transparent` of `gh_document`, `clear` of `gh_inspect`) refuse unreadable text too, and the
+     lenient parser is gone. Why: #156 asks it of every boolean argument, and a parser that turns a
+     typo into a default would be called again. What it read, true/false and 1/0, reads the same.
   5. `material_apply` keeps `total`, `succeeded` and `material`; `failed` becomes the list of ids and
      `notFound` is added. Why: only the field that was wrong changes type. Breaking.
   6. `bbox` given ids of which some name nothing answers `success: false` with `notFound` and still
      gives the box of the rest. Why: the contract says a per-id action fails when any id failed, and
      a box that silently covers fewer objects than asked is the defect. Breaking.
-  7. `layer_delete` names a layer, not objects, so at most 50 refused objects are listed, in `failed`.
-     The call fails when any object was refused, also if the layer itself went. Why: the caller asked
-     for the objects to be deleted or moved too, so "done" would be untrue.
+  7. (Coordinator.) A call fails on what the caller named, and `layer_delete` names the layer; the
+     objects on it are a consequence, like the matches of a filter. So the call succeeds when the
+     layer went, and an object Rhino refused is in `skipped` with where it is now, counted in `note`.
+     But with `deleteObjects=true` the refusals are known beforehand (fact 4), so an object Rhino
+     would keep refuses the whole call before anything changes, named in `failed` with the reason.
+     Why: deleting the layer and leaving some of its objects elsewhere is not what was asked. A move
+     is not refused beforehand, because nothing documents which moves Rhino refuses. Both lists hold
+     at most 50, with the full count in the text. Breaking.
   8. `place_image` with `replace=true` names the old pictures by name, not id, so one Rhino will not
      delete is skipped, listed in `notReplaced`, counted in `note`, and the call succeeds, as the
      other calls made by filter do.
@@ -67,7 +73,9 @@ Critic mode: one `cumulative` review at the end; Chunk 07 is `cumulative-final`.
   docs and decompiled code; the installed 8.38.26343 agrees where checked):
   1. `ObjectTable.FindId`: "Deleted objects cannot be found by id." So a deleted object did not reach
      `bbox` (#153) or `material_apply` (#157) if the documentation holds: it was skipped as a missing
-     id is. What is wrong there is that the skip was silent. The lookup keeps its `IsDeleted` check.
+     id is. What is wrong there is that the skip was silent. It is the only lookup by id in both
+     actions, and the lookup they now share also checks `IsDeleted`. `objects` enumerates with
+     `DeletedObjects` unset and checks it too.
   2. `ObjectTable.GetEnumerator()` uses a default `ObjectEnumeratorSettings`, whose state is
      `normal_or_locked_objects`. Hidden objects, and objects on hidden layers, are never returned, so
      #155 is real.
@@ -75,8 +83,10 @@ Critic mode: one `cumulative` review at the end; Chunk 07 is `cumulative-final`.
      the copy is kept, so reading the same `Layer` back gives the requested value. The reply must read
      the layer from the table again (#154), and each setting needs a fresh `Layer`, or a refused one
      is committed again with the next.
-  4. `ObjectTable.Delete(obj, quiet)` does not delete objects that are locked, hidden, or on a locked
-     or hidden layer (the documentation of `ignoreModes`).
+  4. `ObjectTable.Delete(obj, quiet)` passes `ignoreModes: false`, documented as "objects that are
+     locked, hidden, or on locked or hidden layers are not deleted". `RhinoObject.IsDeletable` and
+     `IsReference` name the other objects that cannot be deleted. `ModifyAttributes` documents no such
+     rule. `LayerTable.Delete` is documented to fail for a layer with active geometry on it.
   5. `LightTable.FindId` returns null for a deleted light and for an object that is not a light.
 - **Level:** High for the decisions and replies; Medium for what Rhino refuses in practice, which only
   a live run shows.
@@ -103,12 +113,13 @@ Critic mode: one `cumulative` review at the end; Chunk 07 is `cumulative-final`.
   `src/Cordyceps/Tools/Unified/RhinoRenderTool.Settings.cs` and
   `src/Cordyceps/Tools/Unified/RhinoRenderTool.Lights.cs`: every boolean argument is read through it
   before the action runs.
-- Left for a later track, all in files this one may not edit: `fit` (`capture_canvas`) and
-  `transparent` (`capture_viewport`) in `src/Cordyceps/Tools/Unified/GhDocumentTool.cs`, and `clear`
-  (`log`) in `src/Cordyceps/Tools/Unified/GhInspectTool.cs`.
+- `src/Cordyceps/Tools/Unified/GhDocumentTool.cs` (`fit`, `transparent`) and
+  `src/Cordyceps/Tools/Unified/GhInspectTool.cs` (`clear`): the same. The lenient parser is removed.
+- The other error texts that list the spellings take them from the same constant.
 
-Done when: the tests and the Release build pass, no Rhino tool file calls the lenient parser or
-`bool.TryParse`, and the live check is written under "Held for the wave records commit".
+Done when: the tests and the Release build pass, a test over the tools' source shows every boolean
+argument read strictly and refused before the action runs, and the live check is written under "Held for
+the wave records commit".
 
 ### Chunk 02: material_apply, bbox and the light actions report ids truthfully
 
@@ -131,7 +142,8 @@ Done when:
 
 - `src/Cordyceps/Core/BulkOutcome.cs`: the capped list and the counts are readable, so a reply that is
   not a plain bulk reply can use them.
-- new `src/Cordyceps/Core/LayerReplies.cs`, host-free, linked and tested: the `layer_delete` reply.
+- new `src/Cordyceps/Core/LayerReplies.cs`, host-free, linked and tested: what keeps an object
+  from being deleted, and the `layer_delete` replies.
 - `src/Cordyceps/Tools/Unified/RhinoSceneTool.Layers.cs` and
   `src/Cordyceps/Tools/Unified/RhinoSceneTool.PlaceImage.cs`; the old pictures are chosen before the
   new one is added.
@@ -191,17 +203,24 @@ The coordinator decided on 2026-12-22 that `CHANGELOG.md` and `.prawduct/operato
 written in one records commit per wave, because several PRs appending to the same place collide at merge.
 The text below is applied there. Each chunk adds its own as it is built.
 
-VRF-035 step 1 also needs amending there: `visible='maybe'` now answers `Invalid 'visible' value: 'maybe'. Use
-true/false, 1/0, or yes/no.`, and its question about `modified` is answered by the first entry below.
+### Amended step for VRF-035 in `.prawduct/operator-verification.md`
+
+Step 1 of VRF-035 quotes an error text this plan changed, and its question about `modified` is asked by
+step 7 of the first entry below. It is replaced with:
+
+1. **layer_set refuses whole:** `layer_create name='L' color='#000000'`, then `rhino_scene(action='layer_set',
+   name='L', color='#FF0000', visible='maybe')` answers `Invalid 'visible' value: 'maybe'. Use true/false, 1/0,
+   or yes/no.`; `layers` shows `L` still black. Same with `locked='maybe'`, which names `locked`.
 
 ### CHANGELOG, under `[Unreleased]`
 
 **Changed**
 
-- **Breaking: a Rhino boolean argument that cannot be read is an error** - `rhino_scene` and `rhino_render` read `maybe`, `on` or a typo as the argument's default, so `layer_delete deleteObjects='maybe'` went ahead with a value nobody chose. Every boolean argument of both tools now takes `true`/`false`, `1`/`0` or `yes`/`no` (any case); anything else answers `Invalid 'deleteObjects' value: 'maybe'. Use true/false, 1/0, or yes/no.` and nothing changes. `yes` and `no` now mean what they say where they used to give the default, and `layer_set` takes them and `1`/`0`, which it refused. An empty string or `null` still means "not given" ([#156](https://github.com/brookstalley/cordyceps/issues/156)).
+- **Breaking: a boolean argument that cannot be read is an error** - `rhino_scene`, `rhino_render`, `gh_document` (`fit`, `transparent`) and `gh_inspect` (`clear`) read `maybe`, `on` or a typo as the argument's default, so `layer_delete deleteObjects='maybe'` went ahead with a value nobody chose. Every boolean argument of these tools now takes `true`/`false`, `1`/`0` or `yes`/`no` (any case); anything else answers `Invalid 'deleteObjects' value: 'maybe'. Use true/false, 1/0, or yes/no.` and nothing changes. `yes` and `no` now mean what they say where they used to give the default, and `layer_set` takes them and `1`/`0`, which it refused. An empty string or `null` still means "not given" ([#156](https://github.com/brookstalley/cordyceps/issues/156)).
 - **Breaking: `material_apply` lists ids instead of counting failures** - `failed` was a number. It is now the list of objects Rhino refused to change (`<id>: Rhino refused the change`), null when there are none, and ids that name nothing are in the new `notFound`. A failed call also carries an `error`, `material` is left out when nothing was changed, and a repeated id counts once in `total` and `succeeded` ([#157](https://github.com/brookstalley/cordyceps/issues/157)).
 - **Breaking: `bbox` fails when it could not measure every id** - Ids that name nothing were skipped without a word, so the box could cover fewer objects than asked. They are now in `notFound`, objects with no valid box are in `failed`, and either makes the reply `success: false` with an `error`; `min`, `max`, `center` and `size` still describe the `objectCount` objects that were measured. An empty `ids` list is an error ([#153](https://github.com/brookstalley/cordyceps/issues/153)).
-- **Breaking: `layer_delete` fails when an object on the layer was left behind** - Objects Rhino would not delete or move (locked, hidden, or on such a layer) were only missing from the count. Up to 50 are now listed in `failed`, the `error` says how many there were, and the reply is `success: false` even when the layer itself went; `layerDeleted` says whether it did ([#158](https://github.com/brookstalley/cordyceps/issues/158)).
+- **Breaking: `layer_delete deleteObjects=true` is refused when an object on the layer cannot be deleted** - It deleted the objects it could, left the locked and hidden ones, and did not say which. When Rhino would keep any object on the layer (locked, hidden, or on a locked or hidden layer), the call is now refused before anything changes, with up to 50 of them in `failed` and the reason for each. Unlock and show them, then repeat ([#158](https://github.com/brookstalley/cordyceps/issues/158)).
+- **`layer_delete` says where an object it could not move is** - Objects Rhino refused were only missing from the count. `success` still means the layer went; up to 50 refused objects are now in `skipped`, each with the layer it is on, and `note` counts them ([#158](https://github.com/brookstalley/cordyceps/issues/158)).
 - **Breaking: `layer_set` reports what the layer became** - `modified` listed every setting given, also one Rhino ignored, such as hiding the current layer. It now lists only what changed. `alreadySet` lists what already had that value, and `notApplied` what Rhino ignored, which makes the reply `success: false` with an `error`. `color`, `visible` and `locked` are read back from the document ([#154](https://github.com/brookstalley/cordyceps/issues/154)).
 - **Breaking: `light_set` and `light_delete` say an id matches no light** - When some ids were wrong the error said they "do not exist in the document", which is untrue of an object that is not a light. It now says "N of M match no light in the document (see notFound)" ([#160](https://github.com/brookstalley/cordyceps/issues/160)).
 
@@ -232,6 +251,8 @@ correctly are facts of the running host, taken here from the SDK's documentation
    deleteObjects='maybe'` answers `Invalid 'deleteObjects' value: 'maybe'. Use true/false, 1/0, or
    yes/no.`; the layer and the box are still there. `layer_delete name='L' deleteObjects='yes'` deletes both.
    `rhino_render(action='ground', enabled='maybe')` answers the same way and changes nothing.
+   `gh_document(action='capture_canvas', fit='maybe')` writes no file, and
+   `gh_inspect(action='log', clear='maybe')` leaves the log as it was; both name the argument.
 2. **Deleted and stale ids:** delete a box and keep its id. `bbox` with that id and a live one answers
    `success: false`, the deleted id in `notFound`, `objectCount: 1` and the box of the live one.
    `rhino_render(action='material_apply')` with the same two answers `total: 2`, `succeeded: 1`, the
@@ -243,9 +264,12 @@ correctly are facts of the running host, taken here from the SDK's documentation
 4. **Lights:** `light_set intensity=0.5` with a light's id and a box's id answers `success: false`, "1 of 2
    match no light in the document (see notFound)", and the light changed.
 5. **layer_delete:** put a free, a locked and a hidden box on layer `D`. `layer_delete name='D'
-   deleteObjects='true'`: `objectsDeleted: 1`, both others in `failed`, `success: false`. Record
-   `layerDeleted` and what became of the two boxes. Repeat on a layer `E` with `deleteObjects='false'`:
-   record whether Rhino moves the locked and the hidden one; any it refused is in `failed`.
+   deleteObjects='true'` answers `success: false`, the locked and the hidden one in `failed` with the
+   reason, and the layer and all three boxes are still there. Unlock and show them, lock the layer, and
+   repeat: refused again, all three in `failed`. Unlock the layer and repeat: `success: true`,
+   `objectsDeleted: 3`, no layer `D`. Then put the same three kinds of box on a layer `E` and use
+   `deleteObjects='false'`: record whether Rhino moves the locked and the hidden one. Any it refused is
+   in `skipped` with the layer it is really on, and `success` agrees with whether `E` is gone.
 6. **place_image:** place a picture with a `name`, lock it, and place it again with `replace='true'`:
    `success: true`, `replaced: 0`, the locked one in `notReplaced`, a `note` counting it, two pictures
    in the scene. Unlock both and repeat: `replaced: 2`, `notReplaced: null`, one picture.

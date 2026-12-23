@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using Newtonsoft.Json;
 
 namespace Cordyceps.Core
@@ -90,40 +91,93 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// The <c>layer_delete</c> reply. The call did what was asked only when the layer went and
-        /// every object on it was deleted or moved, so an object Rhino refused fails it whatever
-        /// became of the layer. The caller named a layer, not objects, so the refused ones are
-        /// listed up to <see cref="BulkOutcome.MaxListedSkips"/> and counted in the error.
+        /// Why Rhino is sure to refuse to delete an object, or null when nothing about it says so.
+        /// RhinoCommon documents each of these for <c>ObjectTable.Delete</c>, <c>IsDeletable</c> and
+        /// <c>IsReference</c>, so <c>layer_delete deleteObjects=true</c> asks before it changes anything.
+        /// </summary>
+        public static string WhyNotDeletable(bool deletable, bool reference, bool locked, bool hidden,
+            bool layerLocked, bool layerHidden)
+        {
+            if (reference) return "it belongs to a linked model";
+            if (!deletable) return "Rhino does not let this object be deleted";
+            if (layerLocked) return "its layer is locked";
+            if (layerHidden) return "its layer is hidden";
+            if (locked) return "it is locked";
+            if (hidden) return "it is hidden";
+            return null;
+        }
+
+        /// <summary>
+        /// The refusal of a <c>layer_delete deleteObjects=true</c> whose objects cannot all be deleted.
+        /// Deleting the rest would not be what was asked, so nothing is.
         /// </summary>
         /// <param name="layerName">The layer's short name.</param>
-        /// <param name="deleteError">Why Rhino kept the layer, as a full sentence; null when it was deleted.</param>
+        /// <param name="blocked">The objects Rhino would keep, each with its <see cref="WhyNotDeletable"/>.</param>
+        /// <param name="onLayer">How many objects are on the layer.</param>
+        public static string DeleteRefused(string layerName, IReadOnlyList<(Guid Id, string Why)> blocked, int onLayer)
+        {
+            if (blocked == null) throw new ArgumentNullException(nameof(blocked));
+            var listed = blocked.Count > BulkOutcome.MaxListedSkips ? $"the first {BulkOutcome.MaxListedSkips} are listed in failed" : "see failed";
+            return DeleteReply(
+                error: $"Layer '{layerName}' was not deleted and nothing was changed: Rhino would not delete {blocked.Count} of the {onLayer} objects on it ({listed}). "
+                    + "Unlock and show what is locked or hidden, then repeat the call",
+                layerDeleted: false, layerName, objectsDeleted: 0, objectsMoved: 0, movedToLayer: null,
+                failed: blocked.Take(BulkOutcome.MaxListedSkips).Select(b => $"{b.Id}: {b.Why}").ToList(),
+                skipped: null, note: null);
+        }
+
+        /// <summary>
+        /// The <c>layer_delete</c> reply once it has run. The caller named the layer, so the call did
+        /// what was asked when the layer went. An object on it that Rhino refused to delete or move is
+        /// a consequence, like a match of a filter: it is counted in <c>note</c> and listed in
+        /// <c>skipped</c>, up to <see cref="BulkOutcome.MaxListedSkips"/>, with where it is now.
+        /// </summary>
+        /// <param name="layerName">The layer's short name.</param>
+        /// <param name="deleteError">Why Rhino kept the layer; null when it was deleted.</param>
         /// <param name="objects">
         /// What happened to the objects on the layer, under <see cref="BulkAction.LayerObjectsDelete"/>
         /// or <see cref="BulkAction.LayerObjectsMove"/>.
         /// </param>
         /// <param name="moved">Whether the objects were moved rather than deleted.</param>
         /// <param name="destination">The full path of the layer objects were moved to; null when none was needed.</param>
-        public static string Deleted(string layerName, string deleteError, BulkOutcome objects, bool moved, string destination)
+        /// <param name="whereNow">
+        /// The full path of the layer a refused object is on after the call, and whether that layer is
+        /// deleted; null when the document no longer has the object.
+        /// </param>
+        public static string Deleted(string layerName, string deleteError, BulkOutcome objects, bool moved, string destination,
+            Func<Guid, (string Layer, bool Deleted)?> whereNow)
         {
             if (objects == null) throw new ArgumentNullException(nameof(objects));
+            if (whereNow == null) throw new ArgumentNullException(nameof(whereNow));
 
-            string error = deleteError;
-            if (objects.Note != null)
-                error = deleteError == null
-                    ? $"Layer '{layerName}' was deleted, but {objects.Note}"
-                    : $"{deleteError} {objects.Note}";
+            string Place(Guid id) => whereNow(id) is not { } place ? "no longer in the document"
+                : place.Deleted ? $"still on the deleted layer '{place.Layer}'"
+                : $"on layer '{place.Layer}'";
 
-            return JsonConvert.SerializeObject(new
+            return DeleteReply(deleteError, layerDeleted: deleteError == null, layerName,
+                objectsDeleted: moved ? 0 : objects.DoneCount,
+                objectsMoved: moved ? objects.DoneCount : 0,
+                movedToLayer: moved && objects.ChangedAny ? destination : null,
+                failed: null,
+                skipped: objects.Refused.Count == 0 ? null
+                    : objects.Refused.Take(BulkOutcome.MaxListedSkips).Select(id => $"{id}: {Place(id)}").ToList(),
+                note: objects.Note);
+        }
+
+        private static string DeleteReply(string error, bool layerDeleted, string layerName, int objectsDeleted,
+            int objectsMoved, string movedToLayer, List<string> failed, List<string> skipped, string note) =>
+            JsonConvert.SerializeObject(new
             {
                 success = error == null,
-                layerDeleted = deleteError == null,
+                layerDeleted,
                 layerName,
-                objectsDeleted = moved ? 0 : objects.DoneCount,
-                objectsMoved = moved ? objects.DoneCount : 0,
-                movedToLayer = moved && objects.ChangedAny ? destination : null,
-                failed = objects.Skipped,
+                objectsDeleted,
+                objectsMoved,
+                movedToLayer,
+                failed,
+                skipped,
+                note,
                 error
             });
-        }
     }
 }

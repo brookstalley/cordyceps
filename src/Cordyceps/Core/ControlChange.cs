@@ -211,7 +211,7 @@ namespace Cordyceps.Core
                     // Strict, like 'enabled': an unrecognised word is an error, never read as false.
                     if (!ParseHelpers.TryParseBool(value, out bool on))
                     {
-                        error = $"Invalid toggle value: '{value}'. Use true/false, 1/0, or yes/no.";
+                        error = $"Invalid toggle value: '{value}'. Use {BoolArguments.Spellings}.";
                         return false;
                     }
                     target = ControlState.OfToggle(on);

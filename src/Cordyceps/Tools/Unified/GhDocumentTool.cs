@@ -232,6 +232,7 @@ namespace Cordyceps.Tools.Unified
                 "IMPORTANT: Disable solver before bulk operations with action='solver', enabled=false",
                 "Re-enable solver when done with action='solver', enabled=true",
                 "Capture supports .png, .jpg, .bmp formats",
+                "fit and transparent take true/false, 1/0 or yes/no; anything else is an error naming the argument, and nothing is captured",
                 "Undo: clear is one Grasshopper undo step a human reverts with Ctrl+Z; solver, sweep, revert and the capture actions record none. undo and redo are not callable by agents: snapshot and revert are the agent-side restore"
             }
         };
@@ -268,10 +269,6 @@ namespace Cordyceps.Tools.Unified
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
 
-            // Parse capture parameters
-            bool fitBool = ToolHelpers.ParseBool(fit, true);
-            bool transparentBool = ToolHelpers.ParseBool(transparent, false);
-
             var providedParams = UnifiedToolHelpers.BuildParams(
                 ("path", path),
                 ("enabled", enabled),
@@ -302,13 +299,20 @@ namespace Cordyceps.Tools.Unified
             if (misplacedId != null)
                 return ToolHelpers.ErrorResponse(misplacedId);
 
+            // Read before anything runs, so one that cannot be read refuses the call.
+            var flags = new BoolArguments();
+            bool fitBool = flags.Read("fit", fit) ?? true;
+            bool transparentBool = flags.Read("transparent", transparent) ?? false;
+            if (flags.Error != null)
+                return ToolHelpers.ErrorResponse(flags.Error);
+
             // Parse enabled strictly for solver ('enabled' is required for it): an unrecognized
             // string must be a validation error, not silently coerced to false.
             bool enabledBool = true;
             if (string.Equals(action, "solver", StringComparison.OrdinalIgnoreCase))
             {
                 if (!ToolHelpers.TryParseBool(enabled, out enabledBool))
-                    return ToolHelpers.ErrorResponse($"Invalid 'enabled' value: '{enabled}'. Use true/false, 1/0, or yes/no.");
+                    return ToolHelpers.ErrorResponse($"Invalid 'enabled' value: '{enabled}'. Use {BoolArguments.Spellings}.");
             }
 
             // Validated before anything touches the document: an out-of-range or non-numeric

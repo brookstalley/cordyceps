@@ -16,8 +16,6 @@ public class LayerRepliesTests
     private static readonly Guid A = new("11111111-1111-1111-1111-111111111111");
     private static readonly Guid B = new("22222222-2222-2222-2222-222222222222");
 
-    private const string RefusedB = "\"22222222-2222-2222-2222-222222222222: Rhino refused the change\"";
-
     private static BulkOutcome Objects(BulkAction action, params (Guid Id, BulkStep Step)[] steps)
     {
         var outcome = new BulkOutcome(action);
@@ -27,13 +25,16 @@ public class LayerRepliesTests
 
     // ---- layer_delete ----
 
+    private static (string Layer, bool Deleted)? NotAsked(Guid id) =>
+        throw new InvalidOperationException("only a refused object is looked up again");
+
     [Fact]
     public void Deleted_EveryObjectMoved_Succeeds()
     {
         Assert.Equal(
             "{\"success\":true,\"layerDeleted\":true,\"layerName\":\"L\",\"objectsDeleted\":0,\"objectsMoved\":2,"
-                + "\"movedToLayer\":\"P::Q\",\"failed\":null,\"error\":null}",
-            LayerReplies.Deleted("L", null, Objects(BulkAction.LayerObjectsMove, (A, BulkStep.Done), (B, BulkStep.Done)), true, "P::Q"));
+                + "\"movedToLayer\":\"P::Q\",\"failed\":null,\"skipped\":null,\"note\":null,\"error\":null}",
+            LayerReplies.Deleted("L", null, Objects(BulkAction.LayerObjectsMove, (A, BulkStep.Done), (B, BulkStep.Done)), true, "P::Q", NotAsked));
     }
 
     [Fact]
@@ -41,39 +42,43 @@ public class LayerRepliesTests
     {
         Assert.Equal(
             "{\"success\":true,\"layerDeleted\":true,\"layerName\":\"L\",\"objectsDeleted\":0,\"objectsMoved\":0,"
-                + "\"movedToLayer\":null,\"failed\":null,\"error\":null}",
-            LayerReplies.Deleted("L", null, Objects(BulkAction.LayerObjectsMove), true, "P::Q"));
+                + "\"movedToLayer\":null,\"failed\":null,\"skipped\":null,\"note\":null,\"error\":null}",
+            LayerReplies.Deleted("L", null, Objects(BulkAction.LayerObjectsMove), true, "P::Q", NotAsked));
     }
 
     [Fact]
-    public void Deleted_ARefusedObjectKeepsTheLayer_IsListedAndExplained()
+    public void Deleted_TheLayerWentButAnObjectWasRefused_Succeeds_AndSaysWhereTheObjectIs()
     {
         Assert.Equal(
-            "{\"success\":false,\"layerDeleted\":false,\"layerName\":\"L\",\"objectsDeleted\":1,\"objectsMoved\":0,"
-                + "\"movedToLayer\":null,\"failed\":[" + RefusedB + "],\"error\":\"Failed to delete layer 'L': it still contains objects. "
-                + "1 of 2 objects on it were not deleted: Rhino refused, as it does for objects that are locked, hidden, or on a locked or hidden layer\"}",
+            "{\"success\":true,\"layerDeleted\":true,\"layerName\":\"L\",\"objectsDeleted\":0,\"objectsMoved\":1,"
+                + "\"movedToLayer\":\"Q\",\"failed\":null,\"skipped\":[\"" + B + ": on layer 'P::R'\"],"
+                + "\"note\":\"Rhino refused to move 1 of 2 objects on the layer; skipped says where each is now\",\"error\":null}",
+            LayerReplies.Deleted("L", null, Objects(BulkAction.LayerObjectsMove, (A, BulkStep.Done), (B, BulkStep.Refused)), true, "Q",
+                _ => ("P::R", false)));
+    }
+
+    [Fact]
+    public void Deleted_ARefusedObjectThatWentWithTheLayer_IsSaidToBeGoneOrOnTheDeletedLayer()
+    {
+        var reply = JObject.Parse(LayerReplies.Deleted("L", null,
+            Objects(BulkAction.LayerObjectsDelete, (A, BulkStep.Refused), (B, BulkStep.Refused)), false, null,
+            id => id == A ? null : ("L", true)));
+
+        Assert.True((bool)reply["success"]);
+        Assert.Equal(new[] { $"{A}: no longer in the document", $"{B}: still on the deleted layer 'L'" }, reply["skipped"].Values<string>());
+        Assert.Equal("Rhino refused to delete 2 of 2 objects on the layer; skipped says where each is now", (string)reply["note"]);
+    }
+
+    [Fact]
+    public void Deleted_TheLayerWasKept_Fails_AndStillSaysWhatHappenedToTheObjects()
+    {
+        Assert.Equal(
+            "{\"success\":false,\"layerDeleted\":false,\"layerName\":\"L\",\"objectsDeleted\":0,\"objectsMoved\":1,"
+                + "\"movedToLayer\":\"Q\",\"failed\":null,\"skipped\":[\"" + B + ": on layer 'L'\"],"
+                + "\"note\":\"Rhino refused to move 1 of 2 objects on the layer; skipped says where each is now\","
+                + "\"error\":\"Failed to delete layer 'L': it still contains objects.\"}",
             LayerReplies.Deleted("L", "Failed to delete layer 'L': it still contains objects.",
-                Objects(BulkAction.LayerObjectsDelete, (A, BulkStep.Done), (B, BulkStep.Refused)), false, null));
-    }
-
-    [Fact]
-    public void Deleted_TheLayerWentButAnObjectWasNotMoved_IsAFailure()
-    {
-        Assert.Equal(
-            "{\"success\":false,\"layerDeleted\":true,\"layerName\":\"L\",\"objectsDeleted\":0,\"objectsMoved\":1,"
-                + "\"movedToLayer\":\"Q\",\"failed\":[" + RefusedB + "],\"error\":\"Layer 'L' was deleted, but "
-                + "1 of 2 objects on it were not moved: Rhino refused the change\"}",
-            LayerReplies.Deleted("L", null, Objects(BulkAction.LayerObjectsMove, (A, BulkStep.Done), (B, BulkStep.Refused)), true, "Q"));
-    }
-
-    [Fact]
-    public void Deleted_TheLayerIsKeptForAnotherReason_SaysOnlyThat()
-    {
-        var reply = JObject.Parse(LayerReplies.Deleted("L", "Failed to delete layer 'L': it is still the current layer.",
-            Objects(BulkAction.LayerObjectsDelete, (A, BulkStep.Done)), false, null));
-        Assert.False((bool)reply["success"]);
-        Assert.Equal("Failed to delete layer 'L': it is still the current layer.", (string)reply["error"]);
-        Assert.Equal(JTokenType.Null, reply["failed"].Type);
+                Objects(BulkAction.LayerObjectsMove, (A, BulkStep.Done), (B, BulkStep.Refused)), true, "Q", _ => ("L", false)));
     }
 
     [Fact]
@@ -83,13 +88,58 @@ public class LayerRepliesTests
         var objects = new BulkOutcome(BulkAction.LayerObjectsMove);
         objects.Apply(ids, _ => BulkStep.Refused);
 
-        var reply = JObject.Parse(LayerReplies.Deleted("L", "Failed.", objects, true, "Q"));
+        var reply = JObject.Parse(LayerReplies.Deleted("L", "Failed.", objects, true, "Q", _ => ("L", false)));
+
+        Assert.Equal(50, reply["skipped"].Count());
+        Assert.Equal(
+            "Rhino refused to move 51 of 51 objects on the layer; skipped says where each is now (the first 50 are listed in skipped)",
+            (string)reply["note"]);
+        Assert.Equal(JTokenType.Null, reply["movedToLayer"].Type);
+    }
+
+    [Fact]
+    public void DeleteRefused_NamesEachObjectAndWhy_AndThatNothingChanged()
+    {
+        Assert.Equal(
+            "{\"success\":false,\"layerDeleted\":false,\"layerName\":\"L\",\"objectsDeleted\":0,\"objectsMoved\":0,"
+                + "\"movedToLayer\":null,\"failed\":[\"" + A + ": it is locked\",\"" + B + ": it is hidden\"],\"skipped\":null,\"note\":null,"
+                + "\"error\":\"Layer 'L' was not deleted and nothing was changed: Rhino would not delete 2 of the 3 objects on it (see failed). "
+                + "Unlock and show what is locked or hidden, then repeat the call\"}",
+            LayerReplies.DeleteRefused("L", new[] { (A, "it is locked"), (B, "it is hidden") }, 3));
+    }
+
+    [Fact]
+    public void DeleteRefused_ListsAtMostFifty_AndCountsThemAll()
+    {
+        var blocked = Enumerable.Range(0, BulkOutcome.MaxListedSkips + 1).Select(_ => (Guid.NewGuid(), "it is locked")).ToList();
+
+        var reply = JObject.Parse(LayerReplies.DeleteRefused("L", blocked, 60));
 
         Assert.Equal(50, reply["failed"].Count());
-        Assert.Equal(
-            "Failed. 51 of 51 objects on it were not moved: Rhino refused the change (the first 50 are listed in failed)",
-            (string)reply["error"]);
-        Assert.Equal(JTokenType.Null, reply["movedToLayer"].Type);
+        Assert.Contains("51 of the 60 objects on it (the first 50 are listed in failed)", (string)reply["error"]);
+    }
+
+    [Fact]
+    public void WhyNotDeletable_AnObjectNothingHolds_IsDeletable()
+    {
+        Assert.Null(LayerReplies.WhyNotDeletable(deletable: true, reference: false, locked: false, hidden: false, layerLocked: false, layerHidden: false));
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false, false, false, "Rhino does not let this object be deleted")]
+    [InlineData(true, true, false, false, false, false, "it belongs to a linked model")]
+    [InlineData(true, false, true, false, false, false, "it is locked")]
+    [InlineData(true, false, false, true, false, false, "it is hidden")]
+    [InlineData(true, false, false, false, true, false, "its layer is locked")]
+    [InlineData(true, false, false, false, false, true, "its layer is hidden")]
+    // What cannot be put right comes first, then the layer, which holds every object on it.
+    [InlineData(false, true, true, false, true, false, "it belongs to a linked model")]
+    [InlineData(false, false, true, false, true, false, "Rhino does not let this object be deleted")]
+    [InlineData(true, false, true, false, true, false, "its layer is locked")]
+    public void WhyNotDeletable_NamesWhatHoldsTheObject(bool deletable, bool reference, bool locked, bool hidden,
+        bool layerLocked, bool layerHidden, string why)
+    {
+        Assert.Equal(why, LayerReplies.WhyNotDeletable(deletable, reference, locked, hidden, layerLocked, layerHidden));
     }
 
     // ---- layer_set ----

@@ -46,6 +46,28 @@ public class BoolArgumentsTests
         Assert.Equal($"Invalid 'deleteObjects' value: '{text}'. Use true/false, 1/0, or yes/no.", flags.Error);
     }
 
+    // The framework's own spellings and 1/0 have always been accepted, with these results.
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("True", true)]
+    [InlineData("TRUE", true)]
+    [InlineData("tRuE", true)]
+    [InlineData(" true ", true)]
+    [InlineData("\ttrue\n", true)]
+    [InlineData("false", false)]
+    [InlineData("False", false)]
+    [InlineData("FALSE", false)]
+    [InlineData(" false ", false)]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    public void WhatTheFrameworkReads_AndOneAndZero_ReadTheSameHere(string text, bool expected)
+    {
+        if (bool.TryParse(text, out var framework))
+            Assert.Equal(expected, framework);
+        Assert.True(BoolArguments.TryParse(text, out var value));
+        Assert.Equal(expected, value);
+    }
+
     [Fact]
     public void EveryUnreadableArgument_IsNamedInOneError_AndAReadableOneAfterItDoesNotClearIt()
     {

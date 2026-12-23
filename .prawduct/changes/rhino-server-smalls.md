@@ -14,10 +14,11 @@ which of several servers they came from, and a testing guide that was wrong abou
 
 ### Chunk 01: refuse a boolean argument that cannot be read (#156)
 **Breaking.** `Core/BoolArguments.cs` holds the accepted spellings and one reader, which names every
-unreadable boolean of a call in one error. `rhino_scene` and `rhino_render` read all their booleans
-through it before the action runs. The strict `TryParseBool` forwards to it with the same spellings. The
-lenient `ParseBool` is unchanged and still serves three Grasshopper arguments: `fit` and `transparent` in
-`GhDocumentTool.cs` and `clear` in `GhInspectTool.cs`, files another track owned in this wave.
+unreadable boolean of a call in one error. `rhino_scene`, `rhino_render`, `gh_document` (`fit`,
+`transparent`) and `gh_inspect` (`clear`) read their booleans through it before the action runs. The strict
+`TryParseBool` forwards to it with the same spellings, and every error that lists the spellings takes them
+from it. The lenient `ParseBool` has no caller left and is removed; what it read, true/false and 1/0, reads
+the same.
 
 ### Chunk 02: material_apply, bbox and the light actions report ids truthfully (#157, #153, #160)
 **Breaking.** `material_apply` and `bbox` answer through `Core/BulkOutcome.cs`, like their siblings. A
@@ -27,7 +28,9 @@ documented not to find deleted objects, so by the documentation they were skippe
 the defect was the silence. Both actions now also check for a deleted object themselves.
 
 ### Chunk 03: layer_delete and place_image name what Rhino refused (#158, #159)
-**Breaking** for `layer_delete`. `Core/LayerReplies.cs` composes its reply. `place_image` picks the old
+**Breaking** for `layer_delete`. `Core/LayerReplies.cs` decides what keeps an object from being deleted
+and composes the replies: with `deleteObjects=true` such an object refuses the call before anything
+changes, and otherwise the call succeeds when the layer went. `place_image` picks the old
 pictures before it adds the new one and still deletes them after.
 
 ### Chunk 04: layer_set reports what the layer really became (#154)
@@ -46,19 +49,23 @@ handled names the port.
 ### Chunk 07: the testing guide says what a missing parameter returns (#163)
 Documentation only.
 
-**Tests:** new `BoolArgumentsTests`, `LayerRepliesTests` and `AcceptBackoffTests`; `BulkOutcomeTests`
+**Tests:** new `BoolArgumentsTests`, `LayerRepliesTests` and `AcceptBackoffTests`, and
+`BooleanArgumentGuardTests`, which reads the tools' source because no test can call them; `BulkOutcomeTests`
 gains the new actions. Two contracts changed on purpose. In `LayerInputsTests`, `1` for `locked` is now
 accepted, so the refusal case uses `2`, and the error texts are the new ones. In `BulkOutcomeTests`, the
-partial-failure text of `light_set` and `light_delete` is the new one. No test was removed.
+partial-failure text of `light_set` and `light_delete` is the new one. `ParseBool_Lenient` went with the
+parser it tested; `BoolArgumentsTests` holds what that parser read to the same results.
 
-**Decisions** (inferred by the builder under the owner's 2026-12-22 ruling, except the first, which is
-the coordinator's; the reasons are in the plan's Goals):
-- Unreadable boolean text is an error, and the spellings are the ones the strict parser already took.
+**Decisions** (inferred by the builder under the owner's 2026-12-22 ruling, except those marked as the
+coordinator's; the reasons are in the plan's Goals):
+- (Coordinator.) Unreadable boolean text is an error in every tool, and the spellings are the ones the strict parser already took.
 - An empty string means "not given", as `null` does; text of only spaces is unreadable.
 - An unreadable boolean refuses the call even when the chosen action does not take it.
 - `material_apply` keeps `total`, `succeeded` and `material`; only `failed` changes type.
 - `bbox` with some bad ids fails and still gives the box of the rest.
-- `layer_delete` fails when any object was refused, even if the layer went, and lists at most 50.
+- (Coordinator.) `layer_delete` succeeds when the layer went, because the layer is what the caller named; an
+  object Rhino refused is listed with where it is now. With `deleteObjects=true` the documentation says
+  which objects Rhino keeps, so one of those refuses the call before anything changes.
 - `place_image` succeeds when an old picture stays, because the caller named it by name, not id.
 - `layer_set` tries to hide or lock the current layer and reports the result, rather than refusing
   first: what Rhino does there is documented for another call, not for the setter used here.
@@ -71,14 +78,16 @@ read, against the documentation and decompiled code of the referenced RhinoCommo
 
 ## Consumer note
 Those marked breaking were inferred as such by the builder, not ruled by the owner.
-- Breaking: every boolean argument of `rhino_scene` and `rhino_render` must be `true`/`false`, `1`/`0` or
+- Breaking: every boolean argument of `rhino_scene` and `rhino_render`, `fit` and `transparent` of
+  `gh_document` and `clear` of `gh_inspect` must be `true`/`false`, `1`/`0` or
   `yes`/`no`. Anything else is an error and nothing changes; leave the argument out for the default.
 - Breaking: `material_apply` `failed` is a list or null, not a number. Count its entries, and read
   `notFound` for ids that name nothing. `material` is absent when nothing was changed.
 - Breaking: `bbox` answers `success: false` when any id was not measured. The box is still there and covers
   `objectCount` objects: drop the ids in `notFound` and `failed`, or use the box knowingly.
-- Breaking: `layer_delete` answers `success: false` when any object was refused, also with
-  `layerDeleted: true`. Read `failed`, unlock or show those objects, and repeat if the layer is still there.
+- Breaking: `layer_delete deleteObjects=true` deletes nothing when Rhino would keep any object on the layer.
+  It used to delete the others. Unlock or show the objects in `failed`, then repeat.
+- `layer_delete` adds `skipped` and `note`: objects Rhino refused while the call ran, with where each is now.
 - Breaking: `layer_set` `modified` holds only what changed. Read `alreadySet` and `notApplied` for the
   rest; `notApplied` makes the reply `success: false`.
 - Breaking: the partial-failure text of `light_set` and `light_delete` changed. Match on `notFound`.

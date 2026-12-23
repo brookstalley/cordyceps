@@ -289,30 +289,6 @@ namespace Cordyceps.Core
         #region Boolean Parsing
 
         /// <summary>
-        /// Parse a boolean string value with a default fallback.
-        /// Accepts: "true", "false", "1", "0" (case-insensitive)
-        /// Text it cannot read, "yes" and "no" included, becomes the default without a word, so an
-        /// argument that decides what a call does is read with <see cref="BoolArguments"/> instead.
-        /// </summary>
-        /// <param name="value">String value to parse</param>
-        /// <param name="defaultValue">Default value if parsing fails</param>
-        /// <returns>Parsed boolean or default value</returns>
-        public static bool ParseBool(string value, bool defaultValue = false)
-        {
-            if (string.IsNullOrEmpty(value))
-                return defaultValue;
-
-            if (bool.TryParse(value, out bool result))
-                return result;
-
-            // Also accept "1"/"0"
-            if (value == "1") return true;
-            if (value == "0") return false;
-
-            return defaultValue;
-        }
-
-        /// <summary>
         /// Strictly parse a boolean string with the one set of accepted spellings
         /// (<see cref="BoolArguments.TryParse"/>); anything else fails.
         /// </summary>

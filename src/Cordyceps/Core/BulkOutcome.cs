@@ -105,25 +105,27 @@ namespace Cordyceps.Core
             "the matching objects have no valid bounding box", refusedReason: "no valid bounding box",
             partlyRefused: "{0} of {1} have no valid bounding box");
 
-        private const string RefusedByMode =
-            "Rhino refused, as it does for objects that are locked, hidden, or on a locked or hidden layer";
-
-        /// <summary>The objects on a layer <c>layer_delete deleteObjects=true</c> removes: the caller names the layer.</summary>
+        /// <summary>
+        /// The objects on a layer <c>layer_delete deleteObjects=true</c> removes: the caller names the
+        /// layer. <see cref="LayerReplies.WhyNotDeletable"/> has already refused the call for an object
+        /// Rhino was sure to keep, so one skipped here is a surprise.
+        /// </summary>
         public static readonly BulkAction LayerObjectsDelete = new BulkAction(
-            "objectsDeleted", refusedField: "failed", refusedReason: RhinoRefused,
-            skippedNote: "{0} of {1} objects on it were not deleted: " + RefusedByMode,
+            "objectsDeleted", refusedField: "skipped", refusedReason: null,
+            skippedNote: "Rhino refused to delete {0} of {1} objects on the layer; skipped says where each is now",
             listsNotFound: false);
 
         /// <summary>The objects <c>layer_delete</c> moves off the layer first: the caller names the layer.</summary>
         public static readonly BulkAction LayerObjectsMove = new BulkAction(
-            "objectsMoved", refusedField: "failed", refusedReason: RhinoRefused,
-            skippedNote: "{0} of {1} objects on it were not moved: Rhino refused the change",
+            "objectsMoved", refusedField: "skipped", refusedReason: null,
+            skippedNote: "Rhino refused to move {0} of {1} objects on the layer; skipped says where each is now",
             listsNotFound: false);
 
         /// <summary>The old pictures <c>place_image replace=true</c> removes: the caller names them by name, not id.</summary>
         public static readonly BulkAction ReplacePictures = new BulkAction(
             "replaced", refusedField: "notReplaced", refusedReason: null,
-            skippedNote: "{0} of {1} earlier objects with this name were not replaced and are still there: " + RefusedByMode,
+            skippedNote: "{0} of {1} earlier objects with this name were not replaced and are still there: "
+                + "Rhino refused, as it does for objects that are locked, hidden, or on a locked or hidden layer",
             listsNotFound: false);
 
         private BulkAction(string countField, string nothingDone, string notAllDone, string noneExist,
@@ -236,6 +238,7 @@ namespace Cordyceps.Core
         private readonly HashSet<Guid> _requested = new HashSet<Guid>();
         private readonly List<string> _notFound = new List<string>();
         private readonly List<string> _failed = new List<string>();
+        private readonly List<Guid> _refused = new List<Guid>();
         private int _done;
         private int _already;
         private int _inapplicable;
@@ -257,6 +260,9 @@ namespace Cordyceps.Core
         /// </summary>
         public IReadOnlyList<string> Skipped =>
             _failed.Count > 0 ? _failed.Take(MaxListedSkips).ToList() : null;
+
+        /// <summary>The objects the host refused to change, all of them, in the order they were tried.</summary>
+        public IReadOnlyList<Guid> Refused => _refused;
 
         /// <summary>
         /// How many objects a filter or class call skipped, and why; null when it skipped none or
@@ -296,6 +302,7 @@ namespace Cordyceps.Core
                     _notFound.Add(id.ToString());
                     break;
                 case BulkStep.Refused:
+                    _refused.Add(id);
                     _failed.Add(_action.RefusedReason == null ? id.ToString() : $"{id}: {_action.RefusedReason}");
                     break;
                 case BulkStep.Inapplicable when _action.NoneApply != null:

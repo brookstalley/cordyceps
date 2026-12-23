@@ -113,8 +113,10 @@ Structured failure fields that clients can rely on: `rolledBack` (boolean) and `
 (`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for
 `select`) arrays on bulk Rhino actions given ids, `bbox` and `material_apply` included; `notSelectable` or `skipped`, with a `note` and
 `success: true`, on those given a filter or a class (at most 50 ids listed); `notReplaced`, with a
-`note` and `success: true`, on `place_image replace=true`; `failed` (at most 50 ids) with
-`success: false` on a `layer_delete` that left objects behind; `notApplied` (names of settings) with
+`note` and `success: true`, on `place_image replace=true`; `failed` (at most 50 ids, each with
+the reason) with `success: false` on a `layer_delete deleteObjects=true` refused before it changed
+anything, and `skipped` (at most 50 ids, each with where the object is now) with a `note` on a
+`layer_delete` that ran and could not delete or move every object, whose `success` says whether the layer went; `notApplied` (names of settings) with
 `success: false` on a `layer_set` Rhino ignored part of;
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
@@ -192,9 +194,7 @@ Not a public contract: the text of `error` messages, the exact wording of `hint`
   (`Missing required parameter: <name>`). An empty string for an optional argument also counts as
   omitted in the Rhino tools.
 - A boolean argument takes true/false, 1/0 or yes/no, case ignored (`Core/BoolArguments.cs`); other
-  text is refused, naming the argument, before anything changes. Not yet so for `fit` and
-  `transparent` (`gh_document` captures) and `clear` (`gh_inspect log`), which still take their
-  default when the text cannot be read.
+  text is refused, naming the argument, before anything changes.
 - On output, optional fields are omitted when they do not apply.
 
 ## Security
