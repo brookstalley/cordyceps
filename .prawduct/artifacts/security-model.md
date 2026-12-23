@@ -16,7 +16,15 @@ That is a deliberate trade for a local developer tool, and it matches how most l
 work. But Cordyceps has thousands of users, so the trade, what it covers, and what it does not,
 are written down here instead of left implicit.
 
-<!-- OPTIONAL norm home. No norms are ratified yet; see "Norm candidates" at the end. -->
+## Direction
+
+The norm below binds this model; the owner ratified it on 2026-12-23 (`.prawduct/owner-rulings.md`).
+The rest of this file describes the model as it is.
+
+- **The server binds loopback only (`localhost` and `127.0.0.1`), it refuses a request whose browser `Origin` is not localhost, and Cordyceps opens no outbound network connection.**
+  Why: there is no authentication, so keeping the port off the network and away from web pages is the whole trust boundary; and with no outbound connection, nothing about a user's work leaves the machine except through the MCP client they connected.
+  Status: steady-state
+  Rulings: [[shared-machine-risk-accepted]] — any process of any user on the same machine can call every tool, the code-execution ones included; for a single-user tool the owner accepts that risk (2026-12-23), and it is documented under § Authentication rather than closed.
 
 ## What a caller can do
 
@@ -45,11 +53,12 @@ None. The trust boundary is the network binding and the origin check, both in `M
 3. **No `Origin` header is accepted.** Native MCP clients (Claude Desktop, Claude Code, Cursor,
    scripts) send none, and they must work.
 
-**Accepted risk (inferred, not yet an owner ruling):** any process running as any user on the same
-machine can call every tool, including the code-execution ones. On a single-user workstation that
-process could already run code as the user, so the port adds no new power. On a shared machine (a
-lab, a terminal server, a render node) it does: another logged-in user could run code inside this
-user's Rhino. Nothing in the product or its docs says this today.
+**Accepted risk (owner, 2026-12-23):** any process running as any user on the same machine can
+call every tool, including the code-execution ones. On a single-user workstation that process could
+already run code as the user, so the port adds no new power. On a shared machine (a lab, a terminal
+server, a render node) it does: another logged-in user could run code inside this user's Rhino.
+Cordyceps is a single-user tool, and the owner accepts this risk for it (§ Direction). The README
+says so under Usage → Security; the component's description does not.
 
 ## Authorization
 
@@ -110,8 +119,12 @@ Raised here so they are decided rather than discovered. None is tracked in the b
 3. **The debug log can hold script source and payload fragments**, and any caller can read it.
    Acceptable while there is one party; worth revisiting if authentication arrives.
 
-## Norm candidates (not ratified)
+## Norm candidates (ruled on 2026-12-23)
+
+The owner ruled on these on 2026-12-23; what binds is the `## Direction` section above.
 
 1. The server binds loopback only, and refuses any browser origin that is not localhost.
-2. Every request body has a declared, capped size.
-3. Cordyceps makes no outbound network connection.
+   — Ratified (§ Direction).
+2. Every request body has a declared, capped size. — Ratified as part of the in-memory caps norm
+   in `nonfunctional-requirements.md` § Direction.
+3. Cordyceps makes no outbound network connection. — Ratified (§ Direction).

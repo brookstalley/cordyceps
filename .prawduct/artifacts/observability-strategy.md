@@ -21,7 +21,14 @@ is a maintainer watching a dashboard:
 The fit for that is "error logging, plus liveness state on every reply". There are no metrics or
 traces, and nothing leaves the machine (`operational-spec.md` § Monitoring).
 
-<!-- OPTIONAL norm home. No norms are ratified yet; see "Norm candidates" at the end. -->
+## Direction
+
+The norm below binds this strategy; the owner ratified it on 2026-12-23 (`.prawduct/owner-rulings.md`).
+The rest of this file describes the signals as they are.
+
+- **The liveness probe (`gh_inspect(action='connection')`) and `GET /health` answer from cached state only, never touching the UI thread or the document lock; and every tool reply carries the host `status` block, failures included, added at one choke point.**
+  Why: an agent has to tell a busy host from a dead one, and the probe is how it asks while the UI thread is held; a probe that waits on the thread it reports on cannot see what it exists to see.
+  Status: in-transition — #223 tracks the remaining work. The macOS defect this norm was ratified against (every tool call, the probe included, waited on the UI thread before the tool ran) was fixed and merged on 2026-12-23, proven live on macOS. What remains before this is steady-state: the guard test that keeps a probe path and the pre-tool request path from marshalling (#223), and Windows, where the native side of `InvokeOnUiThread` is unread and nothing has run (VRF-049 step 2). Interim rule: new code on a probe path, or on the request path before a tool runs, reads cached state only and posts nothing to the UI thread.
 
 ## Signals
 
@@ -126,11 +133,15 @@ user that the log may hold script source before they paste it into a public issu
 | No machine-readable code on a refusal that is not about a name (a port, an argument, the document pin, a busy host) | Agents branch on message text for those | The same top-level `code` beside `error` that refused names carry (`api-contract.md` → Codes) |
 | No redaction notice | Users may post script source publicly | One line in the bug-report template and the README |
 
-## Norm candidates (not ratified)
+## Norm candidates (ruled on 2026-12-23)
 
-1. Every tool reply carries the host status block, on failures too.
+The owner ruled on these on 2026-12-23; what binds is the `## Direction` section above.
+
+1. Every tool reply carries the host status block, on failures too. — Ratified (§ Direction).
 2. The liveness probe and health endpoint answer from cached state only, and never touch the UI
    thread or the document lock, and nothing on the path a request takes to reach them does either.
+   — Ratified, in transition (#214) (§ Direction).
 3. Errors are always logged with type and stack locally, and returned to the client as a message
-   only.
+   only. — The client half is ratified as the reply contract in `api-contract.md` § Direction.
 4. Nothing observed leaves the machine except through the MCP client the user connected.
+   — Ratified as "no outbound network connection" in `security-model.md` § Direction.

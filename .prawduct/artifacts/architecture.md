@@ -16,9 +16,21 @@ in [`docs/architecture.md`](../../docs/architecture.md); the rules that bind cod
 coherent. Per-boundary contracts are in `api-contract.md` and `boundary-patterns.md`; trust in
 `security-model.md`; targets in `nonfunctional-requirements.md`.
 
-<!-- OPTIONAL norm home. No norms are ratified yet; candidates are listed under "Norm
-     candidates" at the end and become a `## Direction` section only when the owner ratifies
-     them (/prawduct:doctor → Ratify Norms). -->
+## Direction
+
+The norms below bind this architecture; the owner ratified them on 2026-12-23
+(`.prawduct/owner-rulings.md`). The rest of this file describes the code as it is.
+
+- **Grasshopper and Rhino host objects are touched only on the Rhino UI thread; code off that thread reads cached state only.**
+  Why: the host APIs are not thread-safe, and off-thread access corrupts state or crashes Rhino (`project-state.yaml` → `technical_decisions`, 2026-06-20). The constraint is the thread, not the wrapper: most calls reach it through `GrasshopperContext`, and `sweep` posts its work to the UI thread itself.
+  Status: steady-state
+- **Every change to Grasshopper canvas content goes through `_context.Edit`: inputs are validated before it opens, each change is recorded before it is made, and the call is one undo step that rolls back whole on a throw.**
+  Why: nothing is lost when a call fails, and a human undoes any Cordyceps call with one Ctrl+Z (`nonfunctional-requirements.md` § Availability); the owner confirmed the edit-transaction design on 2026-11-11 ("yes all confirmed", `build-plan-edit-transaction.md` § Goals). The norm covers Grasshopper canvas content; Rhino document changes are outside it.
+  Status: steady-state
+  Rulings: [[solver-and-revert-outside-edit]] — the solver switch (`solver`) and `revert` run on the UI thread without `Edit`, by design, and `Edit` restores the solver at commit (owner, 2026-11-11). [[sweep-restores-itself]] — `sweep` sets its control once per value outside `Edit` and puts it back itself, because one UI call holding Rhino and the document lock through every solve is worse (owner, 2026-12-23; why in `docs/architecture.md`).
+- **New decision logic goes in a host-free file linked into `Cordyceps.Tests`, with tests in the same change.**
+  Why: CI cannot run Rhino, so a host-free file is the only place decision logic is tested on every PR; the 2026-07-02 janitor audit found about ten helpers untestable only because they sat in host-coupled files. Host-free is a property of the file, not of the `Core/` folder, which also holds host-coupled files such as `Core/ToolHelpers.cs`.
+  Status: steady-state
 
 ## Overview & Topology
 
@@ -158,15 +170,18 @@ Later decisions with their own records: every canvas change is one undo step and
 throw (`build-plan-edit-transaction.md`), except a `sweep` (`build-plan-sweep.md`); solves are scheduled, never run in-line, and a waiting
 caller holds no lock (`build-plan-solve-policy.md`).
 
-## Norm candidates (not ratified)
+## Norm candidates (ruled on 2026-12-23)
 
-Written down so the owner can ratify, amend or reject them. Until then they describe the code; they
-do not bind it.
+Written down so the owner could ratify, amend or reject them. The owner ruled on 2026-12-23; what
+binds is the `## Direction` section above, and each candidate says where it landed.
 
-1. All Grasshopper and Rhino access runs on the UI thread through `GrasshopperContext`. (Already a
-   preference row in `project-preferences.md` → Enforcement.)
-2. Every canvas change is one undo step and rolls back whole on a failure. (`sweep` departs from
-   this; whether the rule allows it is the owner's to decide.)
+1. All Grasshopper and Rhino access runs on the UI thread through `GrasshopperContext`. — Ratified
+   as "host objects only on the Rhino UI thread" (§ Direction), since `sweep` reaches the thread
+   without `GrasshopperContext`.
+2. Every canvas change is one undo step and rolls back whole on a failure. — Ratified as the `Edit`
+   norm (§ Direction), with `solver`, `revert` and `sweep` as its recorded rulings.
 3. The liveness probe (`gh_inspect connection`, `/health`) never touches the UI thread, so it
-   answers when nothing else can.
-4. Cordyceps persists nothing of its own between Rhino sessions.
+   answers when nothing else can. — Ratified in `observability-strategy.md` § Direction, in
+   transition (#214).
+4. Cordyceps persists nothing of its own between Rhino sessions. — Not a norm, by the owner's
+   choice: it stays a description of the code.
