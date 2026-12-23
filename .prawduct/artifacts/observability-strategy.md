@@ -28,7 +28,7 @@ The rest of this file describes the signals as they are.
 
 - **The liveness probe (`gh_inspect(action='connection')`) and `GET /health` answer from cached state only, never touching the UI thread or the document lock; and every tool reply carries the host `status` block, failures included, added at one choke point.**
   Why: an agent has to tell a busy host from a dead one, and the probe is how it asks while the UI thread is held; a probe that waits on the thread it reports on cannot see what it exists to see.
-  Status: in-transition — #223 tracks the remaining work. #214 (on macOS every tool call, the probe included, waited on the UI thread before the tool ran) was fixed and merged on 2026-12-23, proven live on macOS. What remains before this is steady-state: the guard test that keeps a probe path and the pre-tool request path from marshalling (#223), and Windows, where the native side of `InvokeOnUiThread` is unread and nothing has run (VRF-049 step 2). Interim rule: new code on a probe path, or on the request path before a tool runs, reads cached state only and posts nothing to the UI thread.
+  Status: in-transition — #223 tracks the remaining work. The macOS defect this norm was ratified against (every tool call, the probe included, waited on the UI thread before the tool ran) was fixed and merged on 2026-12-23, proven live on macOS. What remains before this is steady-state: the guard test that keeps a probe path and the pre-tool request path from marshalling (#223), and Windows, where the native side of `InvokeOnUiThread` is unread and nothing has run (VRF-049 step 2). Interim rule: new code on a probe path, or on the request path before a tool runs, reads cached state only and posts nothing to the UI thread.
 
 ## Signals
 

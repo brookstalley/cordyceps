@@ -26,7 +26,7 @@ The norms below bind operations; the owner ratified them on 2026-12-23 (`.prawdu
 The rest of this file describes operations as they are.
 
 - **A release ships only after its live-Rhino checks pass on macOS; Windows is best-effort, and the release records it as unverified.**
-  Why: the maintainers cannot test on Windows, and the owner ruled that it must not block a release (owner, 2026-11-11: "yes we can't test on windows, and cannot block the release", #91); a Yak publish cannot be withdrawn, so the macOS gate carries the weight that recovery cannot.
+  Why: the maintainers cannot test on Windows, and the owner ruled that it must not block a release (owner, 2026-11-11: "yes we can't test on windows, and cannot block the release", `.prawduct/owner-rulings.md`); a Yak publish cannot be withdrawn, so the macOS gate carries the weight that recovery cannot.
   Status: steady-state
 - **Releases and pre-releases go only through `scripts/release.sh`, which sets the version in `src/Cordyceps/Cordyceps.csproj`, `manifest.yml` and `CHANGELOG.md` together; no `.gha` is committed; and `develop → main` is a promotion the owner runs, onto a strict-protected `main`.**
   Why: a hand bump left `manifest.yml` at 1.4.0 while 1.4.9 shipped, and a tracked `.gha` went stale on `develop` and was once shipped unbuilt (`.claude/rules/learnings/release.md`); the release stays with the owner (`project-preferences.md` → Workflow; owner, 2026-12-22).

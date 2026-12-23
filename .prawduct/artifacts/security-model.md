@@ -58,7 +58,7 @@ call every tool, including the code-execution ones. On a single-user workstation
 already run code as the user, so the port adds no new power. On a shared machine (a lab, a terminal
 server, a render node) it does: another logged-in user could run code inside this user's Rhino.
 Cordyceps is a single-user tool, and the owner accepts this risk for it (§ Direction). The README
-and the component's description do not say this yet.
+says so under Usage → Security; the component's description does not.
 
 ## Authorization
 

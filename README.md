@@ -99,6 +99,15 @@ The Package Manager downloads the plugin, places it in the right folder, and unb
 
 3. Start building — describe what you want in natural language
 
+### Security
+
+Cordyceps is a single-user tool. Its server listens on this machine only (`127.0.0.1`), makes no
+outbound connections, and has no login: any program running on the same machine, as any user, can
+call every tool, including the ones that run scripts inside Rhino. On your own workstation that
+adds nothing a local program could not already do. On a shared machine (a lab computer, a terminal
+server, a render node) another logged-in user could run code inside your Rhino, so do not place the
+Cordyceps component there.
+
 ## Example
 
 ```
