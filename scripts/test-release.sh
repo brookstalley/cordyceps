@@ -58,7 +58,9 @@ make_stub() {
 }
 
 # refs/<name> holds a commit id, commits/<id>/ that commit's files, local-tags/<name> the commit a
-# tag points at, and remote-tags is what `git ls-remote --tags origin` prints.
+# tag points at, and remote-tags is what `git ls-remote --tags origin` prints. origin/<branch> is
+# the head origin has; only a fetch copies it to the clone's remote-tracking ref. ancestors holds
+# "<older> <newer>" pairs.
 make_stub git <<'EOF'
 repo="$PWD"
 if [[ "$1" == "-C" ]]; then repo="$2"; shift 2; fi
@@ -87,6 +89,17 @@ case "$1" in
         ;;
     status) [[ ! -f "$STUB_DIR/dirty" ]] || cat "$STUB_DIR/dirty" ;;
     show) cat "$STUB_DIR/commits/${2%%:*}/${2#*:}" ;;
+    fetch)
+        branch="${!#}"
+        branch="${branch##*refs/remotes/origin/}"
+        [[ "$*" == "fetch --quiet --no-tags origin +refs/heads/$branch:refs/remotes/origin/$branch" ]] \
+            || violate
+        cp "$STUB_DIR/origin/$branch" "$STUB_DIR/refs/refs/remotes/origin/$branch"
+        ;;
+    merge-base)
+        [[ $# -eq 4 && "$2" == "--is-ancestor" ]] || violate
+        grep -qxF -- "$3 $4" "$STUB_DIR/ancestors" || exit 1
+        ;;
     ls-remote)
         [[ "$*" == "ls-remote --tags origin" ]] || violate
         [[ ! -f "$STUB_DIR/remote-tags" ]] || cat "$STUB_DIR/remote-tags"
@@ -184,6 +197,7 @@ done
 # ----------------------------------------------------------------------------
 HEAD_COMMIT="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 FEATURE_COMMIT="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"   # the ref "feature", at version 2.0.0
+OTHER_COMMIT="dddddddddddddddddddddddddddddddddddddddd"     # where origin's branch is when not at HEAD
 
 CASE=""      # the current case's directory
 REPO=""      # the throwaway repo inside it
@@ -215,7 +229,13 @@ EOF
     echo "main" > "$CASE/stub/branch"
     : > "$CASE/stub/calls"
 
-    mkdir -p "$CASE/stub/refs" "$CASE/stub/local-tags"
+    mkdir -p "$CASE/stub/refs/refs/remotes/origin" "$CASE/stub/local-tags" "$CASE/stub/origin"
+    : > "$CASE/stub/ancestors"
+    local branch
+    for branch in main develop; do
+        echo "$HEAD_COMMIT" > "$CASE/stub/origin/$branch"
+        echo "$HEAD_COMMIT" > "$CASE/stub/refs/refs/remotes/origin/$branch"
+    done
     echo "$HEAD_COMMIT" > "$CASE/stub/refs/HEAD"
     echo "$FEATURE_COMMIT" > "$CASE/stub/refs/feature"
     add_commit "$HEAD_COMMIT" 1.2.3
@@ -233,6 +253,18 @@ add_commit() {
 
 # A tag on origin, as ls-remote lists a lightweight one
 remote_tag() { printf '%s\trefs/tags/%s\n' "$2" "$1" >> "$CASE/stub/remote-tags"; }
+
+# Move origin's branch $1 off HEAD. $2 is where HEAD then stands: behind, ahead or diverged. The
+# remote-tracking ref stays where it was, as in a clone that has not fetched.
+origin_moves() {
+    echo "$OTHER_COMMIT" > "$CASE/stub/origin/$1"
+    case "$2" in
+        behind) echo "$HEAD_COMMIT $OTHER_COMMIT" > "$CASE/stub/ancestors" ;;
+        ahead) echo "$OTHER_COMMIT $HEAD_COMMIT" > "$CASE/stub/ancestors" ;;
+        diverged) : ;;
+        *) flunk "origin_moves: no relation '$2'" ;;
+    esac
+}
 
 # Run a command inside the sandbox, from the throwaway repo
 sandboxed() {
@@ -323,7 +355,8 @@ test_sandbox_resolves_every_release_tool_to_a_stub() {
 
 test_sandbox_records_an_unexpected_command() {
     local unexpected
-    for unexpected in "git fetch origin" "git push" "git push origin main" "git push origin --tags" \
+    for unexpected in "git fetch origin" "git fetch origin main:main" "git push" "git push origin main" \
+        "git push origin --tags" \
         "git push --force origin develop" "git push origin develop --force" "git tag -f v1.2.3" \
         "gh release delete v1.2.3" "gh api user" "yak yank cordyceps" "curl https://example.invalid"; do
         sourced $unexpected
@@ -381,6 +414,57 @@ test_publish_releases_in_order() {
     assert_called "releases/Cordyceps.gha#Cordyceps.gha"
     assert_called "--latest"
     assert_file_contains "$CASE/stub/notes" "The change that shipped in 1.2.3"
+}
+
+test_publish_at_origin_main_fetches_before_building() {
+    release publish
+    assert_succeeded
+    assert_output "main is at origin/main ($HEAD_COMMIT)"
+    assert_order "git fetch --quiet --no-tags origin +refs/heads/main:" "dotnet build"
+}
+
+# publish from a checkout where HEAD stands $1 relative to origin/main, and check it goes no further
+refused_off_origin_main() {
+    origin_moves main "$1"
+    local option
+    for option in "" --dry-run; do
+        release publish $option
+        assert_refused
+        assert_output "Local main is at $HEAD_COMMIT, but origin/main is at $OTHER_COMMIT."
+    done
+    assert_not_called "dotnet build"
+    assert_not_called "git tag"
+    assert_nothing_published
+}
+
+test_publish_behind_origin_main_is_refused() {
+    refused_off_origin_main behind
+    assert_output "behind origin/main. Run: git pull"
+    # a stale checkout is reported as such, not as the version mismatch it also causes
+    release publish 1.2.4
+    assert_output "behind origin/main. Run: git pull"
+}
+
+test_publish_ahead_of_origin_main_is_refused() {
+    refused_off_origin_main ahead
+    assert_output "commits that origin/main does not"
+    assert_output "git reset --keep origin/main"
+}
+
+test_publish_diverged_from_origin_main_is_refused() {
+    refused_off_origin_main diverged
+    assert_output "commits that origin/main does not"
+    assert_output "git reset --keep origin/main"
+}
+
+test_publish_unfetchable_origin_main_stops_it() {
+    fail_on "git fetch"
+    release publish
+    assert_refused
+    assert_output "Could not fetch main from origin"
+    assert_not_called "dotnet build"
+    assert_not_called "git tag"
+    assert_nothing_published
 }
 
 test_publish_dry_run_changes_nothing() {
@@ -621,10 +705,64 @@ test_prep_bumps_commits_and_opens_the_release_pr() {
     assert_file_contains "$REPO/src/Cordyceps/Cordyceps.csproj" "<Version>1.2.4</Version>"
     assert_file_contains "$REPO/manifest.yml" "version: 1.2.4"
     assert_file_contains "$REPO/CHANGELOG.md" "## [1.2.4] - "
+    assert_order "git fetch --quiet --no-tags origin +refs/heads/develop:" "git commit"
     assert_order "git commit" "git push origin develop"
     assert_order "git push origin develop" "gh pr create --base main --head develop"
     assert_not_called "yak"
     assert_not_called "gh release"
+}
+
+# prep from a checkout where HEAD stands $1 relative to origin/develop, and check it goes no further
+refused_off_origin_develop() {
+    echo "develop" > "$CASE/stub/branch"
+    origin_moves develop "$1"
+    local option
+    for option in "" --dry-run; do
+        release prep $option
+        assert_refused
+        assert_output "Local develop is at $HEAD_COMMIT, but origin/develop is at $OTHER_COMMIT."
+    done
+    assert_not_called "dotnet build"
+    assert_not_called "git commit"
+    assert_nothing_published
+    assert_repo_untouched
+}
+
+test_prep_behind_origin_develop_is_refused() {
+    refused_off_origin_develop behind
+    assert_output "behind origin/develop. Run: git pull"
+}
+
+test_prep_ahead_of_origin_develop_is_refused() {
+    refused_off_origin_develop ahead
+    assert_output "git reset --keep origin/develop"
+}
+
+test_prep_diverged_from_origin_develop_is_refused() {
+    refused_off_origin_develop diverged
+    assert_output "git reset --keep origin/develop"
+}
+
+test_prep_unfetchable_origin_develop_stops_it() {
+    echo "develop" > "$CASE/stub/branch"
+    fail_on "git fetch"
+    release prep
+    assert_refused
+    assert_output "Could not fetch develop from origin"
+    assert_not_called "git commit"
+    assert_nothing_published
+    assert_repo_untouched
+}
+
+test_prep_dry_run_changes_nothing() {
+    echo "develop" > "$CASE/stub/branch"
+    release prep --dry-run
+    assert_succeeded
+    assert_output "develop is at origin/develop ($HEAD_COMMIT)"
+    assert_not_called "dotnet build"
+    assert_not_called "git commit"
+    assert_nothing_published
+    assert_repo_untouched
 }
 
 test_prep_failed_build_commits_nothing() {

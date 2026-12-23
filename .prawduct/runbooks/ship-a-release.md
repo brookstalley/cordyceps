@@ -169,6 +169,9 @@ The script reports its own success. These three check the systems it wrote to.
 
 - **`prep` aborts with "CHANGELOG.md has neither a [Unreleased] nor a [X.Y.Z] section"** — there are
   no notes to ship. Write them under `## [Unreleased]` and re-run.
+- **`prep` or `publish` aborts with "Local <branch> is at ..., but origin/<branch> is at ..."** —
+  run what it prints: `git pull` if your checkout is behind. If it has commits of its own, save any
+  you need (`git branch <name>`), then `git reset --keep origin/<branch>`. Then re-run.
 - **`publish` aborts with "Requested X.Y.Z but main csproj is at ..."** — the release PR is not
   merged, or `main` is not pulled. Return to step 8.
 - **`publish` aborts with "Local tag vX.Y.Z already points at ..."** — your clone has a leftover tag
@@ -180,6 +183,7 @@ The script reports its own success. These three check the systems it wrote to.
   step 1.
 - **Yak push failed but the tag and Release are live** — users can download from GitHub; the Package
   Manager is stale. Fix the cause (usually `yak login`) and re-run step 11: it keeps the existing
-  tag, reconciles the existing Release and pushes to Yak. Then re-check step 14.
+  tag, reconciles the existing Release and pushes to Yak. Then re-check step 14. Do this before
+  anything else merges to `main`: `publish` releases only `origin/main`'s head.
 - **Anything else, or the version is already burned on Yak** — stop and pick it up with a fresh
   version number. There is no rush that justifies improvising here; nothing is on fire.

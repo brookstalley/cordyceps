@@ -139,17 +139,23 @@ creates the GitHub Release (attaching the `.gha`), and pushes to yak.
 
 ### What each step does, in order
 
-**`prep`** (on `develop`): guards branch + clean tree → resolves the version → renames
-`CHANGELOG [Unreleased]` → bumps `csproj` + root `manifest.yml` → `dotnet build -c Release`
+**`prep`** (on `develop`): guards branch + clean tree → checks `HEAD` is `origin/develop`'s head →
+resolves the version → renames `CHANGELOG [Unreleased]` → bumps `csproj` + root `manifest.yml` → `dotnet build -c Release`
 (verifies the bumped version compiles; the `.gha` lands in the gitignored `releases/`) → commits
 `csproj`, `manifest.yml` and `CHANGELOG.md` as `Release vX.Y.Z` → pushes `develop` → opens the
 `develop → main` PR with the CHANGELOG section as the body.
 
 **`publish`** (on `main`, after the PR merged + pulled): guards branch + clean tree →
-verifies `main`'s csproj is at the version → checks that tag `vX.Y.Z` is free or already names this
-commit → `dotnet build -c Release` → prepares `dist/` (`.gha`, `manifest.yml`, `icon.png`) →
+checks `HEAD` is `origin/main`'s head → verifies `main`'s csproj is at the version → checks that
+tag `vX.Y.Z` is free or already names this commit → `dotnet build -c Release` → prepares `dist/` (`.gha`, `manifest.yml`, `icon.png`) →
 `yak build` → tags `vX.Y.Z` and pushes **only the tag** → `gh release create` (`.gha` + notes,
 `--latest`) → `yak push`.
+
+`prep` and `publish` fetch their branch from origin and stop unless `HEAD` is exactly its head,
+printing both commits; `--dry-run` does this too. A checkout behind origin needs `git pull`. One
+with commits of its own would release what was never merged (`prep` would push them to `develop`):
+save any you need on another branch, then `git reset --keep origin/<branch>`. `git pull` alone
+leaves them there. `prerelease` has no such rule, because it builds whichever commit you name.
 
 The tag check reads both origin and the local clone, and `--dry-run` runs it too. If `vX.Y.Z` names
 another commit, `publish` stops before building and prints both commits: attaching this build to
@@ -181,8 +187,8 @@ of the script in a throwaway copy of the repo layout, with an empty environment 
 holding only stub `git`, `gh`, `dotnet` and `yak` and a few text utilities. A command the stubs do
 not expect fails the case. The cases cover the points where a run has to stop: a failed build, no
 built `.gha`, an existing Release, a failed asset upload, a failed `--latest`, a failed tag push,
-and a version tag that names another commit. For `prerelease` they also cover that the build comes
-from the tagged commit, that it is never marked latest, and that nothing reaches Yak, `main` or a
+a version tag that names another commit, and a checkout that is not at its origin branch's head.
+For `prerelease` they also cover that the build comes from the tagged commit, that it is never marked latest, and that nothing reaches Yak, `main` or a
 tracked file.
 
 The script runs a command only when executed. Sourcing it defines its functions and does nothing

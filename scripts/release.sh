@@ -23,6 +23,9 @@
 #   ./scripts/release.sh prep --dry-run      # preview any command without making changes
 #   ./scripts/release.sh --help
 #
+# prep and publish fetch first and refuse to run unless HEAD is the head of origin's develop
+# (prep) or main (publish).
+#
 # Full walk-through: docs/release-process.md. Don't run the yak/gh commands by hand — this
 # script keeps the csproj version, manifest version, GitHub tag, and yak package in lockstep.
 #
@@ -250,6 +253,33 @@ require_clean_tree() {
         exit 1
     fi
     log_success "Working tree clean"
+}
+
+# Stop unless commit $2 is the head of origin's branch $1, fetched now. A checkout behind origin
+# lacks what was merged, and one with commits of its own holds what was never on origin.
+require_origin_head() {
+    local branch="$1" commit="$2"
+    local tracking="refs/remotes/origin/$branch" head
+
+    # The refspec is spelled out so the tracking ref moves even in a single-branch clone.
+    if ! git -C "$PROJECT_ROOT" fetch --quiet --no-tags origin "+refs/heads/$branch:$tracking"; then
+        log_error "Could not fetch $branch from origin."
+        exit 1
+    fi
+    head=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "$tracking^{commit}")
+    if [[ "$commit" == "$head" ]]; then
+        log_success "$branch is at origin/$branch ($commit)"
+        return 0
+    fi
+
+    log_error "Local $branch is at $commit, but origin/$branch is at $head."
+    if git -C "$PROJECT_ROOT" merge-base --is-ancestor "$commit" "$head"; then
+        log_error "This checkout is behind origin/$branch. Run: git pull"
+    else
+        log_error "This checkout has commits that origin/$branch does not, and 'git pull' keeps them."
+        log_error "Save any you need (git branch <name>), then run: git reset --keep origin/$branch"
+    fi
+    exit 1
 }
 
 # Read <Version> from a csproj file, or stdin (portable across BSD/GNU sed)
@@ -675,6 +705,10 @@ do_prep() {
     ensure_dotnet
     ensure_gh   # opens the PR
 
+    local commit
+    commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "HEAD^{commit}")
+    require_origin_head "$INTEGRATION_BRANCH" "$commit"
+
     CURRENT_VERSION=$(get_current_version)
     log_info "Current version: $CURRENT_VERSION"
 
@@ -751,6 +785,10 @@ do_publish() {
 
     require_branch "$RELEASE_BRANCH"
     require_clean_tree
+    # The commit is fixed here, so the tag names the commit the build started from.
+    local commit
+    commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "HEAD^{commit}")
+    require_origin_head "$RELEASE_BRANCH" "$commit"
     ensure_dotnet   # publish builds the .gha it ships
     ensure_gh
     ensure_yak_login
@@ -773,10 +811,8 @@ do_publish() {
     log_info "Running pre-flight checks..."
     check_changelog "$NEW_VERSION"
 
-    # The commit is fixed here, so the tag names the commit the build started from. The tag may
-    # exist from an earlier run on this same commit, never for another one.
-    local commit tags remote_commit local_commit
-    commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "HEAD^{commit}")
+    # The tag may exist from an earlier run on this same commit, never for another one.
+    local tags remote_commit local_commit
     tags=$(read_origin_tags)
     remote_commit=$(remote_tag_commit "$tags" "v$NEW_VERSION")
     local_commit=$(local_tag_commit "v$NEW_VERSION")
