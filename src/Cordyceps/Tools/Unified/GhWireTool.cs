@@ -46,17 +46,20 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "list",
                     Description = "List all connections on canvas",
-                    Optional = new[] { "componentId" },
-                    Example = "action='list' OR action='list', componentId='abc' (filter by component)",
-                    Tips = new[] { "unread appears only when the list may be short. It names objects that threw while being read: a wire to or from one may be missing or have a null name. It also counts wires that could not be placed between two objects on the canvas, with the object each one goes into and why: the source has no owner, or is no longer an output of it, or one end is an object the document holds but does not show, which an undo can leave behind. These are not listed, and they are counted whatever id you filter by. Every other wire is listed, except those of the Cordyceps component itself and of what is wired to it, which no action shows." }
+                    Optional = new[] { "id", "componentId" },
+                    Aliases = new Dictionary<string, string> { ["componentId"] = "id" },
+                    Example = "action='list' OR action='list', id='abc' (filter by component)",
+                    Tips = new[] { "id keeps only the wires into and out of that object; componentId is another name for it", "unread appears only when the list may be short. It names objects that threw while being read: a wire to or from one may be missing or have a null name. It also counts wires that could not be placed between two objects on the canvas, with the object each one goes into and why: the source has no owner, or is no longer an output of it, or one end is an object the document holds but does not show, which an undo can leave behind. These are not listed, and they are counted whatever id you filter by. Every other wire is listed, except those of the Cordyceps component itself and of what is wired to it, which no action shows." }
                 },
                 ["clear"] = new ActionInfo
                 {
                     Name = "clear",
                     Description = "Clear all inputs on a component",
                     Required = new[] { "id" },
+                    Optional = new[] { "componentId" },
+                    Aliases = new Dictionary<string, string> { ["componentId"] = "id" },
                     Example = "action='clear', id='abc-123'",
-                    Tips = new[] { "Removes wires, so id never resolves by a default nickname (one every new object of the type gets, like 'Circle'), even a unique one: pass the GUID or prefix the error prints, or a nickname you set with gh_canvas(action='rename')", "One undo step restores every wire it removed. A component with no wired inputs records nothing and returns no undo" }
+                    Tips = new[] { "Removes wires, so id never resolves by a default nickname (one every new object of the type gets, like 'Circle'), even a unique one: pass the GUID or prefix the error prints, or a nickname you set with gh_canvas(action='rename')", "componentId is accepted as an alias for id", "One undo step restores every wire it removed. A component with no wired inputs records nothing and returns no undo" }
                 },
                 ["validate"] = new ActionInfo
                 {
@@ -97,7 +100,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Target input port: exact name or nickname, or 0-based index")] string targetParam = null,
             [Description("JSON array of connections for bulk connect: [{sourceId,sourceParam,targetId,targetParam},...]; each id is an object: GUID, 8+ hex GUID prefix, or unique nickname")] string connections = null,
             [Description("Object: GUID, 8+ hex GUID prefix, or unique nickname, for list filter or clear (for clear, not a default nickname)")] string id = null,
-            [Description("Alias for id (for list filter). Object: GUID, 8+ hex GUID prefix, or unique nickname")] string componentId = null)
+            [Description("Alias for id (list, clear). Object: GUID, 8+ hex GUID prefix, or unique nickname")] string componentId = null)
         {
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
@@ -108,8 +111,8 @@ namespace Cordyceps.Tools.Unified
                 ("targetId", targetId),
                 ("targetParam", targetParam),
                 ("connections", connections),
-                ("id", id ?? componentId),
-                ("componentId", componentId ?? id)
+                ("id", id),
+                ("componentId", componentId)
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
@@ -120,8 +123,8 @@ namespace Cordyceps.Tools.Unified
             {
                 "connect" => ActionConnect(sourceId, sourceParam, targetId, targetParam, connections),
                 "disconnect" => ActionDisconnect(sourceId, sourceParam, targetId, targetParam),
-                "list" => ActionList(id ?? componentId),
-                "clear" => ActionClear(id ?? componentId),
+                "list" => ActionList(UnifiedToolHelpers.FirstGiven(id, componentId)),
+                "clear" => ActionClear(UnifiedToolHelpers.FirstGiven(id, componentId)),
                 "validate" => ActionValidate(sourceId, sourceParam, targetId, targetParam),
                 _ => JsonConvert.SerializeObject(new { success = false, error = $"Unknown action: {action}" })
             };

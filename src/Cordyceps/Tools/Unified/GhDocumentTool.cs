@@ -277,21 +277,21 @@ namespace Cordyceps.Tools.Unified
                 ("enabled", enabled),
                 ("name", name),
                 ("view", view),
-                ("fit", fit),
-                ("padding", padding != 50 ? (object)padding : null),
-                ("width", width != 0 ? (object)width : null),
-                ("height", height != 0 ? (object)height : null),
-                ("transparent", transparent),
-                ("xMin", double.IsNaN(xMin) ? null : (object)xMin),
-                ("yMin", double.IsNaN(yMin) ? null : (object)yMin),
-                ("xMax", double.IsNaN(xMax) ? null : (object)xMax),
-                ("yMax", double.IsNaN(yMax) ? null : (object)yMax),
-                ("timeout", timeout),
+                ("fit", UnifiedToolHelpers.GivenFlag(fit, true)),
+                ("padding", UnifiedToolHelpers.Given(padding, 50)),
+                ("width", UnifiedToolHelpers.Given(width, 0)),
+                ("height", UnifiedToolHelpers.Given(height, 0)),
+                ("transparent", UnifiedToolHelpers.GivenFlag(transparent, false)),
+                ("xMin", UnifiedToolHelpers.Given(xMin)),
+                ("yMin", UnifiedToolHelpers.Given(yMin)),
+                ("xMax", UnifiedToolHelpers.Given(xMax)),
+                ("yMax", UnifiedToolHelpers.Given(yMax)),
+                ("timeout", UnifiedToolHelpers.Given(timeout, "30")),
                 ("id", id),
                 ("control", control),
                 ("values", values),
                 ("read", read),
-                ("allowSideEffects", allowSideEffects)
+                ("allowSideEffects", UnifiedToolHelpers.GivenFlag(allowSideEffects, false))
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);

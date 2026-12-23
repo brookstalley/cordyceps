@@ -14,6 +14,13 @@ namespace Cordyceps.Core
         public string Description { get; set; }
         public string[] Required { get; set; } = Array.Empty<string>();
         public string[] Optional { get; set; } = Array.Empty<string>();
+
+        /// <summary>
+        /// Second names of arguments, each with the argument it stands for. Either satisfies a
+        /// required argument; the second name itself is listed in <see cref="Optional"/>.
+        /// </summary>
+        public Dictionary<string, string> Aliases { get; set; } = new Dictionary<string, string>();
+
         public string Example { get; set; }
         public string[] Tips { get; set; } = Array.Empty<string>();
     }
@@ -111,7 +118,7 @@ namespace Cordyceps.Core
 
             // Check required parameters
             var missing = actionInfo.Required
-                .Where(p => !providedParams.ContainsKey(p) || providedParams[p] == null)
+                .Where(p => !Provides(providedParams, p) && !actionInfo.Aliases.Any(a => a.Value == p && Provides(providedParams, a.Key)))
                 .ToArray();
 
             if (missing.Length > 0)
@@ -134,6 +141,9 @@ namespace Cordyceps.Core
 
             return null; // Valid
         }
+
+        private static bool Provides(Dictionary<string, object> parameters, string name) =>
+            parameters.TryGetValue(name, out var value) && value != null;
 
         /// <summary>
         /// Parse params from the raw parameter dictionary, handling type conversions
@@ -180,7 +190,9 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Build a dictionary of parameters from named values (for easier action dispatch)
+        /// The arguments a call gave, for <see cref="ValidateAction"/>, each under its own name. A null
+        /// value is an argument that was not given; <see cref="Given(double)"/> and its overloads make
+        /// one of an argument that holds its default.
         /// </summary>
         public static Dictionary<string, object> BuildParams(params (string name, object value)[] pairs)
         {
@@ -192,5 +204,39 @@ namespace Cordyceps.Core
             }
             return dict;
         }
+
+        // A tool method cannot tell an argument left out from one sent with its default, so neither
+        // counts as given: the call would do the same without it. A boolean or a word with a default
+        // arrives as text, where the two could be told apart, but the same is true of it. An argument
+        // whose absence means "leave this as it is" has no default, so it is given whenever it is sent.
+
+        /// <summary>A number with no default: null when it was left out.</summary>
+        public static object Given(double value) => double.IsNaN(value) ? null : (object)value;
+
+        /// <summary>A number, or null when it is its default.</summary>
+        public static object Given(double value, double whenOmitted) => value.Equals(whenOmitted) ? null : (object)value;
+
+        /// <summary>A whole number, or null when it is its default.</summary>
+        public static object Given(int value, int whenOmitted) => value == whenOmitted ? null : (object)value;
+
+        /// <summary>A boolean, or null when it is its default.</summary>
+        public static object Given(bool value, bool whenOmitted) => value == whenOmitted ? null : (object)value;
+
+        /// <summary>Text, or null when it is its default, ignoring case and surrounding spaces.</summary>
+        public static object Given(string value, string whenOmitted) =>
+            string.Equals(value?.Trim(), whenOmitted, StringComparison.OrdinalIgnoreCase) ? null : value;
+
+        /// <summary>
+        /// The text of a boolean with a default, or null when it says the default. Text that is no
+        /// boolean is given, and refused where it is read.
+        /// </summary>
+        public static object GivenFlag(string value, bool whenOmitted) =>
+            BoolArguments.TryParse(value, out var flag) && flag == whenOmitted ? null : value;
+
+        /// <summary>
+        /// The value of an argument with a second name: the first that is not empty, because empty text
+        /// means "not given" and must not hide what the other name holds.
+        /// </summary>
+        public static string FirstGiven(string value, string alias) => !string.IsNullOrEmpty(value) ? value : alias ?? value;
     }
 }

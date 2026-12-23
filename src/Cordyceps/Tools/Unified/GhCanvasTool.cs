@@ -135,7 +135,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "search",
                     Description = "Search available component types (not on canvas)",
                     Required = new[] { "query" },
-                    Optional = new[] { "category", "limit" },
+                    Optional = new[] { "type", "category", "limit" },
+                    Aliases = new Dictionary<string, string> { ["type"] = "query" },
                     Example = "action='search', query='circle', category='Curve'",
                     Tips = new[] { "'type' is accepted as an alias for 'query'" }
                 },
@@ -143,9 +144,10 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "list",
                     Description = "List components currently on the canvas",
-                    Optional = new[] { "category", "typeFilter", "group" },
+                    Optional = new[] { "category", "typeFilter", "type", "group" },
+                    Aliases = new Dictionary<string, string> { ["type"] = "typeFilter" },
                     Example = "action='list' OR action='list', category='Curve' OR action='list', typeFilter='Number Slider'",
-                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter. unread also names objects that are not listed because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never listed, and the reply does not mention them", "category= compares the category the reply prints, ignoring case" }
+                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter. unread also names objects that are not listed because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never listed, and the reply does not mention them", "category= compares the category the reply prints, ignoring case", "'type' is accepted as an alias for 'typeFilter'" }
                 },
                 // A method call, not a static field: static initialisers in different partial
                 // files have no defined order, so a field there could still be null here.
@@ -354,7 +356,7 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='zoomable', id='abc', side='input', operation='add'",
                     Tips = new[] {
                         "side: 'input' or 'output' (default: 'input')",
-                        "operation: 'add', 'remove', 'set_count'",
+                        "operation: 'add' (the default), 'remove', 'set_count'",
                         "count: target number for 'set_count'",
                         "index: specific position for 'add'/'remove'",
                         "remove, and a set_count below the current count, cut the wires on the ports they remove, so they never select the component by a default nickname (one every new object of the type gets, like 'Merge'), even a unique one: pass the id the error prints. add and a growing set_count accept it",
@@ -463,8 +465,8 @@ namespace Cordyceps.Tools.Unified
             // Build params dictionary for validation
             var providedParams = UnifiedToolHelpers.BuildParams(
                 ("type", type),
-                ("x", double.IsNaN(x) ? null : (object)x),
-                ("y", double.IsNaN(y) ? null : (object)y),
+                ("x", UnifiedToolHelpers.Given(x)),
+                ("y", UnifiedToolHelpers.Given(y)),
                 ("id", id),
                 ("ids", ids),
                 ("moves", moves),
@@ -473,52 +475,42 @@ namespace Cordyceps.Tools.Unified
                 ("category", category),
                 ("typeFilter", typeFilter),
                 ("group", group),
-                ("limit", limit),
-                ("exact", exact),
+                ("limit", UnifiedToolHelpers.Given(limit, 50)),
+                ("exact", UnifiedToolHelpers.Given(exact, false)),
                 ("value", value),
                 ("layer", layer),
                 ("name", name),
-                ("padding", padding != 50 ? (object)padding : null),
-                ("centerX", double.IsNaN(centerX) ? null : (object)centerX),
-                ("centerY", double.IsNaN(centerY) ? null : (object)centerY),
-                ("zoom", double.IsNaN(zoom) ? null : (object)zoom),
+                ("padding", UnifiedToolHelpers.Given(padding, 50)),
+                ("centerX", UnifiedToolHelpers.Given(centerX)),
+                ("centerY", UnifiedToolHelpers.Given(centerY)),
+                ("zoom", UnifiedToolHelpers.Given(zoom)),
                 // Value adjustment params
-                ("min", double.IsNaN(min) ? null : (object)min),
-                ("max", double.IsNaN(max) ? null : (object)max),
-                ("decimals", decimals < 0 ? null : (object)decimals),
+                ("min", UnifiedToolHelpers.Given(min)),
+                ("max", UnifiedToolHelpers.Given(max)),
+                ("decimals", UnifiedToolHelpers.Given(decimals, -1)),
                 ("items", items),
                 ("enabled", enabled),
                 // Group params
                 ("color", color),
-                ("dx", double.IsNaN(dx) ? null : (object)dx),
-                ("dy", double.IsNaN(dy) ? null : (object)dy),
+                ("dx", UnifiedToolHelpers.Given(dx)),
+                ("dy", UnifiedToolHelpers.Given(dy)),
                 // Zoomable params
-                ("side", side),
-                ("operation", operation),
-                ("count", count >= 0 ? (object)count : null),
-                ("index", index >= 0 ? (object)index : null),
+                ("side", UnifiedToolHelpers.Given(side, "input")),
+                ("operation", UnifiedToolHelpers.Given(operation, "add")),
+                ("count", UnifiedToolHelpers.Given(count, -1)),
+                ("index", UnifiedToolHelpers.Given(index, -1)),
                 // Data modifier params
                 ("param", param),
                 ("mapping", mapping),
                 ("simplify", simplify),
                 ("reverse", reverse),
                 ("expression", expression),
-                // Outline params (0 = not given)
-                ("depth", depth != 0 ? (object)depth : null),
+                ("depth", UnifiedToolHelpers.Given(depth, 0)),
                 ("steps", steps),
                 ("timeout", timeout)
             );
 
-            // 'type' doubles as the search query (documented on the param), so let a provided
-            // 'type' satisfy the 'search' action's required 'query' — keeping the query??type
-            // fallback in the dispatch reachable.
-            if (string.Equals(action, "search", StringComparison.OrdinalIgnoreCase)
-                && !providedParams.ContainsKey("query") && type != null)
-            {
-                providedParams["query"] = type;
-            }
-
-            // Validate action and required params
+            // Validate the action and its arguments
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
             if (validationError != null)
                 return validationError;
@@ -542,8 +534,8 @@ namespace Cordyceps.Tools.Unified
                 "move" => ActionMove(id, x, y, moves),
                 "rename" => ActionRename(id, nickname),
                 "find" => ActionFind(nickname, exact),
-                "search" => ActionSearch(query ?? type, category, limit),
-                "list" => ActionList(category, typeFilter ?? type, group),
+                "search" => ActionSearch(UnifiedToolHelpers.FirstGiven(query, type), category, limit),
+                "list" => ActionList(category, UnifiedToolHelpers.FirstGiven(typeFilter, type), group),
                 "outline" => ActionOutline(id, group, depth),
                 "info" => ActionInfo(id),
                 "bounds" => ActionBounds(id),
