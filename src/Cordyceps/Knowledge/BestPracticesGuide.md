@@ -79,8 +79,8 @@ the last.
 ## 5. Recover
 
 A call refused for a bad name or argument changed nothing (in a list form, nothing for that entry). Correct
-it before you send it again: the same call gets the same answer, unless the host was busy. Branch on `code`. In a list it is on each failed entry of `results`, or in
-`unresolved`.
+it before you send it again: the same call gets the same answer, unless the host was busy. Branch on
+`code`. In a list it is on each failed entry of `results`, or in `unresolved`.
 
 | `code` | Do |
 |---|---|
@@ -131,5 +131,7 @@ Ask as well before you:
 You cannot undo. A person can, with Ctrl+Z in Grasshopper: tell them the step named in `undo`.
 
 **Before you stop, leave the canvas whole**: no half-wired block, the solver as you found it, and the pin
-cleared if you set it. Bake tests onto a layer of their own (`gh_canvas(action='bake', id='...', layer='temp')`), so
-`rhino_scene(action='layer_delete', name='temp', deleteObjects=true)` removes them. Then say what is done, what is not, and exactly what you need from them.
+cleared if you set it. If you baked only to look, bake onto a layer of its own
+(`gh_canvas(action='bake', id='...', layer='temp')`), so
+`rhino_scene(action='layer_delete', name='temp', deleteObjects=true)` removes it all. Then say what is
+done, what is not, and exactly what you need from them.

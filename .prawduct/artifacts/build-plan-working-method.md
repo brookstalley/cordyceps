@@ -47,6 +47,9 @@ Critic mode: one `cumulative` review at the end (Chunk 02 is `cumulative-final`)
      public Hyperceps repository (commit 7ef312e) and written afresh for Cordyceps' own actions.
   7. The benchmark counts characters sent and received, never tokens. Why: characters are exact
      and need no model; a token count made here would be a guess presented as a measurement.
+- **Decided mid-build:** Chunk 02 was to add only new files. CI reaches a test only through the
+  harness's self-test, so the coordinator allowed two edits to existing files, the self-test's loader and
+  the README; the harness's checks, its map and its fake server stay as they are.
 - **Depends on #96:** passages about `gh_canvas(action='batch')` were written from its branch before
   it merged. Each can be removed without rewriting its neighbours, and the delegate's report lists them.
 - **Level:** Medium. That the statements are true of the code is checked; that agents follow them is
@@ -80,7 +83,10 @@ tests pass.
 Type: cumulative-final
 
 - new `scripts/smoke/benchmark.py`: the tasks, the replay of a sequence of calls, and the counts.
-- new `scripts/smoke/benchmark_selftest.py`: the runner's own tests, against the harness's fake server.
+- new `scripts/smoke/benchmark_selftest.py`: the runner's own tests, against the harness's fake server with the
+  one action it does not answer (`sweep`) added in this file, so the shared fake is unchanged.
+- `scripts/smoke/selftest.py`: the self-test loads those tests too.
+- `scripts/smoke/README.md`: a short section on the benchmark.
 
 Done when: each task's reference sequence reaches its final state against the fake server, a sequence
 that does not is reported as not reaching it, errors and round trips are counted exactly, what a run
@@ -91,3 +97,43 @@ made is removed, and the tests run in the self-test CI already runs.
 The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.md` or
 `.prawduct/operator-verification.md`, because parallel pull requests that append to them collide; it
 applies the text below in one records commit after the wave.
+
+### CHANGELOG, under `[Unreleased]`
+
+**Added**
+
+- **A working method for agents** - `gh://docs/best-practices` now says how to work, in order: look, plan, change, verify, recover, and when to stop and ask a person. Each step names the call to use and the reply fields to read, such as `results`, `notMoved`, `unread` and `requested`, and what to do for each error `code`. `gh://docs/getting-started` carries the short form. Adapted from the working method in [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang (MIT) ([#98](https://github.com/brookstalley/cordyceps/issues/98)).
+- **A benchmark runner (for contributors)** - `python3 scripts/smoke/benchmark.py` replays a sequence of tool calls for each of six small tasks against a running Rhino, and prints the calls, errors and characters it took and whether the canvas ended as asked. `--list` prints the tasks to give an agent; `--task NAME --calls FILE` replays the calls it made. No results are published with it ([#98](https://github.com/brookstalley/cordyceps/issues/98)).
+
+**Changed**
+
+- **Prompts follow the same method** - `optimize_canvas` compares `solve.solveMs` before and after a change, `create_parametric_geometry` sets a slider's range and value in the call that adds it, `setup_script_component` sets ports and code in one call, and those that build or repair check the item count as well as the errors.
+
+**Fixed**
+
+- **False advice in the best-practices guide** - It said a failed connection does not error, so every wire should be validated first; `gh_wire(action='connect')` refuses a wire it cannot make and says why. It listed a "Connection failed" error that does not exist, and advised switching the solver off to free a frozen canvas, a call that has to wait for the frozen canvas itself.
+- **Prompts use every argument they ask for** - `create_parametric_geometry` ignored `parameter_count`, `debug_data_mismatch` ignored `component_id`, and `setup_script_component` ignored `purpose`.
+- **`debug_data_mismatch` names Shift Paths correctly** - It said Shift Path, which `gh_canvas(action='add')` refuses.
+
+### Entry for `.prawduct/operator-verification.md`
+
+#### VRF-NNN — working-method Chunk 02 — the benchmark's reference calls reach their goals in a real Grasshopper
+
+**Status:** pending
+**Added:** 2026-12-22 (working-method)
+**Where to verify:** Rhino 8 + Grasshopper with a new, unsaved definition holding only the Cordyceps component.
+
+**Why this needs a human:** the runner is tested against the smoke harness's fake server, whose replies are
+written by hand. Whether a real Grasshopper answers the six reference sequences the same way, and is empty
+again afterwards, needs a running Rhino.
+
+**Verify:**
+
+1. `python3 scripts/smoke/benchmark.py --json /tmp/benchmark.json` prints six tasks, each `reached` `yes`, with
+   1 error for `bad-name` and for `half-done` and 0 for the others, and exits 0. If a task is not reached,
+   the line under it says why: decide whether the runner or the product is wrong.
+2. The canvas holds only the Cordyceps component afterwards, and nothing is printed as `left behind`.
+3. Place a slider by hand and run it again: it answers `Not run`, and the slider is untouched.
+4. Optional, and what #98 still needs: give an agent the text of one task from `--list` and an empty
+   definition, once with and once without `gh://docs/best-practices`, and replay the calls of each with
+   `--task NAME --calls FILE`. Record both rows in #98.
