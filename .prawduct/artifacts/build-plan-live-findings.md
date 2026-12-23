@@ -43,6 +43,10 @@ the end (Chunk 04 is `cumulative-final`).
   4. *The harness follows the product* in all ten places the triage named; no product reply changes to
      suit a check.
 - **Decided mid-build:**
+  - 2026-12-23, chunk 02 (the coordinator's): `.tga` and `.pcx` files skip the leading-bytes check.
+    Rhino's picture frames take both and neither has a signature worth trusting, so refusing them
+    would narrow the action, which nobody asked for. Rhino's own answer is their only guard. WebP is
+    recognised as well, the delegate's addition.
 
 ## Status
 
