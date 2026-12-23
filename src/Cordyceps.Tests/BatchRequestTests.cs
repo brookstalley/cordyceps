@@ -283,6 +283,19 @@ namespace Cordyceps.Tests
             Assert.Equal("ids", fault.Argument);
         }
 
+        [Fact]
+        public void MalformedIdsText_IsRefused_WithWhatTheSingleActionSaysOfIt()
+        {
+            var text = @"[""W"" ""M""]";
+            Assert.False(ParseHelpers.TryDeserializeArray<string>(text, out _, out var single));
+
+            var fault = TheFault(new JObject { ["action"] = "group_create", ["name"] = "g", ["ids"] = text }.ToString());
+            Assert.Equal("ids", fault.Argument);
+            Assert.Contains("must be a JSON array", fault.Error);
+            Assert.Contains("Invalid JSON format: ", fault.Error);
+            Assert.EndsWith(single, fault.Error);
+        }
+
         // ---- refs ----
 
         [Theory]

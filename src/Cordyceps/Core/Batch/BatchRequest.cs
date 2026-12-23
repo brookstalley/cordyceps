@@ -102,7 +102,7 @@ namespace Cordyceps.Core.Batch
     /// <summary>
     /// Reads the <c>steps</c> of a batch. Everything that is wrong with the list by itself is found
     /// here: a list that is no list, or is too long, fails the call; a fault in one step is kept on
-    /// that step, and the rest are still read, so one reply can name them all.
+    /// that step, and the rest are still read, so one reply can name faults in several.
     /// <para>A step's arguments are converted by <see cref="JsonTypeConverter"/>, which converts the
     /// arguments of a call, so <c>"value": 1.50</c> means here what it means there.</para>
     /// </summary>
@@ -230,10 +230,9 @@ namespace Cordyceps.Core.Batch
                 if (step.Faults.All(f => f.Argument != "action"))
                     step.Refuse("action", ActionError(action));
                 // Later steps may use this one's object, by either name, and are then not blamed for its
-                // absence.
+                // absence. A ref is always the name of a new object; a nickname can be one the canvas has.
                 if (given.ContainsKey("ref")) step.Ref = ReadRef(step, given);
-                if (given.TryGetValue("nickname", out var nickname) && nickname.ValueKind == JsonValueKind.String)
-                    step.Nickname = Text(step, given, "nickname");
+                if (MeantToCreate(action, given)) step.Nickname = Text(step, given, "nickname");
                 return step;
             }
 
@@ -261,6 +260,16 @@ namespace Cordyceps.Core.Batch
                 step.Refuse(name, $"'{form.Action}' needs '{name}' (it takes {Arguments(form)}).");
             return step;
         }
+
+        /// <summary>
+        /// Whether a step whose action is not a batch step was to create the object its nickname names:
+        /// it says what type to create, it is a misspelled 'add', or it is the action that makes a panel.
+        /// Any other, such as 'find' or 'rename', uses a nickname without creating anything.
+        /// </summary>
+        private static bool MeantToCreate(string action, Dictionary<string, JsonElement> given) =>
+            given.ContainsKey("type")
+            || string.Equals(action, "constant", StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrEmpty(action) && ToolArgumentBinder.Suggest(action, Actions) == "add");
 
         // ---- names of things ----
 
@@ -357,14 +366,15 @@ namespace Cordyceps.Core.Batch
                 // The single action reads empty text as no members.
                 if (string.IsNullOrEmpty(text)) return null;
                 // Read by the single action's own reader, so what it takes is taken here.
-                if (!ParseHelpers.TryDeserializeArray<string>(text, out var listed, out _) || listed.Contains(null)) return Refused();
+                if (!ParseHelpers.TryDeserializeArray<string>(text, out var listed, out var parseError)) return Refused(parseError);
+                if (listed.Contains(null)) return Refused();
                 return listed.Length > MaxGroupIds ? TooMany(listed.Length) : listed;
             }
             return value.ValueKind == JsonValueKind.Array ? ReadNames(step, value) : Refused();
 
-            IReadOnlyList<string> Refused()
+            IReadOnlyList<string> Refused(string detail = null)
             {
-                step.Refuse("ids", shape + ".");
+                step.Refuse("ids", shape + "." + (detail == null ? "" : " " + detail));
                 return null;
             }
 
