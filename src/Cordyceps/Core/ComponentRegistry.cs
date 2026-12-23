@@ -106,9 +106,11 @@ namespace Cordyceps.Core
         /// </list>
         /// Nothing is created unless the name resolves to exactly one type.
         /// </summary>
-        public static (IGH_DocumentObject component, TypeResolution resolution, string error) TryCreate(string type)
+        /// <param name="type">The type's name.</param>
+        /// <param name="catalog">The installed types, for a call that creates several objects; read here when null.</param>
+        public static (IGH_DocumentObject component, TypeResolution resolution, string error) TryCreate(string type, TypeCatalog catalog = null)
         {
-            var resolution = ResolveType(type);
+            var resolution = TypeNameRule.Resolve(type, catalog ?? BuildCatalog());
 
             if (resolution.Kind == TypeResolutionKind.GuidNotInstalled && resolution.Guid.HasValue)
             {

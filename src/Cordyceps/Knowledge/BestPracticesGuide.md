@@ -23,6 +23,8 @@
 
 7. **Explore with one call**: `gh_document(action='sweep')` tries up to 50 values of one control, reads the results of each, and puts the control back. See `gh://docs/getting-started`.
 
+8. **Build with one call**: `gh_canvas(action='batch')` adds, sets, wires, moves and groups in one undo step, and changes nothing if any step is wrong. See `gh://docs/getting-started`.
+
 ## Anti-Patterns
 
 | Don't | Do |

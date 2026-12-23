@@ -88,11 +88,22 @@ throws while being read (`NodeRead.cs`) is reported on its own by the views that
 reader to keep it (`keepUnreadable`), and its exception goes to the log. The listings read at
 `Listing` detail, which loses only the part of an object that threw.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
-case-sensitive nickname; group names in the Groups scope). It also decides the `code` and
+case-sensitive nickname; group names in the Groups scope; inside a batch, a ref too). It also decides the `code` and
 `candidates` of a refusal, which `LookupError.cs` carries to the reply. `WireRules.cs` decides whether a wire
-would close a loop or end at a missing plugin's placeholder, for `gh_wire` `connect` and `validate`. `Core/DataTrees/` holds the
+would close a loop or end at a missing plugin's placeholder, and in what order its two ends are judged; `Core/WirePlanner.cs` is its Grasshopper
+side and the one judgement of a wire, for `gh_wire` `connect` and `validate` and a batch's `connect`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and
 `reports` show of a port's values; `DataTreeReader.cs` is the Grasshopper side of both.
+
+**Core/Batch/** - The host-free half of `gh_canvas batch`: `BatchRequest.cs` reads the steps and
+holds the limits, `BatchAddress.cs` reads `OBJECT.PORT`, `BatchIndex.cs` adds the objects the batch will
+create to what the resolver sees and says which steps depend on a refused one, `BatchCheck.cs`
+decides whether the batch may be applied, and `BatchReply.cs` writes the replies. `Tools/Unified/GhCanvasTool.Batch.cs` checks every step before it opens the one
+edit. It builds each new object off the canvas, as `add` does, and checks later steps against that
+object, so nothing predicts what a component will look like. Each step is checked and applied by
+the code of its single action. A new kind of step needs the same: share the single action's check
+and apply, never write a second one. What only applying can show (Grasshopper refusing an object, one
+that changes its ports as it is added, a plugin that throws) is left to the rollback.
 
 **Core/UnifiedToolHelpers.cs** - Shared utilities for the unified tool architecture including
 action dispatch, help generation, and standardized response formatting.
@@ -126,7 +137,7 @@ Each tool class is marked with `[McpServerToolType]` and contains a single metho
 operations.
 
 Grasshopper tools:
-- **GhCanvasTool** (`gh_canvas`) - Components, values, groups: add, delete, move, find, search,
+- **GhCanvasTool** (`gh_canvas`) - Several edits at once (batch); components, values, groups: add, delete, move, find, search,
   list, outline (compact read of the whole definition), bake, get/set values, group management,
   zoomable parameter management, per-parameter data modifiers (flatten/graft/simplify/reverse) and
   expressions, Expression component formulas

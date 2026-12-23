@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using Cordyceps.Core.Batch;
 using Cordyceps.Core.Canvas;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -58,26 +59,6 @@ namespace Cordyceps.Core
         #endregion
 
         #region Component Lookup
-
-        /// <summary>
-        /// Try to find a component in the document by GUID.
-        /// </summary>
-        /// <param name="doc">The document to search</param>
-        /// <param name="guid">The GUID to find</param>
-        /// <param name="obj">Output: the found object if successful</param>
-        /// <param name="error">Output: why there is none if failed</param>
-        /// <returns>True if component found, false otherwise</returns>
-        public static bool TryFindComponent(GH_Document doc, Guid guid, out IGH_DocumentObject obj, out LookupError error)
-        {
-            obj = doc?.FindObject(guid, true);
-            if (obj == null)
-            {
-                error = ComponentNotFound(guid);
-                return false;
-            }
-            error = null;
-            return true;
-        }
 
         private static LookupError ComponentNotFound(Guid guid) =>
             LookupError.Named(LookupCode.UnknownObject, $"Component not found: {guid}");
@@ -338,7 +319,7 @@ namespace Cordyceps.Core
             }
             if (obj is GH_Group group)
             {
-                error = LookupError.Named(LookupCode.WrongKind, GroupRefusal(group, worksOn));
+                error = LookupError.Named(LookupCode.WrongKind, GroupRefusal(lookup, group, worksOn));
                 obj = null;
                 return false;
             }
@@ -406,15 +387,16 @@ namespace Cordyceps.Core
             obj = null;
             if (!TryResolveTarget(lookup, id, ResolveScope.Objects, intent, out var target, out error))
                 return false;
-            return TryFindComponent(lookup.Document, target, out obj, out error);
+            obj = lookup.FindObject(target);
+            error = obj == null ? ComponentNotFound(target) : null;
+            return obj != null;
         }
 
         /// <summary><c>'NAME' (GUID) is a group; WORKS ON</c>, or <c>GUID is a group; …</c> for an unnamed group.</summary>
-        private static string GroupRefusal(GH_Group group, string worksOn)
+        private static string GroupRefusal(ObjectLookup lookup, GH_Group group, string worksOn)
         {
-            var who = string.IsNullOrEmpty(group.NickName)
-                ? group.InstanceGuid.ToString()
-                : $"'{group.NickName}' ({group.InstanceGuid})";
+            var id = lookup.NameById(group);
+            var who = string.IsNullOrEmpty(group.NickName) ? id : $"'{group.NickName}' ({id})";
             return $"{who} is a group; {worksOn ?? DefaultGroupRefusal}";
         }
 
@@ -490,7 +472,7 @@ namespace Cordyceps.Core
             if (!TryResolveTarget(lookup, id, ResolveScope.Groups, intent, out var target, out error))
                 return false;
 
-            var obj = lookup.Document.FindObject(target, true);
+            var obj = lookup.FindObject(target);
             if (obj == null)
             {
                 error = GroupNotFound(id);
@@ -1042,11 +1024,15 @@ namespace Cordyceps.Core
     /// first use; the names-only snapshot is read only when a non-GUID id needs it, so a call that
     /// passes full GUIDs builds no snapshot at all. Build one per tool call, on the UI thread, and
     /// resolve every id through it before the first mutation: the snapshot is never refreshed.
+    /// <para>A batch also tells it the objects its steps will create (<see cref="AddPending"/>), and
+    /// from then on they are found like any other, so the checks of the single actions work on them.</para>
     /// </summary>
     public sealed class ObjectLookup
     {
+        private readonly Dictionary<Guid, IGH_DocumentObject> _pending = new Dictionary<Guid, IGH_DocumentObject>();
         private HashSet<Guid> _infrastructure;
         private CanvasSnapshot _snapshot;
+        private BatchIndex _withPending;
 
         public ObjectLookup(GH_Document doc)
         {
@@ -1058,6 +1044,32 @@ namespace Cordyceps.Core
         public HashSet<Guid> Infrastructure => _infrastructure ??= ToolHelpers.GetCordycepsInfrastructureIds(Document);
 
         /// <summary>An object whose nickname threw is in it by id, so it costs no other object its lookup.</summary>
-        public IObjectIndex Index => _snapshot ??= CanvasReader.Read(Document, CanvasDetail.Names, keepUnreadable: true);
+        public IObjectIndex Index => _withPending ?? (IObjectIndex)Canvas;
+
+        private CanvasSnapshot Canvas => _snapshot ??= CanvasReader.Read(Document, CanvasDetail.Names, keepUnreadable: true);
+
+        /// <summary>The object with this id, on the canvas or yet to be created; null when there is none.</summary>
+        public IGH_DocumentObject FindObject(Guid id) =>
+            _pending.TryGetValue(id, out var pending) ? pending : Document.FindObject(id, true);
+
+        /// <summary>
+        /// Count an object that is built but not yet in the document. A Cordyceps component is not
+        /// counted: once added it could not be named either.
+        /// </summary>
+        /// <param name="obj">The object, with its attributes and nickname set.</param>
+        /// <param name="origin">The step that creates it.</param>
+        /// <param name="isDefaultNickName">Whether its nickname is the one every new object of its type gets.</param>
+        internal void AddPending(IGH_DocumentObject obj, PendingObject origin, bool isDefaultNickName)
+        {
+            if (obj == null) throw new ArgumentNullException(nameof(obj));
+            if (ToolHelpers.IsCordycepsComponent(obj)) return;
+            _withPending ??= new BatchIndex(Canvas);
+            _withPending.Add(new ObjectEntry(obj.InstanceGuid, obj.NickName, isDefaultNickName, obj.Name, obj is GH_Group, pending: origin));
+            _pending[obj.InstanceGuid] = obj;
+        }
+
+        /// <summary>The id a message may print for an object: its GUID, or the ref or step of one that does not exist yet.</summary>
+        internal string NameById(IGH_DocumentObject obj) =>
+            _pending.ContainsKey(obj.InstanceGuid) ? new DisplayNames(Index).DisplayId(obj.InstanceGuid) : obj.InstanceGuid.ToString();
     }
 }

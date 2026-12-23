@@ -45,13 +45,13 @@ The reply says the same as data, so you do not have to read it out of the senten
 | `uncertain_nickname` | You named what a call removes by nickname, and another object's nickname cannot be read | The first of `candidates` is the one known to have the name; pass its `id`. Those with `nickname: null` could not be read |
 | `wrong_kind` | The name or id is a group's, and the action takes only components and parameters; or it is an object's, and the action takes a group | Use an action that takes that kind, or name an object of the other kind. `candidates` holds near misses of the kind it takes, if any |
 | `id_required` | The id was empty, or neither `id` nor `ids` was given | Pass one. (A call that leaves out an argument its action always needs is refused earlier, with `required` and no `code`) |
-| `unresolved_ids` | Some ids of a list that is all-or-nothing (`group_create`, `group_add`, `group_remove`, `outline group=[…]`, `sweep read=[…]`) did not resolve | Fix each entry in `unresolved` (`{index, id, error, code, candidates}`) and resend the whole list. `outline` given a single group answers with that group's own code instead |
+| `unresolved_ids` | Some ids of a list that is all-or-nothing (`group_create`, `group_add`, `group_remove`, `outline group=[…]`, `sweep read=[…]`, and `group_create` in a `batch`) did not resolve | Fix each entry in `unresolved` (`{index, id, error, code, candidates}`) and resend the whole list. `outline` given a single group answers with that group's own code instead |
 | `pin_mismatch` | Work is pinned to a document (`gh_document(action='target')`), and the focused one is not it, or another open document has its id. Nothing was run. No `candidates` | Do not retry as is: it answers the same until the focus or the pin changes. `error` says what to ask the human, or how to move the pin; its wordings are under Other Errors |
 | `no_document` | No Grasshopper document, or no canvas, is open. No `candidates` | Ask the human to open Grasshopper and a definition |
 
 Each candidate is an object the action accepts, and `candidates` is `[]` when there is none to offer.
 At most 10 are listed, and `candidatesOmitted` counts the rest. `gh_wire` adds `argument` (`sourceId`
-or `targetId`), and `sweep` too (`control` or `read`), to say which was refused. When one call takes several ids and does what it can
+or `targetId`), and `sweep` too (`control` or `read`), to say which was refused. Each entry of a `batch`'s `failed` has it as well. When one call takes several ids and does what it can
 (`delete`, `move`, `preview`, `enable`, bulk `connect`), look in each failed entry of `results`;
 `gh_inspect tree` lists them in `unresolved`. An error with no `code` is not about an object's name or which document is open.
 
@@ -263,6 +263,9 @@ and nothing is changed. `gh_document clear` takes no ids, and refuses the whole 
 object on the canvas does not report itself as in this document. An unexpected failure while
 applying rolls back the whole call and answers with the rollback reply below instead.
 
+`gh_canvas(action='batch')` is all-or-nothing over its whole list: any step that cannot be done stops all
+of them, before the canvas changes.
+
 While a call applies its changes, Cordyceps turns the document's solver off and back on, so the
 document raises two `EnabledChanged` events per call; a plugin that listens to them sees each call.
 
@@ -290,6 +293,26 @@ document raises two `EnabledChanged` events per call; a plugin that listens to t
 | "min (X) is greater than max (Y) …", "min (X) is greater than the slider's max (Y); pass max as well …", "max (Y) is less than the slider's min (X) …" | The range would be inverted. A lone `min` or `max` is checked against the slider's other bound: its current one on `config`, the default 0-1 on `add` | Pass both `min` and `max` to move the range (`min` equal to `max` is allowed). Nothing was changed |
 | "set_count could not reach N input parameters: Cannot add parameter at index K (it had reached M). Nothing was changed: …" | The component refused a port partway through `zoomable set_count`, so the call rolled back | The component has a limit; pick a count it accepts, or reshape one port at a time with `add`/`remove` to find it |
 | "Nothing was cleared: N object(s) on the canvas do not report themselves as in this document …" | `gh_document clear` found objects that have lost their link to the document, whose removal cannot be recorded for undo, so it removed nothing | Rare. Save and reopen the definition, or delete the listed objects by hand in Grasshopper, then clear again |
+
+### A batch that was refused
+
+`gh_canvas(action='batch')` with `success: false` changed nothing (unless `rolledBack` is `false`, above).
+`failed` has one entry per fault, so one step can be there twice. Correct every entry and send the whole
+batch again, not only the corrected steps. There can be more faults than are listed: one fault in a
+step can hide another in it, and a refused wire can hide a loop that a later wire would close. So the next
+reply may name another. `step` counts from 0.
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `failed: [{step, action, argument, error, code, candidates}]` | The single action would have refused that step for the same reason, in the same words | Fix `argument` as you would for the single action. A candidate with `id: null` is an object this batch creates: use its `ref`, or give that step one |
+| `notChecked: [{step, action, dependsOn}]` | The step uses an object that a failed step would have created, so it was not judged | Fix the steps in `dependsOn`. This one may still have a fault of its own |
+| "'X' is the ref of step N, which comes later …" | A step can use only what earlier steps create | Move the step that creates it before this one |
+| "'X' is the ref of the … that step N creates, and also names …" (`ambiguous_name`) | A ref is the same as an object's nickname | Choose another ref |
+| "'A.B' is an object's name, and is also port 'B' of 'A' …" (`ambiguous_name`) | A nickname with a dot in it makes the address fit two ways | Name the object by its id or ref |
+| "This wire closes a loop … (part of it is wired by earlier entries of this call)" | The steps together make an object depend on itself | Remove one wire of the loop |
+| "'delete' is not a batch step …" | A batch takes `add`, `set`, `connect`, `move` and `group_create` | Make that change with its own call |
+| "'steps' is not valid JSON: … LineNumber: L \| BytePositionInLine: P", or "'steps' has N steps; a batch takes at most 200 …" | The list itself was refused and no step was read | Correct the text at that place (lines count from 0), or send several batches |
+| `rolledBack: true` with `failed` naming one step | Every check passed, but that step failed while it was applied. Everything was undone | Leave that step out, and make it with its own call to see what it does |
 
 ## Type Marshaling
 

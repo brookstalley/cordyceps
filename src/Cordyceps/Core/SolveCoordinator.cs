@@ -136,6 +136,27 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Wait for a solve scheduled in a UI call that has returned, then make one more short UI call
+        /// to count what it left behind. Every action that waits for its solve waits here. Between the
+        /// two calls this thread holds nothing: the document lock and the UI-work bracket are free
+        /// while Grasshopper solves. The rule of <see cref="Wait"/> applies.
+        /// </summary>
+        public static SolveOutcome Await(GrasshopperContext context, SolveScheduling scheduling, TimeSpan budget)
+        {
+            if (scheduling.Refusal != null)
+                return new SolveOutcome(scheduling.Refusal.Value, elapsedMs: 0, documentEnabled: scheduling.DocumentEnabled);
+
+            var ticket = scheduling.Ticket.Value;
+            var outcome = SolvePolicy.FromWaitResult(Wait(ticket, budget));
+
+            if (!SolvePolicy.ReadsMessages(outcome.State))
+                return outcome;
+
+            var counts = context.ExecuteOnUiThread(() => CountRuntimeMessages(ticket.DocumentId));
+            return counts == null ? outcome : outcome.WithCounts(counts.Errors, counts.Warnings, counts.Unreadable);
+        }
+
+        /// <summary>
         /// Count the objects in <paramref name="documentId"/> by what <c>gh_inspect(action='status')</c>
         /// would report for each. It is read from the same snapshot by the same rule, so the counts
         /// cannot disagree, and an object that throws is counted as unreadable instead of failing the

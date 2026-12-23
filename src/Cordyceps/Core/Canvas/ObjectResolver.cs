@@ -8,6 +8,25 @@ using Cordyceps.Core.Naming;
 
 namespace Cordyceps.Core.Canvas
 {
+    /// <summary>
+    /// Marks an object a batch step will create. It has no id to print or pass back: the id it would
+    /// get is lost if the batch is refused. Its ref names it, or failing that its step.
+    /// </summary>
+    public sealed class PendingObject
+    {
+        public PendingObject(int step, string reference)
+        {
+            Step = step;
+            Ref = reference;
+        }
+
+        /// <summary>The 0-based position of the step that creates it.</summary>
+        public int Step { get; }
+
+        /// <summary>What the batch calls it; null when the step gives it no ref.</summary>
+        public string Ref { get; }
+    }
+
     /// <summary>One nameable canvas object (a node or a group), as the resolver sees it.</summary>
     public sealed class ObjectEntry
     {
@@ -23,7 +42,8 @@ namespace Cordyceps.Core.Canvas
         /// <summary>True when a group's name is the one every new group starts with.</summary>
         public static bool IsDefaultGroupName(string name) => string.Equals(name, DefaultGroupName, StringComparison.Ordinal);
 
-        public ObjectEntry(Guid id, string nickName, bool isDefaultNickName, string typeName, bool isGroup, bool nickNameUnread = false)
+        public ObjectEntry(Guid id, string nickName, bool isDefaultNickName, string typeName, bool isGroup, bool nickNameUnread = false,
+            PendingObject pending = null)
         {
             Id = id;
             NickName = nickName ?? string.Empty;
@@ -31,6 +51,7 @@ namespace Cordyceps.Core.Canvas
             TypeName = typeName ?? string.Empty;
             IsGroup = isGroup;
             NickNameUnread = nickNameUnread;
+            Pending = pending;
         }
 
         public Guid Id { get; }
@@ -49,12 +70,15 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>True when asking the object its nickname threw, so any name may be its own.</summary>
         public bool NickNameUnread { get; }
+
+        /// <summary>Set while the object exists only in the batch that will create it; null for one on the canvas.</summary>
+        public PendingObject Pending { get; }
     }
 
     /// <summary>
     /// The narrow view of a canvas the resolver reads. <see cref="CanvasSnapshot"/> implements it;
-    /// anything that needs pending changes seen as if applied (a batch's creates, deletes and
-    /// renames) decorates it, and the resolver's rules stay as they are. Implementations exclude
+    /// a batch decorates it so the objects it will create can be named before they exist, and the
+    /// resolver's rules stay as they are. Implementations exclude
     /// Cordyceps infrastructure from every lookup; the resolver checks
     /// <see cref="IsInfrastructure"/> as well, so a decorator that forgets cannot leak it.
     /// </summary>
@@ -71,6 +95,9 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>Entries, nodes and groups, whose lowercase D-form id starts with the prefix, ignoring case.</summary>
         IReadOnlyList<ObjectEntry> WithPrefix(string prefix);
+
+        /// <summary>The object an earlier step of the same batch creates under this ref (ordinal); null outside a batch.</summary>
+        ObjectEntry WithRef(string text) => null;
 
         bool IsInfrastructure(Guid id);
 
@@ -111,13 +138,16 @@ namespace Cordyceps.Core.Canvas
         Destructive
     }
 
-    /// <summary>Which reading of the text named the object. Later readings (a batch ref) are added here.</summary>
+    /// <summary>Which reading of the text named the object.</summary>
     public enum MatchedBy
     {
         Guid,
         GuidPrefix,
         Nickname,
-        GroupName
+        GroupName,
+
+        /// <summary>The ref an earlier step of the same batch gave it.</summary>
+        BatchRef
     }
 
     /// <summary>The outcome of resolving one name: either an entry or why there is none, never both.</summary>
@@ -183,6 +213,8 @@ namespace Cordyceps.Core.Canvas
     /// ordinal, never trimmed) and the GUID-prefix reading (8 to 35 hex digits and hyphens, at least
     /// 8 hex digits) are both collected.</item>
     /// <item>Two candidates in one reading, or two readings naming different objects, is an error.</item>
+    /// <item>Inside a batch, the ref of an object an earlier step creates is one more reading, under the
+    /// same rule: a ref that is also another object's nickname names neither.</item>
     /// <item>Cordyceps infrastructure is absent from every reading, with the same "not found" text
     /// as an object that does not exist.</item>
     /// <item>Under <see cref="ResolveIntent.Destructive"/>, a name reading that lands on a default
@@ -281,6 +313,7 @@ namespace Cordyceps.Core.Canvas
             NameInDoubt,
             AmbiguousPrefix,
             TwoReadings,
+            RefAndName,
             NotFound
         }
 
@@ -292,6 +325,7 @@ namespace Cordyceps.Core.Canvas
             public Guid Guid;
             public List<ObjectEntry> Names = new List<ObjectEntry>();
             public List<ObjectEntry> Prefixed = new List<ObjectEntry>();
+            public ObjectEntry ByRef;
 
             /// <summary>Set for <see cref="Failure.NotFound"/> once the reply needs it; the decision does not.</summary>
             public NearMisses Near;
@@ -334,6 +368,15 @@ namespace Cordyceps.Core.Canvas
                 .ToList();
             if (IsGuidPrefixShaped(text))
                 o.Prefixed = index.WithPrefix(text).Where(e => !index.IsInfrastructure(e.Id)).ToList();
+
+            o.ByRef = index.WithRef(text);
+            if (o.ByRef != null)
+            {
+                if (o.Names.Concat(o.Prefixed).Any(e => e.Id != o.ByRef.Id)) o.Failure = Failure.RefAndName;
+                else if (scope == ResolveScope.Groups && !o.ByRef.IsGroup) o.Failure = Failure.NotAGroup;
+                else Resolve(o, o.ByRef, MatchedBy.BatchRef);
+                return o;
+            }
 
             if (o.Names.Count > 1) { o.Failure = Failure.AmbiguousName; return o; }
             if (o.Prefixed.Count > 1) { o.Failure = Failure.AmbiguousPrefix; return o; }
@@ -388,6 +431,7 @@ namespace Cordyceps.Core.Canvas
                 case Failure.NameInDoubt: return LookupCode.UncertainNickname;
                 case Failure.AmbiguousName: return OnlyDefaultNames(o, intent) ? LookupCode.DefaultNickname : LookupCode.AmbiguousName;
                 case Failure.AmbiguousPrefix:
+                case Failure.RefAndName:
                 case Failure.TwoReadings: return LookupCode.AmbiguousName;
                 case Failure.NotFound when o.Near.NamesAnObject: return LookupCode.WrongKind;
                 default: return LookupCode.UnknownObject;
@@ -417,6 +461,9 @@ namespace Cordyceps.Core.Canvas
                 case Failure.TwoReadings:
                     found = o.Names.Concat(o.Prefixed);
                     break;
+                case Failure.RefAndName:
+                    found = new[] { o.ByRef }.Concat(OtherThanTheRef(o));
+                    break;
                 case Failure.NameInDoubt:
                     // The one object known to carry the name, then those that may.
                     found = o.Names.Concat(Unnamed(index));
@@ -430,6 +477,10 @@ namespace Cordyceps.Core.Canvas
             return scope == ResolveScope.Groups ? found.Where(e => e.IsGroup) : found;
         }
 
+        // A ref can be given to an object that also has it for a nickname; that is one object.
+        private static List<ObjectEntry> OtherThanTheRef(Outcome o) =>
+            o.Names.Concat(o.Prefixed).Where(e => e.Id != o.ByRef.Id).ToList();
+
         /// <summary>What is near a name that fits nothing: read by the message and the candidates alike.</summary>
         private sealed class NearMisses
         {
@@ -442,8 +493,10 @@ namespace Cordyceps.Core.Canvas
                     .Where(e => e.IsGroup == (scope == ResolveScope.Groups) && e.NickName.Length > 0
                                 && !(intent == ResolveIntent.Destructive && e.IsDefaultNickName))
                     .ToList();
-                ClosestName = NameSuggestions.Closest(text, inScope.Select(e => e.NickName));
-                Closest = inScope.Where(e => string.Equals(e.NickName, ClosestName, StringComparison.Ordinal)).ToList();
+                var refs = visible.Where(e => e.Pending?.Ref != null && (scope == ResolveScope.Objects || e.IsGroup)).ToList();
+                ClosestName = NameSuggestions.Closest(text, inScope.Select(e => e.NickName).Concat(refs.Select(e => e.Pending.Ref)));
+                Closest = inScope.Where(e => string.Equals(e.NickName, ClosestName, StringComparison.Ordinal))
+                    .Union(refs.Where(e => string.Equals(e.Pending.Ref, ClosestName, StringComparison.Ordinal))).ToList();
 
                 bool objects = scope == ResolveScope.Objects;
                 SameNameGroups = objects
@@ -498,18 +551,26 @@ namespace Cordyceps.Core.Canvas
                     return $"Object is not a group: {text}";
                 case Failure.AmbiguousName:
                     return scope == ResolveScope.Objects
-                        ? $"'{text}' is the nickname of {o.Names.Count} objects: {Candidates(display, o.Names)}; name one by its id"
-                        : $"'{text}' is the name of {o.Names.Count} groups: {Candidates(display, o.Names)}; name one by its id";
+                        ? $"'{text}' is the nickname of {o.Names.Count} objects: {Candidates(display, o.Names)}; {NameOne(o.Names)}"
+                        : $"'{text}' is the name of {o.Names.Count} groups: {Candidates(display, o.Names)}; {NameOne(o.Names)}";
                 case Failure.AmbiguousPrefix:
                     return $"GUID prefix '{text}' matches {o.Prefixed.Count} objects: {Candidates(display, o.Prefixed)}; give more characters";
                 case Failure.TwoReadings:
                     var nameWord = scope == ResolveScope.Objects ? "nickname" : "group name";
                     return $"'{text}' names two objects: {nameWord} → {Candidate(display, o.Names[0])}; "
                            + $"GUID prefix → {Candidate(display, o.Prefixed[0])}. Use a longer GUID prefix";
+                case Failure.RefAndName:
+                    return $"'{text}' is the ref of the {o.ByRef.TypeName} that step {o.ByRef.Pending.Step} creates, and also names {Candidates(display, OtherThanTheRef(o))}. "
+                           + "Choose another ref, or name the other object by its id";
                 default:
                     return NotFound(display, text, scope, o.Near);
             }
         }
+
+        private static string NameOne(IEnumerable<ObjectEntry> sharers) =>
+            sharers.Any(e => e.Pending != null)
+                ? "name one by its id, or by a ref if this batch creates it"
+                : "name one by its id";
 
         /// <summary>
         /// The refusal of a unique default name under destructive intent. It prints the id that
@@ -588,6 +649,8 @@ namespace Cordyceps.Core.Canvas
     /// back in the Objects scope; a group's name when it resolves back in the Groups scope; else
     /// the DisplayId. Either is used only when <see cref="OutlineGrammar.IsPrintable"/> says it can
     /// be cut back out of an outline line (no edge whitespace, no control character, no separator).</item>
+    /// <item>An object a batch has yet to create has no id: it is printed as its ref, or as
+    /// <c>step 3</c> when it has none or its ref names something else too.</item>
     /// </list>
     /// Instances cache, so build one per index and reuse it for a whole view.
     /// </summary>
@@ -608,7 +671,7 @@ namespace Cordyceps.Core.Canvas
         {
             if (_shortIds.TryGetValue(id, out var cached)) return cached;
             // Built lazily, once, over the same ids WithPrefix searches (infrastructure left out).
-            _prefixes ??= new GuidPrefixIndex(_index.Entries.Where(e => !_index.IsInfrastructure(e.Id)).Select(e => e.Id));
+            _prefixes ??= new GuidPrefixIndex(_index.Entries.Where(e => e.Pending == null && !_index.IsInfrastructure(e.Id)).Select(e => e.Id));
             string result = _prefixes.Shortest(id);
             return _shortIds[id] = result;
         }
@@ -616,8 +679,12 @@ namespace Cordyceps.Core.Canvas
         public string DisplayId(Guid id)
         {
             if (_displayIds.TryGetValue(id, out var cached)) return cached;
-            var shortId = ShortId(id);
             var entry = _index.Find(id);
+            if (entry?.Pending != null)
+                return _displayIds[id] = entry.Pending.Ref != null && ObjectResolver.ResolvesTo(_index, entry.Pending.Ref, ResolveScope.Objects, id)
+                    ? entry.Pending.Ref
+                    : $"step {entry.Pending.Step}";
+            var shortId = ShortId(id);
             bool ok = ObjectResolver.ResolvesTo(_index, shortId, ResolveScope.Objects, id)
                       && (entry == null || !entry.IsGroup || ObjectResolver.ResolvesTo(_index, shortId, ResolveScope.Groups, id));
             return _displayIds[id] = ok ? shortId : id.ToString("D");
@@ -628,7 +695,7 @@ namespace Cordyceps.Core.Canvas
             if (_displayNames.TryGetValue(id, out var cached)) return cached;
             var entry = _index.Find(id);
             string result;
-            if (entry == null)
+            if (entry == null || entry.Pending?.Ref != null)
                 result = DisplayId(id);
             else if (entry.IsGroup)
                 // A default group name is refused by group_delete, like a default nickname by

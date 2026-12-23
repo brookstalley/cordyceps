@@ -42,38 +42,60 @@ namespace Cordyceps.Tools.Unified
                         return ToolHelpers.ErrorResponse(resolveError);
                 }
 
-                var group = new GH_Group();
-                group.NickName = name;
-                group.Name = name;
-
-                if (groupColor.HasValue)
-                    group.Colour = groupColor.Value;
+                var group = NewGroup(name, groupColor);
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "group_create"), tx =>
                 {
-                    // The group is new, so its membership and colour need no record; the add does.
-                    tx.AddObject(group);
-
-                    foreach (var obj in members)
-                        group.AddObject(obj.InstanceGuid);
-                    if (members.Count > 0)
-                        group.ExpireCaches();
-
+                    var result = ApplyGroup(tx, group, members, outcomes);
                     Instances.ActiveCanvas?.Invalidate();
-
-                    var result = new Dictionary<string, object>
-                    {
-                        ["success"] = true,
-                        ["id"] = group.InstanceGuid.ToString(),
-                        ["name"] = group.NickName,
-                        ["color"] = ColorTranslator.ToHtml(group.Colour),
-                        ["memberCount"] = members.Count,
-                        ["memberIds"] = members.Select(o => o.InstanceGuid.ToString()).ToList()
-                    };
-                    AddDuplicateNotes(result, outcomes);
                     return JsonConvert.SerializeObject(result);
                 });
             });
+        }
+
+        /// <summary>A named group, not yet in the document. Members are given once it is, by <see cref="ApplyGroup"/>.</summary>
+        private static GH_Group NewGroup(string name, Color? color)
+        {
+            var group = new GH_Group();
+            group.NickName = name;
+            group.Name = name;
+
+            if (color.HasValue)
+                group.Colour = color.Value;
+
+            // A new group has none until it joins a document. With them, a batch can check a step that
+            // names the group before it has.
+            group.CreateAttributes();
+            return group;
+        }
+
+        /// <summary>Add a new group and its members inside <paramref name="tx"/> and return the <c>group_create</c> reply.</summary>
+        /// <param name="tx">The open edit.</param>
+        /// <param name="group">From <see cref="NewGroup"/>.</param>
+        /// <param name="members">The members, each already in the document.</param>
+        /// <param name="outcomes">How the members were named, for the notes on repeats; null when none were given.</param>
+        private static Dictionary<string, object> ApplyGroup(EditTransaction tx, GH_Group group,
+            IReadOnlyList<IGH_DocumentObject> members, IReadOnlyList<IdOutcome> outcomes)
+        {
+            // The group is new, so its membership and colour need no record; the add does.
+            tx.AddObject(group);
+
+            foreach (var obj in members)
+                group.AddObject(obj.InstanceGuid);
+            if (members.Count > 0)
+                group.ExpireCaches();
+
+            var result = new Dictionary<string, object>
+            {
+                ["success"] = true,
+                ["id"] = group.InstanceGuid.ToString(),
+                ["name"] = group.NickName,
+                ["color"] = ColorTranslator.ToHtml(group.Colour),
+                ["memberCount"] = members.Count,
+                ["memberIds"] = members.Select(o => o.InstanceGuid.ToString()).ToList()
+            };
+            AddDuplicateNotes(result, outcomes);
+            return result;
         }
 
         private string ActionGroupDelete(string id)

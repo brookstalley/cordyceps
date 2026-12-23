@@ -76,6 +76,12 @@ namespace Cordyceps.Core.Edits
         /// <summary>The undo record's name, returned to the caller as <c>undo</c>.</summary>
         public string Name { get; }
 
+        /// <summary>
+        /// The solve this edit asked for, set once it ends; null when it asked for none. For a caller
+        /// that waits for it with <see cref="SolveCoordinator.Await"/>.
+        /// </summary>
+        public SolveScheduling Scheduling => _scheduling;
+
         // ------------------------------------------------------------------ recorders (call BEFORE the change)
 
         /// <summary>Before changing an input's sources (<c>AddSource</c>, <c>RemoveSource</c>, <c>RemoveAllSources</c>, <c>ReplaceSource</c>).</summary>

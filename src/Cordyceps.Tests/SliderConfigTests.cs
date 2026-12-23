@@ -234,6 +234,24 @@ namespace Cordyceps.Tests
             Assert.False(plan.HasAny);
         }
 
+        [Theory]
+        [InlineData(1e30, double.NaN, "", -1, "min")]
+        [InlineData(double.NaN, 1e30, "", -1, "max")]
+        [InlineData(double.NaN, double.NaN, "abc", -1, "value")]
+        [InlineData(double.NaN, double.NaN, "1e30", -1, "value")]
+        [InlineData(double.NaN, double.NaN, "50", -1, "value")]
+        [InlineData(double.NaN, double.NaN, "", 9, "decimals")]
+        [InlineData(5, double.NaN, "", -1, "min")]
+        [InlineData(10, 5, "", -1, "min")]
+        [InlineData(double.NaN, -5, "", -1, "max")]
+        public void ARefusedPlan_NamesTheArgumentToCorrect(double min, double max, string value, int decimals, string argument)
+        {
+            var plan = SliderConfig.Plan(min, max, value, decimals, currentMinimum: 0m, currentMaximum: 1m);
+
+            Assert.NotNull(plan.Error);
+            Assert.Equal(argument, plan.ErrorArgument);
+        }
+
         [Fact]
         public void Plan_MinEqualToMax_IsAccepted()
         {

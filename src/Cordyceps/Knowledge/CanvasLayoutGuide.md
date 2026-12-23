@@ -57,7 +57,7 @@ Next column position: `x = bounds.x + bounds.width + 150`
 1. `gh_document(action='solver', enabled=false)`
 2. Inputs at x=50, y=50/120/190 (70px vertical gaps)
 3. Processing at x=300, 450, 600 (150px horizontal gaps)
-4. Wire: `gh_wire(action='connect', connections='[...]')`
+4. Wire: `gh_wire(action='connect', connections='[...]')` (or add, wire and group together with `gh_canvas(action='batch')`)
 5. `gh_document(action='solver', enabled=true)`
 6. `gh_canvas(action='validate')` — check overlaps (`isClean: null` means some object could not be checked, not that the canvas is clean)
 

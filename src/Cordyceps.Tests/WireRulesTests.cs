@@ -219,4 +219,43 @@ namespace Cordyceps.Tests
             Assert.EndsWith("Install the plugin and reopen the file, or wire to an installed component instead", text);
         }
     }
+
+    /// <summary>The order a wire's ends are judged in. An end here is a name, and a question refuses the names it is given.</summary>
+    public class WireEndsTests
+    {
+        private readonly List<string> _asked = new List<string>();
+
+        private Func<string, string> Question(string name, params string[] refuses) => end =>
+        {
+            _asked.Add($"{name} {end}");
+            return refuses.Contains(end) ? $"{name}: {end}" : null;
+        };
+
+        private IReadOnlyList<string> Ask(bool everyEnd, params Func<string, string>[] questions) =>
+            WireEnds.Ask(new[] { "source", "target" }, questions, everyEnd);
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void EndsWithNothingWrong_AreAskedEverything_AndHaveNoFault(bool everyEnd)
+        {
+            Assert.Empty(Ask(everyEnd, Question("object"), Question("port")));
+            Assert.Equal(new[] { "object source", "object target", "port source", "port target" }, _asked);
+        }
+
+        [Fact]
+        public void ASingleRefusal_IsTheMostBasicThingWrong_WhicheverEndHasIt()
+        {
+            Assert.Equal(new[] { "object: target" }, Ask(everyEnd: false, Question("object", "target"), Question("port", "source")));
+            Assert.Equal(new[] { "object source", "object target" }, _asked);
+        }
+
+        [Fact]
+        public void EveryEnd_GivesOneFaultForEach_SourceFirst_EvenFromDifferentQuestions()
+        {
+            Assert.Equal(new[] { "port: source", "object: target" }, Ask(everyEnd: true, Question("object", "target"), Question("port", "source", "target")));
+            // The target has no object, so its port is not asked for.
+            Assert.DoesNotContain("port target", _asked);
+        }
+    }
 }

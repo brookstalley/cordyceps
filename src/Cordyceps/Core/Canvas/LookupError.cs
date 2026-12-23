@@ -75,6 +75,7 @@ namespace Cordyceps.Core.Canvas
             NickName = entry.NickNameUnread ? null : entry.NickName;
             TypeName = entry.TypeName.Length == 0 ? null : entry.TypeName;
             IsGroup = entry.IsGroup;
+            Pending = entry.Pending;
         }
 
         public Guid Id { get; }
@@ -87,14 +88,26 @@ namespace Cordyceps.Core.Canvas
 
         public bool IsGroup { get; }
 
+        /// <summary>Set for an object the same batch creates: it has no id yet, and is named by its ref.</summary>
+        public PendingObject Pending { get; }
+
         // The full id, not the short one the message prints: a prefix that is unique now may not be
         // when it is sent back.
-        internal JObject ToJson() => new JObject
+        internal JObject ToJson()
         {
-            ["id"] = Id.ToString(),
-            ["nickname"] = NickName,
-            ["type"] = TypeName
-        };
+            var json = new JObject
+            {
+                ["id"] = Pending == null ? Id.ToString() : null,
+                ["nickname"] = NickName,
+                ["type"] = TypeName
+            };
+            if (Pending != null)
+            {
+                json["step"] = Pending.Step;
+                json["ref"] = Pending.Ref;
+            }
+            return json;
+        }
     }
 
     /// <summary>One id of a list that did not resolve.</summary>
