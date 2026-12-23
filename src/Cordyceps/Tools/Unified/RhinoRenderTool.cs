@@ -182,7 +182,8 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='light_set', ids='[\"abc\"]', intensity=2.0",
                     Tips = new[] {
                         "At least one property is required; invalid values are rejected before any light is touched",
-                        "Ids that match no light are reported in notFound; success:false with an error when no light was modified"
+                        "Ids that match no light are reported in notFound; lights Rhino refused to change, or that take none of the given properties, in failed",
+                        "success:false with an error when any id is in failed or notFound; the others stay modified"
                     }
                 },
                 ["light_delete"] = new ActionInfo
@@ -191,7 +192,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Delete lights from the scene",
                     Required = new[] { "ids" },
                     Example = "action='light_delete', ids='[\"abc\"]'",
-                    Tips = new[] { "Ids that match no light are reported in notFound; success:false with an error when no light was deleted" }
+                    Tips = new[] { "Ids that match no light are reported in notFound, lights Rhino refused to delete in failed; success:false with an error when any id is in either; the others stay deleted" }
                 },
                 // Material actions (from rhino_material)
                 ["material_list"] = new ActionInfo
