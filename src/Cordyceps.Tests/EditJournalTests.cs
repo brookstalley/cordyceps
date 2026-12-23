@@ -344,6 +344,104 @@ namespace Cordyceps.Tests
             Assert.Equal(1, sink.Schedules);
         }
 
+        [Theory]
+        [InlineData(EditKind.Generic)]
+        [InlineData(EditKind.DataModifiers)]
+        public void Remove_ForgetsThePortsRecordedBeforeIt_SoNoneIsExpiredAtCommit(EditKind kind)
+        {
+            var (sink, journal) = Started();
+            var component = new FakeObj("C");
+            var port = new FakeObj("C.in", component);
+            var other = new FakeObj("D");
+
+            journal.Record(kind, port);
+            journal.Record(EditKind.Enabled, other);
+            journal.RecordRemove(component);
+            journal.Commit();
+
+            Assert.Equal(new[] { other }, sink.Expired);
+        }
+
+        [Fact]
+        public void Remove_ForgetsAPort_EvenWhenItNoLongerSaysWhoseItWas()
+        {
+            var (sink, journal) = Started();
+            var component = new FakeObj("C");
+            var port = new FakeObj("C.in", component);
+
+            journal.Record(EditKind.DataModifiers, port);
+            port.Owner = null;
+            journal.RecordRemove(component);
+            journal.Commit();
+
+            Assert.Empty(sink.Expired);
+        }
+
+        [Fact]
+        public void Expire_OfAPortWhoseObjectIsRemoved_DoesNothing()
+        {
+            var (sink, journal) = Started();
+            var component = new FakeObj("C");
+
+            journal.RecordRemove(component);
+            journal.Expire(new FakeObj("C.in", component));
+            journal.Commit();
+
+            Assert.Empty(sink.Expired);
+        }
+
+        [Fact]
+        public void Remove_OfAnObjectAddedInTheTransaction_ForgetsItsPortsToo()
+        {
+            var (sink, journal) = Started();
+            var added = new FakeObj("New") { InDocument = false };
+            var port = new FakeObj("New.in", added);
+
+            journal.Add(added, () => added.InDocument = true);
+            journal.Record(EditKind.DataModifiers, port);
+            journal.RecordRemove(added);
+            journal.Commit();
+
+            Assert.Empty(sink.Expired);
+        }
+
+        [Fact]
+        public void Rollback_OfAnAdd_ExpiresNoneOfItsPorts()
+        {
+            var (sink, journal) = Started();
+            var added = new FakeObj("New") { InDocument = false };
+            var port = new FakeObj("New.in", added);
+            var existing = new FakeObj("Old");
+
+            journal.Add(added, () => added.InDocument = true);
+            journal.Record(EditKind.DataModifiers, port);
+            journal.Record(EditKind.Enabled, existing);
+            journal.Rollback();
+
+            Assert.False(added.InDocument);
+            Assert.Equal(new[] { existing }, sink.Expired);
+        }
+
+        [Fact]
+        public void Commit_WithAnAddThatNeverFinished_ExpiresNoneOfItsPorts()
+        {
+            var (sink, journal) = Started();
+            var half = new FakeObj("Half") { InDocument = false };
+            var port = new FakeObj("Half.in", half);
+
+            Assert.Throws<InvalidOperationException>(() => journal.Add(half, () =>
+            {
+                half.InDocument = true;
+                throw new InvalidOperationException("boom");
+            }));
+            journal.Record(EditKind.DataModifiers, port);
+            var outcome = journal.Commit();
+
+            Assert.Null(outcome.Rollback);
+            Assert.False(half.InDocument);
+            Assert.Empty(sink.Expired);
+        }
+
         [Fact]
         public void Record_OnARemovedObjectOrItsPort_RecordsNothing_AndRemovingTwiceRecordsOnce()
         {
