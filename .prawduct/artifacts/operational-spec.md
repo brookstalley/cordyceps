@@ -40,8 +40,8 @@ it, and pushes to GitHub and Yak. CI builds and runs the host-free tests on Linu
 automated runs inside Rhino.
 
 **Pre-release and test builds.** CI artifacts (`Cordyceps.gha-<sha>`, 90-day expiry, need a GitHub
-login) and GitHub pre-releases (anonymous, durable, skipped by `/releases/latest/`). `release.sh`
-has no pre-release command yet (#50).
+login) and GitHub pre-releases (anonymous, durable, skipped by `/releases/latest/`), cut by
+`release.sh prerelease` from any commit with no Yak push and no change to `main`.
 
 **Environments.** There is no staging. The equivalent is the operator-verification queue
 (`.prawduct/operator-verification.md`): live-Rhino checks recorded per change and run before a

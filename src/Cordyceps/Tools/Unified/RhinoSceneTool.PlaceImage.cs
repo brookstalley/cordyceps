@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
 using Newtonsoft.Json;
@@ -36,11 +37,14 @@ namespace Cordyceps.Tools.Unified
 
                 // Resolve the destination layer (current layer when none specified).
                 int layerIndex = doc.Layers.CurrentLayerIndex;
+                var layers = new DocLayers(doc);
+                var createdLayers = new List<Layer>();
                 if (!string.IsNullOrEmpty(layer))
                 {
-                    layerIndex = FindOrCreateLayer(doc, layer, out var layerError);
-                    if (layerIndex < 0)
-                        return ToolHelpers.ErrorResponse(layerError ?? $"Failed to create layer '{layer}'");
+                    if (!LayerTarget.TryResolve(layers, layer, createIfMissing: true,
+                            out var target, out createdLayers, out var layerError))
+                        return ToolHelpers.ErrorResponse(layerError);
+                    layerIndex = target.Index;
                 }
 
                 // Build the placement plane: world-XY at the origin, optional Z rotation (degrees).
@@ -52,7 +56,10 @@ namespace Cordyceps.Tools.Unified
                 var objectId = doc.Objects.AddPictureFrame(
                     plane, path, asMesh, width, height, selfIllumination, embedBitmap);
                 if (objectId == Guid.Empty)
+                {
+                    LayerTarget.Discard(layers, createdLayers);
                     return ToolHelpers.ErrorResponse("AddPictureFrame failed to create the object");
+                }
 
                 // Idempotent replace: delete prior objects with the same name on the target layer.
                 // Runs AFTER the new add succeeded so a failed add never destroys the old picture;
@@ -99,7 +106,13 @@ namespace Cordyceps.Tools.Unified
                 }
 
                 if (warning != null)
+                {
+                    // The picture never reached the target layer: leave no empty layer behind, and
+                    // name the layer it is really on.
+                    LayerTarget.Discard(layers, createdLayers);
+                    layerIndex = newObj?.Attributes.LayerIndex ?? doc.Layers.CurrentLayerIndex;
                     DebugLog.Warn($"[place_image] {warning}");
+                }
 
                 doc.Views.Redraw();
 
@@ -116,70 +129,46 @@ namespace Cordyceps.Tools.Unified
         }
 
         /// <summary>
-        /// Find a layer as <see cref="ResolveLayerIndex"/> does, creating it (default color) if
-        /// no layer matches. A multi-segment path that doesn't exist is created segment by
-        /// segment ("::" is illegal inside a layer NAME, so passing the whole path to
-        /// Layers.Add would fail); each missing segment is parented to the one before it via
-        /// <see cref="Layer.ParentLayerId"/>. An ambiguous short name creates nothing and
-        /// returns -1 with <paramref name="error"/> listing the candidate full paths. Shared by
-        /// set_layer and place_image.
+        /// The document's layer table as <see cref="LayerTarget"/> sees it, for set_layer and
+        /// place_image. New layers are black.
         /// </summary>
-        private static int FindOrCreateLayer(RhinoDoc doc, string layer, out string error)
+        private sealed class DocLayers : ILayerTable<Layer>
         {
-            error = null;
+            private readonly RhinoDoc _doc;
 
-            var layerIndex = ResolveLayerIndex(doc, layer, out var lookupError, out var ambiguous);
-            if (layerIndex >= 0)
-                return layerIndex;
-            if (ambiguous)
+            public DocLayers(RhinoDoc doc) => _doc = doc;
+
+            public Layer Find(string name, out string ambiguity)
             {
-                error = lookupError;
-                return -1;
+                var index = ResolveLayerIndex(_doc, name, out var error, out var ambiguous);
+                ambiguity = ambiguous ? error : null;
+                return index >= 0 ? _doc.Layers[index] : null;
             }
 
-            var segments = layer.Split(new[] { "::" }, StringSplitOptions.None);
-
-            // Create the (remaining) hierarchy: find or create each segment under its parent.
-            // The per-segment lookup is scoped to the parent and case-insensitive, so an
-            // existing 'a::b' satisfies a request for 'A::B' instead of Layers.Add rejecting
-            // the duplicate name.
-            int index = -1;
-            var parentId = Guid.Empty;
-            string pathSoFar = null;
-            foreach (var segment in segments)
+            public Layer FindChild(Layer parent, string name)
             {
-                if (string.IsNullOrWhiteSpace(segment))
-                {
-                    error = $"Invalid layer path '{layer}': empty segment";
-                    return -1;
-                }
-
-                pathSoFar = pathSoFar == null ? segment : pathSoFar + "::" + segment;
-                var segParentId = parentId;
-                var existing = doc.Layers.FirstOrDefault(l =>
-                    !l.IsDeleted && l.ParentLayerId == segParentId &&
-                    l.Name.Equals(segment, StringComparison.OrdinalIgnoreCase));
-                if (existing != null)
-                {
-                    index = existing.Index;
-                    parentId = existing.Id;
-                    continue;
-                }
-
-                var newLayer = new Layer { Name = segment, Color = System.Drawing.Color.Black };
-                if (parentId != Guid.Empty)
-                    newLayer.ParentLayerId = parentId;
-
-                index = doc.Layers.Add(newLayer);
-                if (index < 0)
-                {
-                    error = $"Failed to create layer '{pathSoFar}'";
-                    return -1;
-                }
-                parentId = doc.Layers[index].Id;
+                var parentId = parent?.Id ?? Guid.Empty;
+                return _doc.Layers.FirstOrDefault(l =>
+                    !l.IsDeleted && l.ParentLayerId == parentId &&
+                    l.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             }
 
-            return index;
+            public bool IsValidName(string name) => ModelComponent.IsValidComponentName(name);
+
+            public Layer Add(Layer parent, string name)
+            {
+                var layer = new Layer { Name = name, Color = System.Drawing.Color.Black };
+                if (parent != null)
+                    layer.ParentLayerId = parent.Id;
+                var index = _doc.Layers.Add(layer);
+                return index < 0 ? null : _doc.Layers[index];
+            }
+
+            public void Remove(Layer layer)
+            {
+                if (!_doc.Layers.Delete(layer.Index, true))
+                    DebugLog.Warn($"[layers] could not remove the layer '{layer.FullPath}' created by a refused call");
+            }
         }
 
         #endregion

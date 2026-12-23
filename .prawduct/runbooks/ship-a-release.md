@@ -20,9 +20,9 @@ do, and the announcing it cannot do.
 
 Cutting a stable `X.Y.Z` release from `develop`.
 
-**Not this:** giving a tester a build without releasing. That is a pre-release or a CI artifact —
-see `docs/release-process.md` → "Getting a build without releasing". Do not run `publish` for it;
-a Yak push cannot be taken back.
+**Not this:** giving a tester a build without releasing. That is `./scripts/release.sh prerelease`
+or a CI artifact — see `docs/release-process.md` → "Getting a build without releasing". Do not run
+`publish` for it; a Yak push cannot be taken back.
 
 For what each script step does internally and why the flow is split in two, read
 `docs/release-process.md`. This runbook does not restate it.
@@ -55,9 +55,9 @@ expired token therefore passes its check and fails at `yak push` — the very la
    **Expected:** the `status` line prints **nothing**.
    **If it prints anything:** commit or stash first — `prep` refuses a dirty tree.
 
-2. Run the suite:
-   `dotnet test src/Cordyceps.Tests/Cordyceps.Tests.csproj -c Release`
-   **Expected:** `Failed: 0` on the summary line.
+2. Run the suite and the release script's tests:
+   `dotnet test src/Cordyceps.Tests/Cordyceps.Tests.csproj -c Release && bash scripts/test-release.sh`
+   **Expected:** `Failed: 0` on the `dotnet` summary line, and `0 failed` on the last line.
    **If anything failed:** stop. Fix it on `develop` first — the release PR does **not** re-run
    feature review gates, so this is the last gate that catches it.
 
@@ -84,6 +84,9 @@ expired token therefore passes its check and fails at `yak push` — the very la
 6. Run it for real:
    `./scripts/release.sh prep X.Y.Z`
    **Expected:** it ends by printing the URL of a new `develop → main` PR.
+   **If the push of `develop` failed:** nothing is public. The `Release vX.Y.Z` commit exists only
+   in your checkout, so a re-run is refused and lists it. If that is the only commit listed,
+   `git reset --keep origin/develop` (`prep` makes it again), then repeat from step 5.
    **If `gh pr create` failed:** the commit is already pushed to `develop` — open the PR by hand
    rather than re-running `prep`, which would try to bump the version a second time.
 
@@ -107,7 +110,8 @@ expired token therefore passes its check and fails at `yak push` — the very la
 
 10. Preview the publish:
     `./scripts/release.sh publish X.Y.Z --dry-run`
-    **Expected:** it names the tag, the Release, and the `.yak` it would push, and changes nothing.
+    **Expected:** it names the tag, the commit the tag would go on, the Release, and the `.yak` it
+    would push, and changes nothing.
 
 > ⚠️ **IRREVERSIBLE — step 11 pushes to Yak.**
 > A published Yak version cannot be replaced, overwritten, or unpublished. A mistake is fixed only
@@ -119,9 +123,9 @@ expired token therefore passes its check and fails at `yak push` — the very la
 11. Publish:
     `./scripts/release.sh publish X.Y.Z`
     **Expected:** it pushes the tag, creates the Release, and reports the Yak push succeeded.
-    **If it failed after the tag was pushed:** re-run the same command. It reconciles an existing
-    Release rather than skipping it (re-attaches the `.gha`, re-marks it latest) — but re-running
-    after a *successful* Yak push will fail at Yak, which is correct and harmless.
+    **If it stopped partway:** see "If `publish` stopped partway" below. Usually: fix the cause and
+    re-run the same command, before anything else merges to `main`. Re-running after a *successful*
+    Yak push fails at Yak, which is correct and harmless.
 
 ## Phase D — Verify users can actually get it
 
@@ -144,11 +148,17 @@ The script reports its own success. These three check the systems it wrote to.
 
 ## Phase E — Close out
 
-15. Tag the change-log entries this release shipped — add `release=vX.Y.Z` to the
-    `<!-- prawduct: ... -->` line of every entry that has no `release=` yet, then:
-    `prawduct-hook plan-backfill --apply`
-    **Expected:** `check-releasability` no longer lists those entries as pending.
-    *Never write a placeholder `release=` value — its absence is the release-pending state.*
+15. Cut the shipped change fragments and archive the finished plans, on a branch off `develop`
+    (`git checkout develop && git pull && git checkout -b chore/records-vX.Y.Z`). The fragments
+    that shipped are the ones in the tagged tree:
+    `git ls-tree --name-only vX.Y.Z .prawduct/changes/`
+    Pass the name of each `.md` file it lists, without `.md`, as a `--scope`:
+    `prawduct-hook cut-change-log --release vX.Y.Z --scope <scope>...`
+    **Expected:** a dry run naming those scopes as shipping. Then run the same command with
+    `--apply`, run `prawduct-hook plan-backfill --apply`, commit, and merge the branch by PR.
+    **If it prints `refused:`:** nothing was written; the message names what to fix.
+    *Never write a `release=` tag by hand. See `docs/release-process.md` →
+    "Governance bookkeeping (Prawduct)".*
 
 16. Close each issue from step 4, naming the release:
     `gh issue close <N> --comment "Shipped in vX.Y.Z: <link>"`
@@ -168,10 +178,48 @@ The script reports its own success. These three check the systems it wrote to.
 
 - **`prep` aborts with "CHANGELOG.md has neither a [Unreleased] nor a [X.Y.Z] section"** — there are
   no notes to ship. Write them under `## [Unreleased]` and re-run.
-- **`publish` aborts with "Requested X.Y.Z but main csproj is at ..."** — the release PR is not
-  merged, or `main` is not pulled. Return to step 8.
-- **Yak push failed but the tag and Release are live** — users can download from GitHub; the Package
-  Manager is stale. Re-running `publish` will fail at the tag step, so push the package by hand:
-  `yak push dist/*.yak`, then re-check step 14.
+- **`prep` or `publish` aborts with "Local <branch> is at ..., but origin/<branch> is at ..."** —
+  `git pull` if it says your checkout is behind (on a retry of `publish`, read "If `publish` stopped
+  partway" first). If it lists commits of your own, look at each one: they may exist nowhere else.
+  Put any worth keeping on another branch (`git branch <name>`). Only then
+  `git reset --keep origin/<branch>`, which takes them off this branch, and re-run.
+- **`publish` aborts with "Requested X.Y.Z but main csproj is at ..."** — if `main` is at an older
+  version, the release PR is not merged: return to step 8. If it is at a newer one, `main` has moved
+  past X.Y.Z: publish the newer version, from step 9.
+- **`publish` aborts with "Local tag vX.Y.Z already points at ..."** — your clone has a leftover tag
+  on another commit. Check that `git rev-parse HEAD` is the merged release commit; if it is, run
+  `git tag -d vX.Y.Z` and re-run step 11.
+- **`publish` aborts with "Tag vX.Y.Z on origin already points at ..."** — that version was already
+  tagged from another commit, for example because `main` gained commits, without a new version,
+  after a `publish` that stopped partway. Do not move or delete the tag: release what is on `main`
+  as a new version, from step 1.
 - **Anything else, or the version is already burned on Yak** — stop and pick it up with a fresh
   version number. There is no rush that justifies improvising here; nothing is on fire.
+
+### If `publish` stopped partway
+
+`publish` works in this order: build and package, push the tag, create the GitHub Release, push to
+Yak. Find the last thing that happened:
+
+| It stopped at | What exists | While `main` has not moved |
+|---|---|---|
+| Any check, the build, or `yak build` | Nothing public | Fix the cause, re-run step 11 |
+| The tag push | Normally nothing public; the script removes the local tag it made | Re-run step 11. If the tag did reach origin, the re-run finds it there and continues |
+| The GitHub Release | The tag; perhaps a draft Release, or one without its `.gha` | Re-run step 11: it creates or repairs the Release, then pushes to Yak |
+| The Yak push | The tag and the Release. GitHub users have the version, the Package Manager does not | Check step 14 first: if Yak already lists `X.Y.Z`, the push did land and you are done. Otherwise fix the cause (usually `yak login`), re-run step 11 and re-check step 14 |
+
+Finish before anything else merges to `main`, because `publish` releases only `origin/main`'s head.
+
+**If `main` has moved**, the re-run is refused. Do not go back to the old commit, and do not move or
+delete a pushed tag. Run `git checkout main && git pull`, then
+`grep '<Version>' src/Cordyceps/Cordyceps.csproj`:
+
+- **It shows a later version** (another release PR merged): publish that version, from step 10. It
+  contains everything in `X.Y.Z`, so `X.Y.Z` never reaching Yak costs users nothing.
+- **It still shows `X.Y.Z` and the tag is on origin** (`git ls-remote --tags origin vX.Y.Z`
+  prints it): the number is taken. Release what is on `main` as a new version, from step 1.
+- **It still shows `X.Y.Z` and that prints nothing:** nothing was published. Continue from step 10;
+  the release now includes the commits `main` gained.
+
+A version left unfinished keeps its tag, and its Release if it has one. Say so in the later
+version's Release notes if anyone was told to expect it.

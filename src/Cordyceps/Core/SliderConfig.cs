@@ -42,14 +42,15 @@ namespace Cordyceps.Core
         /// above <see cref="MaxDecimals"/>; and a range whose minimum exceeds its maximum. The range
         /// is checked on what the slider would hold: a bound not given is the slider's current one
         /// when <paramref name="currentMinimum"/>/<paramref name="currentMaximum"/> are passed, and
-        /// unchecked when they are not.</para>
+        /// unchecked when they are not. Also refused: a <c>value</c> outside that range, which the
+        /// slider would clamp to a number the caller did not ask for.</para>
         /// </summary>
         /// <param name="min">Requested minimum, or <c>double.NaN</c> if not provided.</param>
         /// <param name="max">Requested maximum, or <c>double.NaN</c> if not provided.</param>
         /// <param name="value">Requested value as a string; null, empty or whitespace means "leave as-is".</param>
         /// <param name="decimals">Requested decimal places, or a negative value if not provided.</param>
-        /// <param name="currentMinimum">The slider's minimum now, to check a lone <paramref name="max"/> against.</param>
-        /// <param name="currentMaximum">The slider's maximum now, to check a lone <paramref name="min"/> against.</param>
+        /// <param name="currentMinimum">The slider's minimum now, for a call that does not pass <paramref name="min"/>.</param>
+        /// <param name="currentMaximum">The slider's maximum now, for a call that does not pass <paramref name="max"/>.</param>
         public static SliderConfigPlan Plan(double min, double max, string value, int decimals,
             decimal? currentMinimum = null, decimal? currentMaximum = null)
         {
@@ -88,12 +89,41 @@ namespace Cordyceps.Core
             if ((setMin || setMax) && lower.HasValue && upper.HasValue && lower.Value > upper.Value)
                 return SliderConfigPlan.Refused(RangeError(setMin, setMax, lower.Value, upper.Value));
 
+            // Deliberately skipped when the slider's own range is already inverted, which only a call
+            // moving no bound can reach: no value lies inside such a range, so the check would refuse
+            // every one for a fault the call did not introduce. Grasshopper then stores the maximum,
+            // which 'config' reports as the slider's value.
+            if (setValue && lower.HasValue && upper.HasValue && lower.Value <= upper.Value)
+            {
+                // A bound passed in this call is compared as the caller wrote it, not as rounded.
+                if (IsOutOfRange(parsedValue, setMin ? min : (double)lower.Value, setMax ? max : (double)upper.Value))
+                    return SliderConfigPlan.Refused(OutOfRangeError(parsedValue, lower.Value, upper.Value));
+                // The conversion to decimal rounds, which can carry a value equal to a bound just past it.
+                target = Math.Min(Math.Max(target, lower.Value), upper.Value);
+            }
+
             return new SliderConfigPlan(
                 setMin, minimum,
                 setMax, maximum,
                 setDecimals, setDecimals ? decimals : 0,
                 setValue, target);
         }
+
+        /// <summary>
+        /// Whether a value lies outside a slider's range, for <c>set</c>, <c>add</c> and <c>config</c>
+        /// alike. Compared as doubles, the type a caller reads the bounds in: converting a double to
+        /// decimal keeps about 15 significant digits, so comparing decimals would refuse a bound with
+        /// more digits when the caller passes it back.
+        /// </summary>
+        public static bool IsOutOfRange(double value, double minimum, double maximum) =>
+            value < minimum || value > maximum;
+
+        /// <summary>
+        /// The refusal for a value outside a slider's range, shared by <c>set</c>, <c>add</c> and
+        /// <c>config</c> so all three word it, and name the range, alike.
+        /// </summary>
+        public static string OutOfRangeError(double value, decimal minimum, decimal maximum) =>
+            string.Format(CultureInfo.InvariantCulture, "Value {0} out of range [{1}, {2}]", value, minimum, maximum);
 
         /// <summary>
         /// Convert to the decimal a slider holds: false for NaN, infinity and anything beyond
