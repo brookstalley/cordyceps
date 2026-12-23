@@ -146,7 +146,7 @@ Cordyceps provides **7 tools with over 100 actions** — consolidated to minimiz
 
 | Tool | Description |
 |------|-------------|
-| `gh_canvas` | Components, values, groups, a compact outline of the whole definition, baking, variable parameters, data modifiers (flatten/graft/simplify/reverse), expressions |
+| `gh_canvas` | Several edits in one all-or-nothing call (`batch`), components, values, groups, a compact outline of the whole definition, baking, variable parameters, data modifiers (flatten/graft/simplify/reverse), expressions |
 | `gh_wire` | Connection management |
 | `gh_document` | Save, clear, sweep a control through values and read the results of each, snapshots per document (max 20 kept, oldest evicted), solver control, canvas capture, pinning work to one document (`target`) (agents cannot call undo/redo — use snapshots) |
 | `gh_script` | Script component configuration |
@@ -190,8 +190,8 @@ Only Release builds are supported — a Debug build (the `dotnet build` default)
 ## Acknowledgements
 
 - [grasshopper-mcp](https://github.com/alfredatnycu/grasshopper-mcp) by Alfred Chen — the project that inspired Cordyceps.
-- [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang — a fork of Cordyceps that pushed it somewhere genuinely new. The strict naming rules Cordyceps now uses for component types, ports and canvas objects (exact names, nothing ever guessed, and errors that list the candidates and say how to write the call), the canvas outline (`gh_canvas(action='outline')`) and the data-tree summary (`gh_inspect(action='tree')`) are adapted from Hyperceps, with thanks. Yibin's work on making a whole block of edits in one validated call and on slider sweeps is shaping where Cordyceps goes next.
+- [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang — a fork of Cordyceps that pushed it somewhere genuinely new. The strict naming rules Cordyceps now uses for component types, ports and canvas objects (exact names, nothing ever guessed, and errors that list the candidates and say how to write the call), the canvas outline (`gh_canvas(action='outline')`), the data-tree summary (`gh_inspect(action='tree')`) and making a whole block of edits in one validated call (`gh_canvas(action='batch')`) are adapted from Hyperceps, with thanks.
 
 ---
 
-[Changelog](CHANGELOG.md) · Inspired by [grasshopper-mcp](https://github.com/alfredatnycu/grasshopper-mcp) by Alfred Chen · Naming rules, canvas outline and data-tree summary adapted from [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang · MIT License
+[Changelog](CHANGELOG.md) · Inspired by [grasshopper-mcp](https://github.com/alfredatnycu/grasshopper-mcp) by Alfred Chen · Naming rules, canvas outline, data-tree summary and batch edits adapted from [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang · MIT License

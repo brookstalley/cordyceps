@@ -259,12 +259,25 @@ namespace Cordyceps.Core.Edits
             public bool Pending;
         }
 
+        /// <summary>
+        /// An object to expire when the edit ends. The owner is noted when it is recorded: a port
+        /// goes when its component does, and by then it may no longer say whose it was.
+        /// </summary>
+        private sealed class Waiting
+        {
+            public TTarget Target;
+            public Guid Id;
+            public Guid OwnerId;
+
+            public bool BelongsTo(HashSet<Guid> objects) => objects.Contains(Id) || objects.Contains(OwnerId);
+        }
+
         private readonly IUndoSink<TTarget, TAction> _sink;
         private readonly List<Entry> _entries = new List<Entry>();
         private readonly HashSet<(EditKind, Guid)> _recorded = new HashSet<(EditKind, Guid)>();
         private readonly HashSet<Guid> _added = new HashSet<Guid>();
         private readonly HashSet<Guid> _removed = new HashSet<Guid>();
-        private readonly List<TTarget> _expire = new List<TTarget>();
+        private readonly List<Waiting> _expire = new List<Waiting>();
         private readonly HashSet<Guid> _expireIds = new HashSet<Guid>();
         private Phase _phase = Phase.NotStarted;
 
@@ -289,7 +302,10 @@ namespace Cordyceps.Core.Edits
         /// <see cref="EditKind.Generic"/> first records the wires of every input it touches, so undo
         /// restores the object's ports before it reconnects them. A change to a port's own settings
         /// expires the port as well as its owner: an owner recomputes with the data its inputs have
-        /// already collected, and only an expired input collects again.
+        /// already collected, and only an expired input collects again. A wire change needs only the
+        /// owner here, because Grasshopper's <c>AddSource</c>, <c>RemoveSource</c>,
+        /// <c>RemoveAllSources</c> and <c>ReplaceSource</c> expire the input themselves (read in
+        /// Grasshopper 8.0 decompiled, not measured).
         /// </summary>
         public void Record(EditKind kind, TTarget target)
         {
@@ -387,10 +403,10 @@ namespace Cordyceps.Core.Edits
         {
             if (target == null) throw new ArgumentNullException(nameof(target));
             EnsureApplying();
+            if (IsRemoved(target)) return;
             var id = _sink.IdOf(target);
-            if (_removed.Contains(id)) return;
             if (_expireIds.Add(id))
-                _expire.Add(target);
+                _expire.Add(new Waiting { Target = target, Id = id, OwnerId = _sink.IdOf(_sink.OwnerOf(target)) });
         }
 
         /// <summary>
@@ -436,8 +452,8 @@ namespace Cordyceps.Core.Edits
             var warnings = new List<EditFailure>();
 
             Attempt(warnings, EditStep.Restore, () => _sink.EndApply(rolledBack: false));
-            foreach (var target in _expire)
-                Attempt(warnings, EditStep.Expire, () => _sink.Expire(target), _sink.IdOf(target));
+            foreach (var waiting in _expire)
+                Attempt(warnings, EditStep.Expire, () => _sink.Expire(waiting.Target), waiting.Id);
             bool scheduled = (pushed || _expire.Count > 0)
                 && Attempt(warnings, EditStep.Schedule, () => _sink.ScheduleSolve());
 
@@ -473,10 +489,11 @@ namespace Cordyceps.Core.Edits
 
             Attempt(failures, EditStep.Restore, () => _sink.EndApply(rolledBack: true));
 
-            // Undoing a change leaves its object needing a solve; objects this edit added are gone.
-            var survivors = _expire.FindAll(t => !_added.Contains(_sink.IdOf(t)));
-            foreach (var target in survivors)
-                Attempt(failures, EditStep.Expire, () => _sink.Expire(target), _sink.IdOf(target));
+            // Undoing a change leaves its object needing a solve; objects this edit added are gone,
+            // and their ports with them.
+            var survivors = _expire.FindAll(w => !w.BelongsTo(_added));
+            foreach (var waiting in survivors)
+                Attempt(failures, EditStep.Expire, () => _sink.Expire(waiting.Target), waiting.Id);
             if (undone > 0 || survivors.Count > 0)
                 Attempt(failures, EditStep.Schedule, () => _sink.ScheduleSolve());
 
@@ -501,10 +518,14 @@ namespace Cordyceps.Core.Edits
             }
         }
 
+        /// <summary>Expire neither an object that is gone nor any of its ports.</summary>
         private void DropExpire(Guid id)
         {
-            if (_expireIds.Remove(id))
-                _expire.RemoveAll(t => _sink.IdOf(t) == id);
+            foreach (var gone in _expire.FindAll(w => w.Id == id || w.OwnerId == id))
+            {
+                _expire.Remove(gone);
+                _expireIds.Remove(gone.Id);
+            }
         }
 
         /// <summary>Whether changing <paramref name="kind"/> makes the object's outputs stale.</summary>

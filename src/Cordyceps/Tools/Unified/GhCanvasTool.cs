@@ -33,6 +33,27 @@ namespace Cordyceps.Tools.Unified
             Description = "Component operations on the Grasshopper canvas",
             Actions = new Dictionary<string, ActionInfo>
             {
+                ["batch"] = new ActionInfo
+                {
+                    Name = "batch",
+                    Description = "Several edits in one call and one undo step, all or nothing: add, set, connect, move, group_create",
+                    Required = new[] { "steps" },
+                    Optional = new[] { "timeout" },
+                    Example = "action='batch', steps='[{\"action\":\"add\",\"type\":\"Number Slider\",\"x\":0,\"y\":0,\"max\":10,\"value\":4,\"ref\":\"r\"},{\"action\":\"add\",\"type\":\"Curve/Circle\",\"x\":250,\"y\":0,\"ref\":\"c\"},{\"action\":\"connect\",\"from\":\"r\",\"to\":\"c.Radius\"},{\"action\":\"group_create\",\"name\":\"Ring\",\"ids\":[\"r\",\"c\"]}]'",
+                    Tips = new[]
+                    {
+                        "Every step is checked before anything changes. If any cannot be done, nothing is: failed lists every step at fault as {step, action, argument, error, code, candidates} (a step is checked for its arguments, then its names, then its ports, and not past the first of these that fails), and notChecked the steps that use an object a failed step would have created, with dependsOn. Correct them and send the whole batch again",
+                        "Steps run in order, and each is checked as if the ones before it were done. step counts from 0",
+                        "A step takes the arguments of the single action, with the same checks and reply: add {type, x, y, nickname, min, max, value, decimals, ref}, set {id, value}, move {id, x, y}, group_create {name, ids, color, ref}. connect takes {from, to}. An argument the step does not have is refused. Scripts, deletes and everything else are their own calls",
+                        "ref names a new object for the later steps of this call: 1-64 letters, digits, '_' or '-'. Use it wherever an object is named. Refs are not kept between calls: results gives each new object's id, for later calls",
+                        "from and to are 'OBJECT.PORT': the object's ref, id or nickname, then the port's exact name, nickname or 0-based index. 'OBJECT' alone means its first port. The text splits at its last dot; if a nickname with a dot makes it fit two ways it is refused, so use the id. Give a port whose own name has a dot by index",
+                        "A name that is both a ref and another object's nickname is refused as ambiguous_name. A candidate that this batch creates has id null, and its step and ref instead",
+                        "Limits: 200 steps, 200000 characters of steps, 200 ids in one group_create",
+                        "The reply's results has one entry per step: step, action, ref and what the single action replies",
+                        "The canvas is solved once, after the last step. The call does not wait for it (solve.state is scheduled) unless you pass timeout (1-300 seconds); solve then says how it ended. success speaks for the edits alone: with a solve that did not complete it is still true",
+                        "A few things show only while the steps are applied: Grasshopper refusing an object, an object changing its ports as it is added, or a plugin throwing. The whole batch is then rolled back (rolledBack: true) and failed names the step"
+                    }
+                },
                 ["add"] = new ActionInfo
                 {
                     Name = "add",
@@ -107,7 +128,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "nickname" },
                     Optional = new[] { "exact" },
                     Example = "action='find', nickname='Circle'",
-                    Tips = new[] { "Matches default nicknames too (e.g. 'Circle', 'Slider') — no need to rename components to make them findable; prefer tracking the id returned from add", "unread appears only when some objects threw while being read, and names them: one whose nickname threw is not among the matches but may carry it, and a match has null for what it did not give" }
+                    Tips = new[] { "Matches default nicknames too (e.g. 'Circle', 'Slider') — no need to rename components to make them findable; prefer tracking the id returned from add", "unread appears only when some objects threw while being read, and names them: one whose nickname threw is not among the matches but may carry it, and a match has null for what it did not give. It also names objects that were not searched because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never searched, and the reply does not mention them" }
                 },
                 ["search"] = new ActionInfo
                 {
@@ -124,7 +145,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "List components currently on the canvas",
                     Optional = new[] { "category", "typeFilter", "group" },
                     Example = "action='list' OR action='list', category='Curve' OR action='list', typeFilter='Number Slider'",
-                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter" }
+                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter. unread also names objects that are not listed because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never listed, and the reply does not mention them", "category= compares the category the reply prints, ignoring case" }
                 },
                 // A method call, not a static field: static initialisers in different partial
                 // files have no defined order, so a field there could still be null here.
@@ -148,7 +169,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "validate",
                     Description = "Check canvas for overlaps and spacing issues",
-                    Example = "action='validate'"
+                    Example = "action='validate'",
+                    Tips = new[] { "unread appears only when some objects threw when asked for their bounds, or for a name this reply prints, and names them. One whose bounds threw was not compared; then isClean is null, not true, unless another overlap was found. null means not known, which is not the same as clean" }
                 },
                 ["constant"] = new ActionInfo
                 {
@@ -166,7 +188,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "id" },
                     Optional = new[] { "layer", "name" },
                     Example = "action='bake', id='abc-123', layer='Baked'",
-                    Tips = new[] { "Creates permanent Rhino objects from component output", "Specify layer to organize baked geometry", "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake" }
+                    Tips = new[] { "Creates permanent Rhino objects from component output", "Specify layer to organize baked geometry; it is created if it does not exist. Without it, objects go on the document's current layer. The reply's layer is the full path of the one used", "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake" }
                 },
                 ["zoom"] = new ActionInfo
                 {
@@ -174,7 +196,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Zoom canvas to fit all components or a specific component",
                     Optional = new[] { "id", "padding" },
                     Example = "action='zoom' OR action='zoom', id='abc-123', padding=100",
-                    Tips = new[] { "No id = zoom to fit all components", "padding adds margin around content (default 50)" }
+                    Tips = new[] { "No id = zoom to fit all components", "padding adds margin around content (default 50)", "An object that threw when asked for its position does not stop the zoom: unread names it, and the view may leave it out" }
                 },
                 ["view"] = new ActionInfo
                 {
@@ -199,7 +221,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "valueType is slider, panel, toggle, value_list or expression; it is unknown, with a null value, for anything else",
                         "For an Expression component, value is its formula, e.g. '-x*2'. One typed in Grasshopper's editor can hold display symbols such as ≤ for <=; set accepts them as they are",
-                        "For a slider that has its own expression, value is that expression's result, not the number set gives it"
+                        "For a slider that has its own expression, value is that expression's result, which is what it outputs; expression is the formula and sliderValue the number it is set to (its x, which set and config change). Read, set or clear the formula with action='modifier'"
                     }
                 },
                 ["set"] = new ActionInfo
@@ -227,8 +249,8 @@ namespace Cordyceps.Tools.Unified
                         "For value lists, items is required: items='[{\"name\":\"A\",\"value\":\"0\"}]'. It must be a non-empty array of objects with only the keys name and value (a missing one defaults to 'Item' / '0'); one bad item refuses the whole list before the list is touched",
                         "A value list keeps its selection by item name where that item still exists; otherwise item 0 is selected",
                         "Refused before anything is applied: a non-numeric 'value' or one outside the range the call leaves the slider with ('Value V out of range [min, max]', parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
-                        "The reply reads min, max, value and decimals back from the slider, which fits them to each other: with decimals=0 a max of 9.6 becomes 10, and a value outside a new range moves to its nearest bound. When the slider holds a different number from the value you passed (it rounds to its decimals, or to a whole, even or odd number if that is its slider type), the reply adds requested and note",
-                        "Settings equal to the current ones record nothing; a call that changes nothing returns no undo"
+                        "The reply reads min, max, value and decimals back from the slider, which fits them to each other: with decimals=0 a max of 9.6 becomes 10, and a value outside a new range moves to its nearest bound. When the slider holds a different number from the value you passed (it rounds to its decimals, or to a whole, even or odd number if that is its slider type), the reply adds requested and note. For a slider that has its own expression, value is its result, and the reply adds expression and sliderValue, as get does",
+                        "Settings equal to the current ones, or that the slider rounds to them, record nothing; a call that changes nothing returns no undo"
                     }
                 },
                 ["preview"] = new ActionInfo
@@ -352,7 +374,7 @@ namespace Cordyceps.Tools.Unified
                         "Omit mapping/simplify/reverse/expression to READ the current state; each one you pass is applied, the rest are left unchanged",
                         "mapping: 'none', 'flatten', or 'graft' (Grasshopper's DataMapping)",
                         "simplify/reverse: true or false",
-                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only Number, Integer, Point, Vector and Complex params have one; on any other type a formula is refused and '' does nothing, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
+                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only " + DataModifiers.ExpressionTypes + " params have one; on any other type a formula is refused and '' does nothing, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
                         "An Expression component's own formula is not a modifier: read and set it with action='get' and action='set'",
                         "param: the port's exact name or nickname (case ignored only when that leaves one match), or its 0-based index; not needed for a free-floating parameter. Partial names are refused with suggestions.",
                         "side: 'input' or 'output' (default: 'input')",
@@ -382,7 +404,7 @@ namespace Cordyceps.Tools.Unified
             _context = context;
         }
 
-        [McpServerTool, Description("Component operations. Actions: add|delete|move|rename|find|search|list|outline|info|bounds|validate|constant|bake|zoom|view|get|set|config|preview|enable|group_create|group_delete|group_add|group_remove|group_list|group_rename|group_color|group_move|zoomable|modifier|help")]
+        [McpServerTool, Description("Component operations. Actions: batch|add|delete|move|rename|find|search|list|outline|info|bounds|validate|constant|bake|zoom|view|get|set|config|preview|enable|group_create|group_delete|group_add|group_remove|group_list|group_rename|group_color|group_move|zoomable|modifier|help")]
         public string GhCanvas(
             [Description("Action to perform")] string action,
             [Description("Component type for 'add' (exact name, 'Category/Name', 'Category/Subcategory/Name', or GUID; never matched partially), search query for 'search', or type filter for 'list'")] string type = null,
@@ -399,7 +421,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Result limit for search")] int limit = 50,
             [Description("Exact match for find")] bool exact = false,
             [Description("Value to set (for an Expression component, its formula)")] string value = null,
-            [Description("Layer name for bake")] string layer = null,
+            [Description("Layer for bake (default: the current layer)")] string layer = null,
             [Description("Object name for bake/group")] string name = null,
             [Description("Padding for zoom (default 50)")] int padding = 50,
             [Description("Center X for view")] double centerX = double.NaN,
@@ -425,9 +447,12 @@ namespace Cordyceps.Tools.Unified
             [Description("Data mapping for 'modifier': 'none', 'flatten', or 'graft'")] string mapping = null,
             [Description("Simplify state for 'modifier': true or false")] string simplify = null,
             [Description("Reverse state for 'modifier': true or false")] string reverse = null,
-            [Description("Expression for 'modifier', a formula of x such as 'x*2'; '' clears it (Number, Integer, Point, Vector and Complex ports)")] string expression = null,
+            [Description("Expression for 'modifier', a formula of x such as 'x*2'; '' clears it (" + DataModifiers.ExpressionTypes + " params)")] string expression = null,
             // Outline params
-            [Description("Wires each way for outline id= (1-10, default 2)")] int depth = 0)
+            [Description("Wires each way for outline id= (1-10, default 2)")] int depth = 0,
+            // Batch params
+            [Description("Edits for 'batch', a JSON array: [{\"action\":\"add\",\"type\":...,\"x\":...,\"y\":...,\"ref\":\"a\"},{\"action\":\"connect\",\"from\":\"a\",\"to\":\"OBJECT.PORT\"},...]. Actions: add, set, connect, move, group_create")] string steps = null,
+            [Description("batch: seconds to wait for the solve, 1-300 (default: do not wait)")] string timeout = null)
         {
             // Handle help action
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
@@ -479,7 +504,9 @@ namespace Cordyceps.Tools.Unified
                 ("reverse", reverse),
                 ("expression", expression),
                 // Outline params (0 = not given)
-                ("depth", depth != 0 ? (object)depth : null)
+                ("depth", depth != 0 ? (object)depth : null),
+                ("steps", steps),
+                ("timeout", timeout)
             );
 
             // 'type' doubles as the search query (documented on the param), so let a provided
@@ -509,6 +536,7 @@ namespace Cordyceps.Tools.Unified
             // Dispatch to action handler
             return action.ToLowerInvariant() switch
             {
+                "batch" => ActionBatch(steps, timeout),
                 "add" => ActionAdd(type, x, y, nickname, min, max, value, decimals),
                 "delete" => ActionDelete(id, ids),
                 "move" => ActionMove(id, x, y, moves),
@@ -559,102 +587,147 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var (component, resolution, typeError) = ComponentRegistry.TryCreate(type);
+                var add = PlanAdd(type, x, y, nickname, min, max, value, decimals, catalog: null, out _, out var refusal);
+                if (add == null)
+                    return refusal;
 
-                if (component == null)
-                    return JsonConvert.SerializeObject(TypeNameRule.ErrorPayload(resolution, typeError));
-
-                if (component.Attributes == null)
-                    component.CreateAttributes();
-
-                if (!string.IsNullOrEmpty(nickname))
-                    component.NickName = nickname;
-
-                component.Attributes.Pivot = new PointF((float)x, (float)y);
-
-                // Validate slider configuration BEFORE adding to the document, so a setting the
-                // slider cannot hold refuses the call and never leaves a half-configured slider on
-                // the canvas. A lone min or max is checked against the new slider's own range.
-                SliderConfigPlan sliderPlan = null;
-                if (component is GH_NumberSlider newSlider)
-                {
-                    sliderPlan = SliderConfig.Plan(min, max, value, decimals,
-                        newSlider.Slider.Minimum, newSlider.Slider.Maximum);
-                    if (sliderPlan.Error != null)
-                        return ToolHelpers.ErrorResponse(sliderPlan.Error);
-                }
-
-                return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "add"), tx =>
-                {
-                    // Tracked, added and recorded by the transaction, which also recomputes it at commit.
-                    tx.AddObject(component);
-
-                    // Apply slider configuration when the caller passed min/max/value/decimals on add.
-                    // Non-slider components ignore these params. Shares the plan and the apply step
-                    // with the 'config' action so add and config configure a slider identically. The
-                    // slider is new in this edit, so its range and value need no undo record of
-                    // their own.
-                    if (component is GH_NumberSlider addedSlider)
-                        ApplySliderPlan(addedSlider, sliderPlan);
-
-                    var bounds = component.Attributes.Bounds;
-                    int inputCount = 0, outputCount = 0;
-                    // A created component always comes with a resolved match describing the type
-                    // created (TryCreate's contract), so its category is authoritative.
-                    string categoryStr = resolution.Match.Category;
-                    string subcategory = resolution.Match.SubCategory;
-
-                    if (component is IGH_Component ghComp)
-                    {
-                        inputCount = ghComp.Params.Input.Count;
-                        outputCount = ghComp.Params.Output.Count;
-                    }
-                    else if (component is IGH_Param)
-                    {
-                        outputCount = 1;
-                    }
-
-                    var added = new Dictionary<string, object>
-                    {
-                        ["success"] = true,
-                        ["id"] = component.InstanceGuid.ToString(),
-                        ["type"] = component.Name,
-                        ["nickname"] = component.NickName,
-                        ["category"] = categoryStr,
-                        ["subcategory"] = subcategory,
-                        ["role"] = ComponentRegistry.GetRole(categoryStr, subcategory),
-                        ["x"] = component.Attributes.Pivot.X,
-                        ["y"] = component.Attributes.Pivot.Y,
-                        ["width"] = bounds.Width,
-                        ["height"] = bounds.Height,
-                        ["inputCount"] = inputCount,
-                        ["outputCount"] = outputCount
-                    };
-
-                    // What the slider made of the value, read back from it: it rounds to its decimals.
-                    if (component is GH_NumberSlider valued && sliderPlan.SetValue)
-                    {
-                        added["value"] = (double)valued.Slider.Value;
-                        SliderConfig.AddAdjustment(added, value, valued.Slider.Value, GhControl.PrecisionOf(valued));
-                    }
-
-                    // A deprecated type is only ever chosen when it is the sole match; say so, so
-                    // the caller can move to the replacement deliberately.
-                    if (resolution.UsedDeprecated)
-                    {
-                        added["deprecated"] = true;
-                        added["warning"] = $"'{resolution.Match.PathText}' is deprecated; it was used because it is the only type with that name." +
-                                           (resolution.Match.UpgradeTo != null ? $" Its replacement is '{resolution.Match.UpgradeTo}'." : "");
-                        if (resolution.Match.UpgradeTo != null)
-                        {
-                            added["upgradeTo"] = resolution.Match.UpgradeTo;
-                            added["upgradeToGuid"] = resolution.Match.UpgradeToGuid?.ToString();
-                        }
-                    }
-
-                    return JsonConvert.SerializeObject(added);
-                });
+                return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "add"),
+                    tx => JsonConvert.SerializeObject(ApplyAdd(tx, add)));
             });
+        }
+
+        /// <summary>An object built for <c>add</c>, positioned and named, but not yet in the document.</summary>
+        private sealed class PlannedAdd
+        {
+            public IGH_DocumentObject Object;
+            public TypeResolution Resolution;
+
+            /// <summary>What to set on a new slider; null for any other object.</summary>
+            public SliderConfigPlan Slider;
+
+            /// <summary>The caller's <c>value</c>, for the reply to compare with what the slider holds.</summary>
+            public string Value;
+        }
+
+        /// <summary>
+        /// Build what <c>add</c> would add, without touching the document. Null with
+        /// <paramref name="refusal"/>, the call's reply, and the <paramref name="argument"/> it is
+        /// about, when the call cannot be done. A component's own constructor can throw.
+        /// </summary>
+        private static PlannedAdd PlanAdd(string type, double x, double y, string nickname,
+            double min, double max, string value, int decimals, TypeCatalog catalog, out string argument, out string refusal)
+        {
+            argument = null;
+            refusal = null;
+            var (component, resolution, typeError) = ComponentRegistry.TryCreate(type, catalog);
+
+            if (component == null)
+            {
+                argument = "type";
+                refusal = JsonConvert.SerializeObject(TypeNameRule.ErrorPayload(resolution, typeError));
+                return null;
+            }
+
+            if (component.Attributes == null)
+                component.CreateAttributes();
+
+            if (!string.IsNullOrEmpty(nickname))
+                component.NickName = nickname;
+
+            component.Attributes.Pivot = new PointF((float)x, (float)y);
+
+            // Validate slider configuration BEFORE adding to the document, so a setting the
+            // slider cannot hold refuses the call and never leaves a half-configured slider on
+            // the canvas. A lone min or max is checked against the new slider's own range.
+            SliderConfigPlan sliderPlan = null;
+            if (component is GH_NumberSlider newSlider)
+            {
+                sliderPlan = SliderConfig.Plan(min, max, value, decimals,
+                    newSlider.Slider.Minimum, newSlider.Slider.Maximum);
+                if (sliderPlan.Error != null)
+                {
+                    argument = sliderPlan.ErrorArgument;
+                    refusal = ToolHelpers.ErrorResponse(sliderPlan.Error);
+                    return null;
+                }
+            }
+
+            return new PlannedAdd { Object = component, Resolution = resolution, Slider = sliderPlan, Value = value };
+        }
+
+        /// <summary>Add a planned object inside <paramref name="tx"/> and return the <c>add</c> reply.</summary>
+        private static Dictionary<string, object> ApplyAdd(EditTransaction tx, PlannedAdd add)
+        {
+            var component = add.Object;
+            var resolution = add.Resolution;
+
+            // Tracked, added and recorded by the transaction, which also recomputes it at commit.
+            tx.AddObject(component);
+
+            // Apply slider configuration when the caller passed min/max/value/decimals on add.
+            // Non-slider components ignore these params. Shares the plan and the apply step
+            // with the 'config' action so add and config configure a slider identically. The
+            // slider is new in this edit, so its range and value need no undo record of
+            // their own.
+            if (component is GH_NumberSlider addedSlider)
+                ApplySliderPlan(addedSlider, add.Slider);
+
+            var bounds = component.Attributes.Bounds;
+            int inputCount = 0, outputCount = 0;
+            // A created component always comes with a resolved match describing the type
+            // created (TryCreate's contract), so its category is authoritative.
+            string categoryStr = resolution.Match.Category;
+            string subcategory = resolution.Match.SubCategory;
+
+            if (component is IGH_Component ghComp)
+            {
+                inputCount = ghComp.Params.Input.Count;
+                outputCount = ghComp.Params.Output.Count;
+            }
+            else if (component is IGH_Param)
+            {
+                outputCount = 1;
+            }
+
+            var added = new Dictionary<string, object>
+            {
+                ["success"] = true,
+                ["id"] = component.InstanceGuid.ToString(),
+                ["type"] = component.Name,
+                ["nickname"] = component.NickName,
+                ["category"] = categoryStr,
+                ["subcategory"] = subcategory,
+                ["role"] = ComponentRegistry.GetRole(categoryStr, subcategory),
+                ["x"] = component.Attributes.Pivot.X,
+                ["y"] = component.Attributes.Pivot.Y,
+                ["width"] = bounds.Width,
+                ["height"] = bounds.Height,
+                ["inputCount"] = inputCount,
+                ["outputCount"] = outputCount
+            };
+
+            // What the slider made of the value, read back from it: it rounds to its decimals.
+            if (component is GH_NumberSlider valued && add.Slider.SetValue)
+            {
+                added["value"] = (double)valued.Slider.Value;
+                SliderConfig.AddAdjustment(added, add.Value, valued.Slider.Value, GhControl.PrecisionOf(valued));
+            }
+
+            // A deprecated type is only ever chosen when it is the sole match; say so, so
+            // the caller can move to the replacement deliberately.
+            if (resolution.UsedDeprecated)
+            {
+                added["deprecated"] = true;
+                added["warning"] = $"'{resolution.Match.PathText}' is deprecated; it was used because it is the only type with that name." +
+                                   (resolution.Match.UpgradeTo != null ? $" Its replacement is '{resolution.Match.UpgradeTo}'." : "");
+                if (resolution.Match.UpgradeTo != null)
+                {
+                    added["upgradeTo"] = resolution.Match.UpgradeTo;
+                    added["upgradeToGuid"] = resolution.Match.UpgradeToGuid?.ToString();
+                }
+            }
+
+            return added;
         }
 
         private string ActionDelete(string id, string ids)
@@ -725,8 +798,8 @@ namespace Cordyceps.Tools.Unified
                 if (!string.IsNullOrEmpty(moves))
                 {
                     // Names stay text (a nickname can look like a date); see Core/BulkEntries.
-                    if (!BulkEntries.TryParseMoves(moves, out entries, out error))
-                        return ToolHelpers.ErrorResponse(error);
+                    if (!BulkEntries.TryParseMoves(moves, out entries, out var movesError))
+                        return ToolHelpers.ErrorResponse(movesError);
                 }
                 else if (!string.IsNullOrEmpty(id) && !double.IsNaN(x) && !double.IsNaN(y))
                 {
@@ -746,7 +819,7 @@ namespace Cordyceps.Tools.Unified
                 var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, ResolveIntent.Ordinary, out var resolved);
 
                 var pending = new List<(IGH_DocumentObject Obj, PointF Pivot)>();
-                var report = IdBatch.ReportMoves(outcomes, outcome =>
+                var report = IdBatch.ReportMoves(IdBatch.RefuseMalformed(outcomes, entries), outcome =>
                 {
                     var entry = entries[outcome.Index];
                     if (entry.Error != null)
@@ -778,15 +851,20 @@ namespace Cordyceps.Tools.Unified
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "move"), tx =>
                 {
                     foreach (var (obj, pivot) in moving)
-                    {
-                        tx.RecordPivot(obj);
-                        obj.Attributes.Pivot = pivot;
-                        obj.Attributes.ExpireLayout();
-                    }
+                        ApplyMove(tx, obj, pivot);
                     Instances.ActiveCanvas?.Invalidate();
                     return Reply();
                 });
             });
+        }
+
+        /// <summary>Move one object inside <paramref name="tx"/>. One already there is left alone and records nothing.</summary>
+        private static void ApplyMove(EditTransaction tx, IGH_DocumentObject obj, PointF pivot)
+        {
+            if (obj.Attributes.Pivot == pivot) return;
+            tx.RecordPivot(obj);
+            obj.Attributes.Pivot = pivot;
+            obj.Attributes.ExpireLayout();
         }
 
         private string ActionRename(string id, string nickname)
@@ -920,40 +998,11 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var overlaps = new List<object>();
-                var suggestions = new List<string>();
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                // Use GetActiveObjects to filter out phantom/orphaned objects
-                var components = ToolHelpers.GetActiveObjects(doc, infraIds).Where(c => !(c is GH_Group)).ToList();
-
-                for (int i = 0; i < components.Count; i++)
-                {
-                    for (int j = i + 1; j < components.Count; j++)
-                    {
-                        var bounds1 = components[i].Attributes.Bounds;
-                        var bounds2 = components[j].Attributes.Bounds;
-
-                        if (bounds1.IntersectsWith(bounds2))
-                        {
-                            overlaps.Add(new
-                            {
-                                component1 = new { id = components[i].InstanceGuid.ToString(), name = components[i].NickName ?? components[i].Name },
-                                component2 = new { id = components[j].InstanceGuid.ToString(), name = components[j].NickName ?? components[j].Name }
-                            });
-                            suggestions.Add($"'{components[i].NickName ?? components[i].Name}' overlaps with '{components[j].NickName ?? components[j].Name}'");
-                        }
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    componentCount = components.Count,
-                    overlapCount = overlaps.Count,
-                    overlaps,
-                    suggestions,
-                    isClean = overlaps.Count == 0
-                });
+                var unread = new UnreadObjects();
+                var placed = ToolHelpers.PlacedObjects(doc, unread, includeGroups: false);
+                var reply = LayoutView.ValidateReply(placed, unread);
+                ToolHelpers.LogReadFailures(unread.Failures);
+                return reply.ToString(Formatting.None);
             });
         }
 
@@ -1008,14 +1057,16 @@ namespace Cordyceps.Tools.Unified
                 if (rhinoDoc == null)
                     return ToolHelpers.ErrorResponse("No active Rhino document");
 
-                // Find or create layer
-                int layerIndex = 0;
+                // Find or create the layer; with none named, the current one, where Rhino puts any new object.
+                int layerIndex = rhinoDoc.Layers.CurrentLayerIndex;
                 if (!string.IsNullOrEmpty(layer))
                 {
                     layerIndex = rhinoDoc.Layers.FindByFullPath(layer, -1);
                     if (layerIndex < 0)
                     {
                         layerIndex = rhinoDoc.Layers.Add(layer, System.Drawing.Color.Black);
+                        if (layerIndex < 0)
+                            return ToolHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create', name='...'), one level at a time with parent='...' when it is nested, then bake again.");
                     }
                 }
 
@@ -1076,7 +1127,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     success = true,
                     bakedCount = bakedIds.Count,
-                    layer = layer ?? "Default",
+                    layer = rhinoDoc.Layers[layerIndex].FullPath,
                     objectIds = bakedIds
                 });
             }));
@@ -1091,9 +1142,10 @@ namespace Cordyceps.Tools.Unified
 
                 var doc = canvas.Document;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper document");
+                    return ToolHelpers.ErrorResponse(DocumentRefusal.NoDocument);
 
                 RectangleF bounds;
+                var unread = new UnreadObjects();
 
                 if (!string.IsNullOrEmpty(id))
                 {
@@ -1107,28 +1159,11 @@ namespace Cordyceps.Tools.Unified
                 else
                 {
                     // Zoom to fit all components
-                    var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                    float minX = float.MaxValue, minY = float.MaxValue;
-                    float maxX = float.MinValue, maxY = float.MinValue;
-                    bool hasContent = false;
-
-                    foreach (var obj in doc.Objects)
-                    {
-                        if (ToolHelpers.IsCordycepsInfrastructure(obj, infraIds)) continue;
-                        hasContent = true;
-                        var b = obj.Attributes.Bounds;
-                        minX = Math.Min(minX, b.Left);
-                        minY = Math.Min(minY, b.Top);
-                        maxX = Math.Max(maxX, b.Right);
-                        maxY = Math.Max(maxY, b.Bottom);
-                    }
-
-                    if (!hasContent)
-                        return ToolHelpers.ErrorResponse("No components on canvas to zoom to");
-
-                    bounds = new RectangleF(minX - padding, minY - padding,
-                                           (maxX - minX) + padding * 2,
-                                           (maxY - minY) + padding * 2);
+                    var extent = LayoutView.Extent(ToolHelpers.PlacedObjects(doc, unread, includeGroups: true), padding, unread);
+                    ToolHelpers.LogReadFailures(unread.Failures);
+                    if (extent == null)
+                        return ToolHelpers.ErrorResponse(LayoutView.NothingToZoomTo(unread));
+                    bounds = extent.Value;
                 }
 
                 // Calculate center and zoom to fit bounds in viewport
@@ -1145,14 +1180,17 @@ namespace Cordyceps.Tools.Unified
                 canvas.Viewport.Zoom = newZoom;
                 canvas.Refresh();
 
-                return JsonConvert.SerializeObject(new
+                var reply = new Dictionary<string, object>
                 {
-                    success = true,
-                    centerX = center.X,
-                    centerY = center.Y,
-                    zoom = newZoom,
-                    bounds = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
-                });
+                    ["success"] = true,
+                    ["centerX"] = center.X,
+                    ["centerY"] = center.Y,
+                    ["zoom"] = newZoom,
+                    ["bounds"] = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
+                };
+                var unreadText = unread.Text("the view may leave them out", inStatus: false);
+                if (unreadText != null) reply["unread"] = unreadText;
+                return JsonConvert.SerializeObject(reply);
             });
         }
 

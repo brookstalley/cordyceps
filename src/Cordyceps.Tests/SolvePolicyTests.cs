@@ -72,6 +72,18 @@ namespace Cordyceps.Tests
             Assert.StartsWith("timeout must be a whole number of seconds, 1-300", error);
         }
 
+        [Theory]
+        [InlineData("0")]
+        [InlineData("abc")]
+        public void TryParseTimeout_SaysWhatLeavingItOutDoes_WhenThatIsNotTheDefaultWait(string raw)
+        {
+            SolvePolicy.TryParseTimeout(raw, out _, out var waits);
+            SolvePolicy.TryParseTimeout(raw, out _, out var doesNot, whenOmitted: "omit it not to wait");
+
+            Assert.EndsWith("; omit it for the default of 30", waits);
+            Assert.EndsWith("; omit it not to wait", doesNot);
+        }
+
         // ---------------------------------------------------------------- switches
 
         [Fact]

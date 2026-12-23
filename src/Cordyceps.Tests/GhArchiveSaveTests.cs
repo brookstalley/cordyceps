@@ -48,7 +48,7 @@ public class GhArchiveSaveTests
         Assert.True(GhArchiveSave.WriteFlags.overwrite);
     }
 
-    // A successful save adopts the path as the document's current path (File→Save semantics).
+    // The path is remembered by the archive object only; the document keeps its own file.
     [Fact]
     public void WriteFlags_RemembersPath()
     {

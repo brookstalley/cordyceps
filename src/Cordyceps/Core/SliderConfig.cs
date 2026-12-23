@@ -23,6 +23,9 @@ namespace Cordyceps.Core
     /// <summary>What decides how a slider rounds: its type, and its decimal places, which only <see cref="SliderNumbers.Decimal"/> uses.</summary>
     public readonly record struct SliderPrecision(SliderNumbers Numbers, int Decimals);
 
+    /// <summary>Everything <c>config</c> can change about a slider, as it holds it.</summary>
+    public readonly record struct SliderState(decimal Minimum, decimal Maximum, int Decimals, decimal Value);
+
     /// <summary>
     /// Pure, host-free policy for which Number Slider settings a caller's raw
     /// <c>min</c>/<c>max</c>/<c>value</c>/<c>decimals</c> arguments should apply, decoupled from the
@@ -88,18 +91,18 @@ namespace Cordyceps.Core
             // A substantive-but-unparseable value ("abc") is a caller error, distinct from
             // "not provided" (null/empty/whitespace): it is refused, never ignored.
             if (!string.IsNullOrWhiteSpace(value) && !setValue)
-                return SliderConfigPlan.Refused($"Invalid number: {value}");
+                return SliderConfigPlan.Refused("value", $"Invalid number: {value}");
 
             decimal minimum = 0m, maximum = 0m, target = 0m;
             if (setMin && !TryToDecimal(min, out minimum))
-                return SliderConfigPlan.Refused(NotADecimal("min", min.ToString("R", CultureInfo.InvariantCulture)));
+                return SliderConfigPlan.Refused("min", NotADecimal("min", min.ToString("R", CultureInfo.InvariantCulture)));
             if (setMax && !TryToDecimal(max, out maximum))
-                return SliderConfigPlan.Refused(NotADecimal("max", max.ToString("R", CultureInfo.InvariantCulture)));
+                return SliderConfigPlan.Refused("max", NotADecimal("max", max.ToString("R", CultureInfo.InvariantCulture)));
             if (setValue && !TryToDecimal(parsedValue, out target))
-                return SliderConfigPlan.Refused(NotADecimal("value", value));
+                return SliderConfigPlan.Refused("value", NotADecimal("value", value));
 
             if (decimals > MaxDecimals)
-                return SliderConfigPlan.Refused(
+                return SliderConfigPlan.Refused("decimals",
                     $"decimals must be 0 to {MaxDecimals}; got {decimals}. Grasshopper keeps at most {MaxDecimals} decimal places on a slider.");
 
             // Only a call that moves a bound is answerable for the range; a slider whose range is
@@ -107,7 +110,7 @@ namespace Cordyceps.Core
             decimal? lower = setMin ? minimum : currentMinimum;
             decimal? upper = setMax ? maximum : currentMaximum;
             if ((setMin || setMax) && lower.HasValue && upper.HasValue && lower.Value > upper.Value)
-                return SliderConfigPlan.Refused(RangeError(setMin, setMax, lower.Value, upper.Value));
+                return SliderConfigPlan.Refused(setMin ? "min" : "max", RangeError(setMin, setMax, lower.Value, upper.Value));
 
             // Deliberately skipped when the slider's own range is already inverted, which only a call
             // moving no bound can reach: no value lies inside such a range, so the check would refuse
@@ -117,7 +120,7 @@ namespace Cordyceps.Core
             {
                 // A bound passed in this call is compared as the caller wrote it, not as rounded.
                 if (IsOutOfRange(parsedValue, setMin ? min : (double)lower.Value, setMax ? max : (double)upper.Value))
-                    return SliderConfigPlan.Refused(OutOfRangeError(parsedValue, lower.Value, upper.Value));
+                    return SliderConfigPlan.Refused("value", OutOfRangeError(parsedValue, lower.Value, upper.Value));
                 // The conversion to decimal rounds, which can carry a value equal to a bound just past it.
                 target = Math.Min(Math.Max(target, lower.Value), upper.Value);
             }
@@ -127,6 +130,73 @@ namespace Cordyceps.Core
                 setMax, maximum,
                 setDecimals, setDecimals ? decimals : 0,
                 setValue, target);
+        }
+
+        /// <summary>
+        /// Whether applying <paramref name="plan"/> would change any setting it asks for. False when
+        /// every one is the one the slider has, or would be rounded to it: such a call must record
+        /// nothing and leave the slider alone.
+        /// </summary>
+        /// <param name="plan">The accepted plan.</param>
+        /// <param name="held">What the slider holds now.</param>
+        /// <param name="numbers">The slider's type, which a plan cannot change.</param>
+        /// <param name="round">How the slider rounds a number to that type and to some decimal places.</param>
+        public static bool Changes(SliderConfigPlan plan, SliderState held, SliderNumbers numbers, Func<decimal, int, decimal> round)
+        {
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
+            if (round == null) throw new ArgumentNullException(nameof(round));
+
+            // Only what the call asks for counts. A slider can hold bounds its precision does not fit
+            // until it next solves, and a call that asks for nothing new is not the one to change them.
+            var settled = Settled(plan, held, numbers, round);
+            return (plan.SetMinimum && plan.Minimum != held.Minimum && settled.Minimum != held.Minimum)
+                || (plan.SetMaximum && plan.Maximum != held.Maximum && settled.Maximum != held.Maximum)
+                || (plan.SetDecimals && plan.Decimals != held.Decimals)
+                || (plan.SetValue && plan.Value != held.Value && settled.Value != held.Value);
+        }
+
+        /// <summary>
+        /// What the slider holds once the plan is applied, by the rule of Grasshopper's
+        /// <c>GH_SliderBase.FixDomain</c> and <c>FixValue</c>: the bounds round first, then the maximum
+        /// is kept far enough above the minimum, then the value rounds and is kept within them.
+        /// </summary>
+        private static SliderState Settled(SliderConfigPlan plan, SliderState held, SliderNumbers numbers, Func<decimal, int, decimal> round)
+        {
+            int decimals = plan.SetDecimals ? plan.Decimals : held.Decimals;
+            decimal minimum = round(plan.SetMinimum ? plan.Minimum : held.Minimum, decimals);
+            decimal maximum = round(plan.SetMaximum ? plan.Maximum : held.Maximum, decimals);
+            switch (numbers)
+            {
+                case SliderNumbers.Whole:
+                    maximum = Math.Max(maximum, minimum + 1m);
+                    break;
+                case SliderNumbers.Even:
+                case SliderNumbers.Odd:
+                    maximum = Math.Max(maximum, minimum + 2m);
+                    break;
+                default:
+                    if (maximum < minimum) maximum = minimum + 0.000001m * (minimum - maximum);
+                    break;
+            }
+            decimal value = round(plan.SetValue ? plan.Value : held.Value, decimals);
+            return new SliderState(minimum, maximum, decimals, Math.Min(Math.Max(value, minimum), maximum));
+        }
+
+        /// <summary>
+        /// Add <c>expression</c> and <c>sliderValue</c> to a reply about a slider that has an expression
+        /// of its own; add nothing when it has none. Its <c>value</c> is then the expression's result,
+        /// and without these it looks like a slider that does not hold the number it was given. Shared by
+        /// <c>get</c> and <c>config</c>.
+        /// </summary>
+        /// <param name="reply">The reply to add to.</param>
+        /// <param name="expression">The slider's expression; blank or null when it has none.</param>
+        /// <param name="sliderValue">The number the slider is set to, which the expression calls x.</param>
+        public static void AddExpression(IDictionary<string, object> reply, string expression, decimal sliderValue)
+        {
+            if (reply == null) throw new ArgumentNullException(nameof(reply));
+            if (string.IsNullOrWhiteSpace(expression)) return;
+            reply["expression"] = expression;
+            reply["sliderValue"] = (double)sliderValue;
         }
 
         /// <summary>
@@ -285,9 +355,10 @@ namespace Cordyceps.Core
         }
 
         /// <summary>A plan that applies nothing and refuses the call with <paramref name="error"/>.</summary>
-        internal static SliderConfigPlan Refused(string error) =>
+        internal static SliderConfigPlan Refused(string argument, string error) =>
             new SliderConfigPlan(false, 0m, false, 0m, false, 0, false, 0m)
             {
+                ErrorArgument = argument,
                 Error = error
             };
 
@@ -305,6 +376,9 @@ namespace Cordyceps.Core
         /// applied. A refused plan applies nothing.
         /// </summary>
         public string Error { get; private set; }
+
+        /// <summary>The argument <see cref="Error"/> is about; null when there is no error.</summary>
+        public string ErrorArgument { get; private set; }
 
         /// <summary>True if the plan applies at least one setting (i.e. the caller passed something).</summary>
         public bool HasAny => SetMinimum || SetMaximum || SetDecimals || SetValue;

@@ -177,32 +177,24 @@ namespace Cordyceps.Core.Canvas
 
     /// <summary>
     /// Where an object's type sits on the ribbon, as <c>gh_canvas</c> <c>list</c> and <c>find</c> print
-    /// it and as <c>list category=</c> compares it.
+    /// it and as <c>list category=</c> compares it: a caller filters by the tab it was shown.
     /// </summary>
     public sealed class ListedType
     {
         /// <summary>A parameter object's tab and panel when no installed type gives them.</summary>
         private const string ParameterTab = "Params", ParameterPanel = "Unknown";
 
-        private ListedType(string category, string subCategory, string filterCategory)
+        private ListedType(string category, string subCategory)
         {
             Category = category;
             SubCategory = subCategory;
-            FilterCategory = filterCategory;
         }
 
         public string Category { get; }
         public string SubCategory { get; }
 
         /// <summary>
-        /// The tab <c>category=</c> compares. It never comes from a type that only shares the name, so
-        /// it can differ from <see cref="Category"/> for an object whose own type is not installed.
-        /// </summary>
-        public string FilterCategory { get; }
-
-        /// <summary>
-        /// The installed type with the object's component id comes first, then for printing the one with
-        /// its name, then what the object says of itself. A parameter object is not asked: it is under Params.
+        /// The installed type with the object's component id comes first, then the one with its name, then what the object says of itself. A parameter object is not asked: it is under Params.
         /// </summary>
         public static ListedType Of(bool isParameter, (string Category, string SubCategory)? byId,
             Func<(string Category, string SubCategory)?> byName, Func<(string Category, string SubCategory)> own)
@@ -214,9 +206,8 @@ namespace Cordyceps.Core.Canvas
             // Asked only when needed: it is third-party code.
             (string Category, string SubCategory) fallback = isParameter
                 ? (ParameterTab, ParameterPanel)
-                : byId?.Category == null || shown?.SubCategory == null ? own() : default;
-            return new ListedType(shown?.Category ?? fallback.Category, shown?.SubCategory ?? fallback.SubCategory,
-                byId?.Category ?? fallback.Category);
+                : shown?.Category == null || shown?.SubCategory == null ? own() : default;
+            return new ListedType(shown?.Category ?? fallback.Category, shown?.SubCategory ?? fallback.SubCategory);
         }
     }
 
@@ -469,13 +460,15 @@ namespace Cordyceps.Core.Canvas
             IEnumerable<Guid> infrastructure,
             int unreadWires = 0,
             IReadOnlyList<UnplacedWire> unplacedWires = null,
-            IReadOnlyList<Guid> hiddenGroupIds = null)
+            IReadOnlyList<Guid> hiddenGroupIds = null,
+            IReadOnlyList<Guid> hiddenObjectIds = null)
         {
             if (unreadWires < 0) throw new ArgumentOutOfRangeException(nameof(unreadWires), "cannot be negative");
             DocumentName = documentName ?? string.Empty;
             UnplacedWires = unplacedWires ?? Array.Empty<UnplacedWire>();
             UnreadWires = unplacedWires?.Count ?? unreadWires;
             HiddenGroupIds = hiddenGroupIds ?? Array.Empty<Guid>();
+            HiddenObjectIds = hiddenObjectIds ?? Array.Empty<Guid>();
             _solver = solver ?? new SolverFlags();
             Detail = detail;
             _infrastructure = new HashSet<Guid>(infrastructure ?? Enumerable.Empty<Guid>());
@@ -540,6 +533,12 @@ namespace Cordyceps.Core.Canvas
         /// <see cref="Groups"/>.
         /// </summary>
         public IReadOnlyList<Guid> HiddenGroupIds { get; }
+
+        /// <summary>
+        /// Listing detail: objects other than groups that the document holds but does not show on the
+        /// canvas, which are not in <see cref="Nodes"/>.
+        /// </summary>
+        public IReadOnlyList<Guid> HiddenObjectIds { get; }
 
         /// <summary>The solver switches. Full detail only: a Names snapshot never read them.</summary>
         public SolverFlags Solver

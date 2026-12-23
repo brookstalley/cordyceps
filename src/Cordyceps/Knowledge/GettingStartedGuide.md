@@ -7,7 +7,7 @@ Visual dataflow graph for parametric 3D. Components on canvas connect via wires.
 Use `action='help'` on any tool for parameters.
 
 **Grasshopper:**
-- `gh_canvas` — components, values, groups, outline, bake, zoomable params, data modifiers, expressions
+- `gh_canvas` — several edits in one call (`batch`), components, values, groups, outline, bake, zoomable params, data modifiers, expressions
 - `gh_wire` — connect, disconnect, list, clear, validate
 - `gh_document` — save, clear, solver, sweep a control, snapshots, capture, pin to one document (`target`)
 - `gh_script` — get/set script code, configure params
@@ -60,6 +60,33 @@ Turning the solver on solves the definition and waits for it: read `solve.state`
 `completed` means the `status` that follows is current; `over_budget` means the solve is still
 running, so poll `gh_inspect(action='connection')` until `solving` is false before reading `status`.
 
+## Several Edits In One Call
+
+`batch` builds a piece of a definition in one call instead of one call per object, value and wire:
+
+```
+gh_canvas(action='batch', timeout=30, steps='[
+  {"action": "add", "type": "Number Slider", "x": 0, "y": 0, "max": 10, "value": 4, "ref": "r"},
+  {"action": "add", "type": "Curve/Circle", "x": 250, "y": 0, "ref": "c"},
+  {"action": "connect", "from": "r", "to": "c.Radius"},
+  {"action": "group_create", "name": "Ring", "ids": ["r", "c"]}
+]')
+```
+
+- **Steps:** `add`, `set`, `move` and `group_create` take the arguments of the single actions. `connect`
+  takes `from` and `to`, each `OBJECT.PORT`, or `OBJECT` alone for its first port. Other changes are
+  their own calls. At most 200 steps.
+- **Refs:** `ref` names a new object for the later steps of the same call, and is gone after it. `results`
+  gives every new object's real id.
+- **All or nothing:** every step is checked before the canvas changes. If one cannot be done, nothing is
+  changed: `failed` lists the faults that were found, each with its `step` (from 0), `argument` and
+  `error`, and `notChecked` lists the steps that could not be judged because of them. Correct them and send
+  the whole batch again. There can be more faults than are listed, so the next reply may name another. A
+  batch that is done is one undo step.
+- **The solve:** the canvas is solved once, at the end. Pass `timeout` to wait for it and read
+  `solve.state`; without it the reply comes back before the solve. There is no need to switch the solver
+  off first.
+
 ## Values
 
 - `gh_canvas(action='set', id='...', value='...')` — slider/panel/toggle/value list (a toggle takes true/false, 1/0 or yes/no)
@@ -85,7 +112,9 @@ with the outputs you named. The control then goes back to what it held; check `r
 why it ended, and `notRun` lists the rest.
 
 Make no edits while a sweep runs: any canvas edit stops it (`canvas_changed`), and a save or snapshot
-taken meanwhile holds the value being tried.
+taken meanwhile holds the value being tried. It also stops (`recomputed`) when something it reads
+through goes on computing after its solve, such as a trigger or a running Kangaroo solver; do not rely
+on those rows.
 
 `timeout` covers the whole sweep, so allow for the number of values plus one solve to put the
 control back.
@@ -94,6 +123,9 @@ Everything downstream solves once per value. When that includes a script, a clus
 component or something that writes files, the sweep is refused and `sideEffects` names them. Pass
 `allowSideEffects=true` only if repeating them is harmless; ask the human when you cannot tell. The
 check follows wires only: `gh_document(action='help')` lists what it cannot see.
+
+A Data Dam that is not set to Always, or a Data Recorder, keeps earlier data. When one lies between the
+control and an object in `read`, the sweep is refused and `heldBack` names it. Read an object before it.
 
 ## Scripts
 
@@ -136,7 +168,7 @@ omit stays as it is, and passing none of them reads instead of writing. `param` 
 or nickname, or a 0-based index, and is unnecessary for a free-floating param. `gh_canvas(action='info')` reports
 `modifiers` for every param, so state round-trips.
 
-`expression` works on Number, Integer, Point, Vector and Complex params, where `x` is the value. Their
+`expression` works on Number Slider, Number, Integer, Point, Vector and Complex params, where `x` is the value. Their
 `modifiers` always have an `expression` field (`''` when there is none); other params have no such field, and
 a formula on one is refused (`''` does nothing there). A formula is parsed when the param is next solved, so check `gh_inspect(action='status')`
 after writing one.

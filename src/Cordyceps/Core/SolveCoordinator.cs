@@ -78,7 +78,10 @@ namespace Cordyceps.Core
         /// schedule) erases the schedule and solves what was expired here; its end answers the
         /// ticket, which is the right answer.</para>
         /// </summary>
-        public static SolveScheduling Schedule(GH_Document doc, bool expireAll)
+        /// <param name="doc">The document to solve.</param>
+        /// <param name="expireAll">Recompute everything.</param>
+        /// <param name="startWatcher">False when the caller can outlive the last bridge component (<see cref="SolutionWatcher.EnsureWatched"/>).</param>
+        public static SolveScheduling Schedule(GH_Document doc, bool expireAll, bool startWatcher = true)
         {
             if (doc == null) throw new ArgumentNullException(nameof(doc));
 
@@ -87,7 +90,7 @@ namespace Cordyceps.Core
             // document; a solve whose end could not be seen is not scheduled at all, because the
             // only thing a waiter could ever report about it is a spent budget.
             var refusal = SolvePolicy.Refusal(doc.Enabled, GH_Document.EnableSolutions,
-                watching: () => SolutionWatcher.EnsureWatched(doc));
+                watching: () => SolutionWatcher.EnsureWatched(doc, startWatcher));
             if (refusal != null)
             {
                 if (refusal == SolveState.NotWatched)
@@ -114,6 +117,13 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Schedule a solve of what is expired in <paramref name="doc"/> without a ticket: nobody will
+        /// be told when it ends. For a caller that must leave the canvas computed after the last bridge
+        /// component, and the watcher with it, has gone. UI thread only.
+        /// </summary>
+        public static void ScheduleUnwatched(GH_Document doc) => doc.ScheduleSolution(ScheduleDelayMs);
+
+        /// <summary>
         /// Wait for <paramref name="ticket"/> for at most <paramref name="budget"/>. Must NOT be
         /// called on the UI thread or inside <c>ExecuteOnUiThread</c>: the solve it waits for runs
         /// on the UI thread, and waiting under the document lock would block every other request.
@@ -123,6 +133,27 @@ namespace Cordyceps.Core
             if (!RhinoApp.InvokeRequired)
                 throw new InvalidOperationException("SolveCoordinator.Wait must not run on the Rhino UI thread: the solve it waits for runs there.");
             return SolveWait.Wait(ticket, SolverState.Shared.Observe, budget);
+        }
+
+        /// <summary>
+        /// Wait for a solve scheduled in a UI call that has returned, then make one more short UI call
+        /// to count what it left behind. Every action that waits for its solve waits here. Between the
+        /// two calls this thread holds nothing: the document lock and the UI-work bracket are free
+        /// while Grasshopper solves. The rule of <see cref="Wait"/> applies.
+        /// </summary>
+        public static SolveOutcome Await(GrasshopperContext context, SolveScheduling scheduling, TimeSpan budget)
+        {
+            if (scheduling.Refusal != null)
+                return new SolveOutcome(scheduling.Refusal.Value, elapsedMs: 0, documentEnabled: scheduling.DocumentEnabled);
+
+            var ticket = scheduling.Ticket.Value;
+            var outcome = SolvePolicy.FromWaitResult(Wait(ticket, budget));
+
+            if (!SolvePolicy.ReadsMessages(outcome.State))
+                return outcome;
+
+            var counts = context.ExecuteOnUiThread(() => CountRuntimeMessages(ticket.DocumentId));
+            return counts == null ? outcome : outcome.WithCounts(counts.Errors, counts.Warnings, counts.Unreadable);
         }
 
         /// <summary>

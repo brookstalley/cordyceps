@@ -90,8 +90,9 @@ candidates, never a guess.
   or to a whole, even or odd number by its type),
   `gh_canvas` `set`, `config` and `add` reply `value` as stored, plus `requested` (the caller's
   text) and `note`. `success` stays true; both are absent when the slider holds the request.
-  On a slider with its own expression, `config`'s `value` is the expression's result, as `get`'s is;
-  `requested` and `note` still compare the request with the number the slider holds.
+  On a slider with its own expression, `config`'s `value` is the expression's result, as `get`'s is,
+  and both add `expression` and `sliderValue`, the number the slider holds; `requested` and `note`
+  compare the request with that number.
 - Per-id actions return per-id results, and `success:false` overall when any id failed.
 - There is no pagination. Long listings are capped where they are (`outline` problems at 10,
   `tree` at 50 ids per call); `status` is not capped.
@@ -111,7 +112,7 @@ Patterns). Exceptions become `{success:false, error: <message>}` with the messag
 trace goes to the debug log, never the reply.
 
 Structured failure fields that clients can rely on: `code` and what comes with it (below) on a
-refused name; `rolledBack` (boolean) and `rollbackFailures`
+refused name, and on a call refused because of the document; `rolledBack` (boolean) and `rollbackFailures`
 (`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for
 `select`) arrays on bulk Rhino actions given ids, `bbox`, `zoom` and `material_apply` included; `notSelectable` or `skipped`, with a `note` and
 `success: true`, on those given a filter or a class (at most 50 ids listed); `notReplaced`, with a
@@ -145,6 +146,8 @@ on: a value never changes meaning. This table is every code a tool reply can car
 | `guid_not_installed` | No installed component type has that GUID | nothing |
 | `type_required` | No type was given | nothing |
 | `not_instantiated` | The type resolved but Grasshopper did not create it | nothing |
+| `pin_mismatch` | Work is pinned to a document and the focused one is not it, or another open document shares its id. The call did nothing, and answers the same until the focus or the pin changes | nothing |
+| `no_document` | Grasshopper has no document open, or no canvas | nothing |
 
 - A **candidate** is `{id, nickname, type}`: the full GUID to pass back, the nickname (or a group's
   name), and the type's name (`Group` for a group). `nickname` or `type` is null when the object threw
@@ -152,19 +155,46 @@ on: a value never changes meaning. This table is every code a tool reply can car
   than the sentence names. It is always there beside an object's code, `[]` when there is nothing to
   offer, except beside `unresolved_ids`. At most 10 are listed; `candidatesOmitted` counts the rest.
 - `gh_wire` and `gh_document sweep` take object names in two arguments, so a refusal adds `argument`:
-  `sourceId` or `targetId`, `control` or `read`.
+  `sourceId` or `targetId`, `control` or `read`. So does each entry of a batch's `failed`.
+- In a batch a candidate can be an object the batch itself creates. It has no id yet, so `id` is null
+  and `step` and `ref` say which it is.
 - `code` belongs to the `error` beside it. In a per-id reply it is on each failed entry, and not at the
   top, where `error` (when there is one) only counts the failures. `gh_inspect tree`, whose `errors`
   are sentences, has `unresolved` for the names it could not resolve.
 - A type is passed back as a spelling and an object as an id, so `matches` and `suggestions` carry
   `use` and `candidates` carry `id`.
-- A failure with no `code` is not about a name: a port, an argument, the document pin, a busy host.
+- A failure with no `code` is about neither a name nor the document: a port, an argument, a busy host.
   Those are sentences only. Whether they get codes too is undecided.
 - An object of Cordyceps's own reads as `unknown_object`, like any id that names nothing.
 
-The values live in `src/Cordyceps/Core/Canvas/LookupError.cs` (`LookupCode`) and
+The values live in `src/Cordyceps/Core/Canvas/LookupError.cs` (`LookupCode`, `DocumentCode`) and
 `src/Cordyceps/Core/Naming/TypeNameRule.cs`; a test fails when one is missing from this table or from
 the common errors guide.
+
+### Batch
+
+`gh_canvas batch` takes `steps`, a JSON array of single edits, and is all or nothing.
+
+- **A step** is `{"action": …}` with the arguments of that single action, converted and checked as a
+  call's are; an unknown or repeated argument is refused. `connect` is the exception: `from` and `to`,
+  each `OBJECT.PORT`. Adding a kind of step or an optional argument is non-breaking.
+- **`ref`** names an object for later steps of the same call and is not kept after it. Real ids come back
+  in `results`.
+- **`success: false`** means the canvas is unchanged, unless `rolledBack` is `false`. A refused batch has
+  `total`, `failed` (`[{step, action, ref, argument, error, …}]`, one entry per fault found, with the single
+  action's own `code`, `candidates` and other fields; from the 51st entry on, only `error` and `code`) and
+  `notChecked` (`[{step, action, ref, dependsOn}]`). There can be more faults than
+  are listed: one fault in a step can hide another in it, and a refused wire can hide a loop that a later
+  wire would close. A batch that rolled back has the edit fields and, when
+  a step threw, `failed` with that step.
+- **`success: true`** means every step was done, whatever the solve did: `total`, `results`
+  (`[{step, action, ref, …}]`, each with the single action's reply fields), `undo`, `solve`. `solve.state` is
+  `scheduled` unless the call passed `timeout`. As for a single call, `undo` and `solve` are absent when no
+  step changed anything.
+- `step` and `dependsOn` count from 0. `ref` is absent when the step has none.
+- Limits: 200 steps, 200,000 characters, 200 ids per group. A list over a limit, or one that is not a JSON
+  array of steps, is refused whole with `error` alone. A call refused because of the document has its
+  `code` (`pin_mismatch`, `no_document`) and no `failed`.
 
 ## Versioning
 

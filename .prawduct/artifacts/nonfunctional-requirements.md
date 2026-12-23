@@ -47,6 +47,7 @@ user's report carries the number.
 | Definition size | Hundreds to low thousands of objects (inferred) | `outline` and `list` read the whole document per call; very large definitions make them slow. Unmeasured |
 | Snapshots | ≤ 20 per Rhino process, each a whole document | Large definitions × 20 can use a lot of memory; there is no byte cap (deferred 2026-07-02) |
 | Request size | ≤ 10 MB per request | Hard cap (413) |
+| Batch size | ≤ 200 steps and 200,000 characters per `gh_canvas batch`, ≤ 200 ids per group in one | Checked before the steps are read (`Core/Batch/BatchRequest.cs`). Checking and applying a batch holds the UI thread; how long 200 adds take is unmeasured |
 | Debug log | ≤ 500 entries | Ring buffer |
 
 Growth means more users, each with one machine, not more load on one machine, so no architecture

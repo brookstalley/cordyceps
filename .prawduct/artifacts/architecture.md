@@ -94,7 +94,8 @@ Contracts: the MCP surface is in `api-contract.md`; host behaviours are in `boun
   (`DocumentGateGuardTests`) fails on a tool that reads them directly.
 - **Read-after-write:** a reply reflects the document after the call's own change. Solved outputs
   do not: an edit schedules a solve and returns before it runs, so a client reads computed results
-  only after `gh_document(action='recompute')` (which waits) or a later solve.
+  only after `gh_document(action='recompute')` (which waits) or a later solve. The one edit that can
+  wait for its own solve is `gh_canvas(action='batch')`, when it is given a `timeout`.
 - **Process-lifetime state** (snapshots, document pin, debug log, solver state) is in memory and dies with Rhino.
   Ownership of each is in `data-model.md`.
 

@@ -115,6 +115,28 @@ public class LogBufferTests
     }
 
     [Fact]
+    public void Holds_IsTrueUntilTheEntryIsDroppedOrCleared()
+    {
+        var buffer = new LogBuffer(2);
+        Assert.False(buffer.Holds(0));
+
+        buffer.Add("a", "INFO", 1);
+        buffer.Add("b", "INFO", 1);
+        Assert.Equal(2, buffer.Added);
+        Assert.True(buffer.Holds(0));
+        Assert.True(buffer.Holds(1));
+        Assert.False(buffer.Holds(2));
+
+        buffer.Add("c", "INFO", 1);
+        Assert.False(buffer.Holds(0));
+        Assert.True(buffer.Holds(2));
+
+        buffer.GetEntries(clear: true);
+        Assert.False(buffer.Holds(2));
+        Assert.Equal(3, buffer.Added);
+    }
+
+    [Fact]
     public async Task ParallelAdds_LoseNoEntries()
     {
         // Thread-safety smoke: concurrent writers (HTTP workers + UI thread in production)

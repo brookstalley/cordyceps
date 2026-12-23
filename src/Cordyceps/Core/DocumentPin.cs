@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -131,8 +132,9 @@ namespace Cordyceps.Core
 
         // What the refusal and the probe both say of a document with the pinned id that is not it.
         internal static string OtherFile(string filePath, Guid id) =>
-            (string.IsNullOrEmpty(filePath) ? "was never saved" : $"is another file, {filePath}")
-            + ": it may be the same document saved under a new name, or a separate copy. "
+            (string.IsNullOrEmpty(filePath)
+                ? "was never saved, so it is not the pinned file: most likely it is a new document made from the same template. "
+                : $"is another file, {filePath}: it may be the same document saved under a new name, or a separate copy. ")
             + $"If it is the one to work on, pin it again with gh_document(action='target', id='{id}')";
 
         // Copies share an id and can share a name, so what tells them apart is the file.
@@ -146,6 +148,28 @@ namespace Cordyceps.Core
         /// whatever is focused.
         /// </summary>
         internal const string SharedHint = "If you did not set this pin, another client may be relying on it: ask the human before moving or clearing it.";
+    }
+
+    /// <summary>
+    /// What a call answers when it is given no document or canvas. Host-free;
+    /// <see cref="GrasshopperContext"/> asks for these, so every tool answers alike.
+    /// </summary>
+    public static class DocumentRefusal
+    {
+        /// <summary>No document is open.</summary>
+        public static readonly LookupError NoDocument = LookupError.Document(DocumentCode.NoDocument, "No active Grasshopper document");
+
+        /// <summary>Grasshopper has not been opened, so there is no canvas either.</summary>
+        public static readonly LookupError NoCanvas = LookupError.Document(DocumentCode.NoDocument, "No active Grasshopper canvas");
+
+        /// <summary>
+        /// <see cref="DocumentPinRule.Refusal"/> as the call's error, or null when the call may go ahead.
+        /// </summary>
+        public static LookupError ByPin(DocumentRef pinned, DocumentRef focused, Func<IReadOnlyList<DocumentRef>> open)
+        {
+            var refusal = DocumentPinRule.Refusal(pinned, focused, open);
+            return refusal == null ? null : LookupError.Document(DocumentCode.PinMismatch, refusal);
+        }
     }
 
     /// <summary>

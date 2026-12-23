@@ -39,6 +39,9 @@ gh_wire(action='connect', sourceId=[slider_id], sourceParam='0', targetId=[geome
 (Center Box takes `X`, `Y`, `Z`; Interpolate takes `Vertices`.) For several wires, send them in one call
 with `connections='[...]'`; if some fail, `results` says which, and the others are already made.
 
+Steps 2 to 4 can be one call: `gh_canvas(action='batch', steps='[...]')` adds, wires and groups, and changes
+nothing if any step is wrong. See `gh://docs/getting-started`.
+
 ## Step 5: Enable Solver and Verify
 ```
 gh_document(action='solver', enabled='true')

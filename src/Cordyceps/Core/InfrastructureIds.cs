@@ -34,29 +34,37 @@ namespace Cordyceps.Core
     /// <summary>
     /// Host-free decision of which object ids are Cordyceps infrastructure. EVERY bridge component
     /// counts (a second bridge on another port must be protected too); for each, its input sources,
-    /// output recipients and any group containing an infrastructure member are infrastructure.
+    /// output recipients and any group that lists one of these objects are infrastructure.
+    ///
+    /// <para>A group that lists only such a group is not: it is a person's own group around it, and
+    /// hiding it would hide their work. Actions that list or move a group's members leave the hidden
+    /// ones out.</para>
     /// </summary>
     public static class InfrastructureIds
     {
         public static HashSet<Guid> Compute(IEnumerable<BridgeLinks> bridges, IEnumerable<GroupMembers> groups)
         {
-            var ids = new HashSet<Guid>();
+            var objects = new HashSet<Guid>();
             if (bridges != null)
             {
                 foreach (var b in bridges)
                 {
-                    ids.Add(b.BridgeId);
-                    foreach (var s in b.InputSources) ids.Add(s);
-                    foreach (var r in b.OutputRecipients) ids.Add(r);
+                    objects.Add(b.BridgeId);
+                    foreach (var s in b.InputSources) objects.Add(s);
+                    foreach (var r in b.OutputRecipients) objects.Add(r);
                 }
             }
+
+            // Groups are matched against the objects alone, never against groups found so far, so the
+            // answer does not depend on the order the document lists them in.
+            var ids = new HashSet<Guid>(objects);
             if (groups != null)
             {
                 foreach (var g in groups)
                 {
                     foreach (var m in g.MemberIds)
                     {
-                        if (ids.Contains(m)) { ids.Add(g.GroupId); break; }
+                        if (objects.Contains(m)) { ids.Add(g.GroupId); break; }
                     }
                 }
             }

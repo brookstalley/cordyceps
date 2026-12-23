@@ -31,8 +31,15 @@ empty). A third is canvas content: `gh_document sweep` sets its control outside 
 is one UI call, and a whole sweep in one UI call would hold Rhino and the document lock through every
 solve; an edit per value would leave up to 51 undo steps that together change nothing, each clearing
 the human's redo list. The sweep puts the control back itself, after a throw as after any other end
-(`Core/SweepPlan.cs`), and stops when the undo list shows that anyone else edited the canvas. What that
-costs: a control that could not be put back has no undo step, only the value in the reply; undoing a
+(`Core/SweepPlan.cs`), and stops when the undo list shows that anyone else edited the canvas. Some
+changes leave no undo step, so it also listens to Grasshopper's `SolutionExpired` on the control and on
+everything that feeds what is read, as far as a Data Dam that holds data back, outside its own changes
+(`Core/SweepWatch.cs`). The same signal shows
+results that go on changing after their solve. An object that would show another value's result, such as
+a Data Dam that does not pass data on, is refused before the sweep starts: an agent reads the rows with
+nobody checking, so a wrong one is worse than none. The restore runs from Rhino's UI queue, which drops
+what is queued behind a callback that throws, so it is queued again until it has run, and the next sweep
+tries it first. What setting the control outside `Edit` costs: a control that could not be put back has no undo step, only the value in the reply; undoing a
 change someone made to that control during the sweep brings back the value being tried, not the
 original; and a file saved during a sweep holds the value being tried. The sweep does not mark the
 document modified, so closing Rhino during one leaves the saved file as it was.
@@ -55,7 +62,8 @@ add, one record per change and object, rollback past a failed step) live host-fr
 
 **Core/ControlChange.cs** + **Core/GhControl.cs** - How `set` changes a control (panel, slider,
 toggle, value list, Expression component). `add` and `config` set a slider together with its range,
-through `SliderConfig.Plan`, and `config` shares the rule for whether a value would change anything.
+through `SliderConfig.Plan`; `SliderConfig.Changes` says whether a `config` would change anything.
+`ParamExpression.cs` knows which parameters have an expression of their own, for `modifier`, `get` and `config`.
 `ControlChange` holds the rules host-free: read text as a
 value for the control, change nothing when it already holds it, read back what it holds after the
 write, and make a change back to the current state for a caller that must restore it. `GhControl` is
@@ -73,16 +81,29 @@ type, and runs `search`.
 it reads the document once into a `CanvasSnapshot` that outline, `gh_inspect` `status` and `trace`,
 `gh_canvas` `list`, `find` and `group_list`, `gh_wire list` and the id lookups read. Those replies are
 host-free projections of it (`OutlineView.cs`, `StatusView.cs`, `TraceView.cs`, `ListView.cs`,
-`GroupListView.cs`, `WireListView.cs`), so they cannot describe one object differently. An object that
+`GroupListView.cs`, `WireListView.cs`), so they cannot describe one object differently.
+`LayoutView.cs` decides `gh_canvas` `validate` and `zoom` and `gh_document capture_canvas` from names
+and bounds the tools read themselves, not from the snapshot. An object that
 throws while being read (`NodeRead.cs`) is reported on its own by the views that ask the
 reader to keep it (`keepUnreadable`), and its exception goes to the log. The listings read at
 `Listing` detail, which loses only the part of an object that threw.
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
-case-sensitive nickname; group names in the Groups scope). It also decides the `code` and
+case-sensitive nickname; group names in the Groups scope; inside a batch, a ref too). It also decides the `code` and
 `candidates` of a refusal, which `LookupError.cs` carries to the reply. `WireRules.cs` decides whether a wire
-would close a loop or end at a missing plugin's placeholder, for `gh_wire` `connect` and `validate`. `Core/DataTrees/` holds the
+would close a loop or end at a missing plugin's placeholder, and in what order its two ends are judged; `Core/WirePlanner.cs` is its Grasshopper
+side and the one judgement of a wire, for `gh_wire` `connect` and `validate` and a batch's `connect`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and
 `reports` show of a port's values; `DataTreeReader.cs` is the Grasshopper side of both.
+
+**Core/Batch/** - The host-free half of `gh_canvas batch`: `BatchRequest.cs` reads the steps and
+holds the limits, `BatchAddress.cs` reads `OBJECT.PORT`, `BatchIndex.cs` adds the objects the batch will
+create to what the resolver sees and says which steps depend on a refused one, `BatchCheck.cs`
+decides whether the batch may be applied, and `BatchReply.cs` writes the replies. `Tools/Unified/GhCanvasTool.Batch.cs` checks every step before it opens the one
+edit. It builds each new object off the canvas, as `add` does, and checks later steps against that
+object, so nothing predicts what a component will look like. Each step is checked and applied by
+the code of its single action. A new kind of step needs the same: share the single action's check
+and apply, never write a second one. What only applying can show (Grasshopper refusing an object, one
+that changes its ports as it is added, a plugin that throws) is left to the rollback.
 
 **Core/UnifiedToolHelpers.cs** - Shared utilities for the unified tool architecture including
 action dispatch, help generation, and standardized response formatting.
@@ -116,7 +137,7 @@ Each tool class is marked with `[McpServerToolType]` and contains a single metho
 operations.
 
 Grasshopper tools:
-- **GhCanvasTool** (`gh_canvas`) - Components, values, groups: add, delete, move, find, search,
+- **GhCanvasTool** (`gh_canvas`) - Several edits at once (batch); components, values, groups: add, delete, move, find, search,
   list, outline (compact read of the whole definition), bake, get/set values, group management,
   zoomable parameter management, per-parameter data modifiers (flatten/graft/simplify/reverse) and
   expressions, Expression component formulas

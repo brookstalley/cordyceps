@@ -21,7 +21,9 @@ namespace Cordyceps.Tests
 
         public Guid Id { get; set; } = Guid.NewGuid();
         public string Name { get; }
-        public FakeObj Owner { get; }
+
+        /// <summary>The component a port belongs to. Settable, because a port can lose its owner once that is gone.</summary>
+        public FakeObj Owner { get; set; }
         public string Value { get; set; } = "original";
         public bool InDocument { get; set; } = true;
         public List<FakeObj> WiredInputs { get; } = new List<FakeObj>();

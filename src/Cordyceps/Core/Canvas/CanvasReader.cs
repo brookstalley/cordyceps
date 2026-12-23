@@ -59,8 +59,9 @@ namespace Cordyceps.Core.Canvas
             }
 
             var hiddenGroups = new List<Guid>();
+            var hiddenObjects = new List<Guid>();
             if (detail == CanvasDetail.Listing)
-                ReadHidden(doc, nodeIds, groupIds, infra, dropped, hiddenGroups, failures);
+                ReadHidden(doc, nodeIds, groupIds, infra, dropped, hiddenGroups, hiddenObjects, failures);
 
             // One line per read, not per wire, so a bad document cannot flood the log.
             if (dropped.Count > 0)
@@ -81,17 +82,17 @@ namespace Cordyceps.Core.Canvas
                 : new SolverFlags();
 
             // They travel with the snapshot so the views can tell the caller, not only the log.
-            return new CanvasSnapshot(doc.DisplayName, solver, detail, nodes, groups, infra, unplacedWires: dropped, hiddenGroupIds: hiddenGroups);
+            return new CanvasSnapshot(doc.DisplayName, solver, detail, nodes, groups, infra, unplacedWires: dropped, hiddenGroupIds: hiddenGroups, hiddenObjectIds: hiddenObjects);
         }
 
         /// <summary>
         /// What <see cref="ToolHelpers.GetActiveObjects"/> passes over: an object the document holds
         /// but does not show (no attributes, or it does not report itself as in the document), which an
-        /// undo can leave behind. It is not listed, so the wires into it and the groups are noted for
-        /// the listing to say what it left out.
+        /// undo can leave behind. It is not listed, so it and the wires into it are noted for the listing
+        /// to say what it left out.
         /// </summary>
         private static void ReadHidden(GH_Document doc, HashSet<Guid> nodeIds, HashSet<Guid> groupIds, HashSet<Guid> infra,
-            List<UnplacedWire> dropped, List<Guid> hiddenGroups, ReadFailures failures)
+            List<UnplacedWire> dropped, List<Guid> hiddenGroups, List<Guid> hiddenObjects, ReadFailures failures)
         {
             foreach (var obj in doc.Objects)
             {
@@ -103,6 +104,7 @@ namespace Cordyceps.Core.Canvas
                     hiddenGroups.Add(id);
                     continue;
                 }
+                hiddenObjects.Add(id);
                 NodeRead.Try(() =>
                 {
                     IEnumerable<IGH_Param> inputs = obj is IGH_Component comp
@@ -139,7 +141,7 @@ namespace Cordyceps.Core.Canvas
             if (obj == null) throw new ArgumentNullException(nameof(obj));
             return NodeRead.Try(() => ReadHealth(obj), ex =>
             {
-                DebugLog.Error($"CanvasReader: the health of object {obj.InstanceGuid} ({obj.GetType().FullName}) could not be read: {ex}");
+                ToolHelpers.LogReadFailure($"the health of object {obj.InstanceGuid} ({obj.GetType().FullName})", ex, obj.InstanceGuid);
                 return new HealthResult(HealthStatus.Unreadable, new[] { NodeRead.MessageOf(ex) }, null);
             });
         }
@@ -339,7 +341,7 @@ namespace Cordyceps.Core.Canvas
         }
 
         private static Action<Exception> KeptBy(IGH_DocumentObject obj, ReadFailures failures) =>
-            ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex);
+            ex => failures.Add($"object {obj.InstanceGuid} ({obj.GetType().FullName})", ex, obj.InstanceGuid);
 
         // The rule for a failed read, given what names this object. Its id is the one thing that is
         // not guarded: Grasshopper itself cannot hold an object that has none.

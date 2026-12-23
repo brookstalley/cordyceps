@@ -48,6 +48,23 @@ namespace Cordyceps.Core.Canvas
         public const string UnresolvedIds = "unresolved_ids";
     }
 
+    /// <summary>
+    /// The <c>code</c> values of a call that was given no document or canvas to work on, whatever it
+    /// names. Under the same rules as <see cref="LookupCode"/>, but with no <c>candidates</c>: another
+    /// name would not help.
+    /// </summary>
+    public static class DocumentCode
+    {
+        /// <summary>
+        /// Work is pinned to a document, and the focused one is not it or cannot be told from it. The
+        /// call answers the same until the focus or the pin changes.
+        /// </summary>
+        public const string PinMismatch = "pin_mismatch";
+
+        /// <summary>Grasshopper has no document open, or no canvas.</summary>
+        public const string NoDocument = "no_document";
+    }
+
     /// <summary>One object a refused name could have meant.</summary>
     public sealed class LookupCandidate
     {
@@ -58,6 +75,7 @@ namespace Cordyceps.Core.Canvas
             NickName = entry.NickNameUnread ? null : entry.NickName;
             TypeName = entry.TypeName.Length == 0 ? null : entry.TypeName;
             IsGroup = entry.IsGroup;
+            Pending = entry.Pending;
         }
 
         public Guid Id { get; }
@@ -70,14 +88,26 @@ namespace Cordyceps.Core.Canvas
 
         public bool IsGroup { get; }
 
+        /// <summary>Set for an object the same batch creates: it has no id yet, and is named by its ref.</summary>
+        public PendingObject Pending { get; }
+
         // The full id, not the short one the message prints: a prefix that is unique now may not be
         // when it is sent back.
-        internal JObject ToJson() => new JObject
+        internal JObject ToJson()
         {
-            ["id"] = Id.ToString(),
-            ["nickname"] = NickName,
-            ["type"] = TypeName
-        };
+            var json = new JObject
+            {
+                ["id"] = Pending == null ? Id.ToString() : null,
+                ["nickname"] = NickName,
+                ["type"] = TypeName
+            };
+            if (Pending != null)
+            {
+                json["step"] = Pending.Step;
+                json["ref"] = Pending.Ref;
+            }
+            return json;
+        }
     }
 
     /// <summary>One id of a list that did not resolve.</summary>
@@ -105,8 +135,9 @@ namespace Cordyceps.Core.Canvas
 
     /// <summary>
     /// Why a call has no object to act on. A refused name carries a <see cref="Code"/> and the
-    /// <see cref="Candidates"/> it could have meant; any other reason (no document, a malformed list)
-    /// is the message alone. Every reply writes the fields through <see cref="AddTo"/>, so they mean
+    /// <see cref="Candidates"/> it could have meant; a call refused before any name was looked at,
+    /// because of the document, carries a <see cref="DocumentCode"/>; any other reason (a malformed
+    /// list) is the message alone. Every reply writes the fields through <see cref="AddTo"/>, so they mean
     /// the same wherever a name is resolved.
     /// </summary>
     public sealed class LookupError
@@ -120,21 +151,23 @@ namespace Cordyceps.Core.Canvas
         private static readonly IReadOnlyList<LookupCandidate> NoCandidates = Array.Empty<LookupCandidate>();
 
         private readonly IReadOnlyList<UnresolvedId> _unresolved;
+        private readonly bool _isDocument;
 
         private LookupError(string message, string code, IReadOnlyList<LookupCandidate> candidates, string argument,
-            IReadOnlyList<UnresolvedId> unresolved = null)
+            IReadOnlyList<UnresolvedId> unresolved = null, bool isDocument = false)
         {
             Message = message ?? throw new ArgumentNullException(nameof(message));
             Code = code;
             Candidates = candidates ?? NoCandidates;
             Argument = argument;
             _unresolved = unresolved;
+            _isDocument = isDocument;
         }
 
         /// <summary>The sentence for the reply's <c>error</c>.</summary>
         public string Message { get; }
 
-        /// <summary>One of <see cref="LookupCode"/>; null when the failure is not about a name.</summary>
+        /// <summary>One of <see cref="LookupCode"/> or <see cref="DocumentCode"/>; null for any other failure.</summary>
         public string Code { get; }
 
         /// <summary>
@@ -147,8 +180,17 @@ namespace Cordyceps.Core.Canvas
         /// <summary>Which argument held the name, for a tool that takes more than one; null otherwise.</summary>
         public string Argument { get; }
 
-        /// <summary>A failure that is not about a name: the reply gets the sentence and no more.</summary>
+        /// <summary>A failure with no code: the reply gets the sentence and no more.</summary>
         public static LookupError Plain(string message) => new LookupError(message, null, null, null);
+
+        /// <summary>A call refused because of the document, before any name was looked at.</summary>
+        /// <param name="code">One of <see cref="DocumentCode"/>.</param>
+        /// <param name="message">The sentence.</param>
+        public static LookupError Document(string code, string message)
+        {
+            if (string.IsNullOrEmpty(code)) throw new ArgumentException("a code is required", nameof(code));
+            return new LookupError(message, code, null, null, isDocument: true);
+        }
 
         /// <summary>A refused name.</summary>
         public static LookupError Named(string code, string message, IEnumerable<ObjectEntry> candidates = null, string argument = null)
@@ -168,10 +210,10 @@ namespace Cordyceps.Core.Canvas
         }
 
         /// <summary>The same failure in a caller's own sentence, which should contain this one.</summary>
-        public LookupError Reworded(string message) => new LookupError(message, Code, Candidates, Argument, _unresolved);
+        public LookupError Reworded(string message) => new LookupError(message, Code, Candidates, Argument, _unresolved, _isDocument);
 
         /// <summary>The same failure, saying which argument held the name; the sentence starts with <paramref name="label"/>.</summary>
-        public LookupError In(string argument, string label) => new LookupError($"{label}: {Message}", Code, Candidates, argument, _unresolved);
+        public LookupError In(string argument, string label) => new LookupError($"{label}: {Message}", Code, Candidates, argument, _unresolved, _isDocument);
 
         /// <summary>
         /// The same failure for an action that takes no groups, so none is offered. An unknown name
@@ -187,7 +229,7 @@ namespace Cordyceps.Core.Canvas
         /// <summary>
         /// Add <c>code</c>, <c>argument</c> (when there is one), <c>candidates</c> and, when the list
         /// was capped, <c>candidatesOmitted</c> to a reply or an entry of one. Adds nothing when the
-        /// failure is not about a name. <c>candidates</c> is there whenever <c>code</c> is, empty when
+        /// failure has no code. <c>candidates</c> is there whenever a name was refused, empty when
         /// there is nothing to offer, except that <see cref="Several"/> writes <c>unresolved</c> instead.
         /// </summary>
         public JObject AddTo(JObject reply)
@@ -196,6 +238,7 @@ namespace Cordyceps.Core.Canvas
             if (Code == null) return reply;
 
             reply["code"] = Code;
+            if (_isDocument) return reply;
             if (Argument != null) reply["argument"] = Argument;
             if (_unresolved != null)
             {

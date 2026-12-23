@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using Cordyceps.Core.Batch;
 using Cordyceps.Core.Canvas;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -27,23 +28,15 @@ namespace Cordyceps.Core
         /// </summary>
         /// <param name="context">The GrasshopperContext to use</param>
         /// <param name="doc">Output: the active document if successful</param>
-        /// <param name="error">Output: error message if failed</param>
+        /// <param name="error">Output: why there is none, with its code; pass it to ErrorResponse</param>
         /// <returns>True if document exists, false otherwise</returns>
-        public static bool TryGetActiveDocument(GrasshopperContext context, out GH_Document doc, out string error)
+        public static bool TryGetActiveDocument(GrasshopperContext context, out GH_Document doc, out LookupError error)
         {
             if (context != null)
                 return context.TryGetActiveDocument(out doc, out error);
             doc = null;
-            error = "No active Grasshopper document";
+            error = DocumentRefusal.NoDocument;
             return false;
-        }
-
-        // No document is a reason to have no object, and has no code: it is not about the name.
-        private static bool TryGetDocumentForLookup(GrasshopperContext context, out GH_Document doc, out LookupError error)
-        {
-            var ok = TryGetActiveDocument(context, out doc, out var message);
-            error = ok ? null : LookupError.Plain(message);
-            return ok;
         }
 
         #endregion
@@ -66,26 +59,6 @@ namespace Cordyceps.Core
         #endregion
 
         #region Component Lookup
-
-        /// <summary>
-        /// Try to find a component in the document by GUID.
-        /// </summary>
-        /// <param name="doc">The document to search</param>
-        /// <param name="guid">The GUID to find</param>
-        /// <param name="obj">Output: the found object if successful</param>
-        /// <param name="error">Output: why there is none if failed</param>
-        /// <returns>True if component found, false otherwise</returns>
-        public static bool TryFindComponent(GH_Document doc, Guid guid, out IGH_DocumentObject obj, out LookupError error)
-        {
-            obj = doc?.FindObject(guid, true);
-            if (obj == null)
-            {
-                error = ComponentNotFound(guid);
-                return false;
-            }
-            error = null;
-            return true;
-        }
 
         private static LookupError ComponentNotFound(Guid guid) =>
             LookupError.Named(LookupCode.UnknownObject, $"Component not found: {guid}");
@@ -180,7 +153,7 @@ namespace Cordyceps.Core
                 // Skip orphaned/phantom objects
                 if (!NodeRead.Try(() => IsActiveDocumentObject(obj, doc), ex =>
                     {
-                        found.Add($"whether object {obj.InstanceGuid} ({obj.GetType().FullName}) is in the document", ex);
+                        found.Add($"whether object {obj.InstanceGuid} ({obj.GetType().FullName}) is in the document", ex, obj.InstanceGuid);
                         return true;
                     })) continue;
 
@@ -190,8 +163,19 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Every object the canvas shows, Cordyceps's own left out, for a rule that asks each for its
+        /// name or bounds. What throws while they are gathered goes to <paramref name="unread"/>'s
+        /// failures; the caller logs them once it has asked. Must be called on the UI thread.
+        /// </summary>
+        public static List<PlacedObject> PlacedObjects(GH_Document doc, UnreadObjects unread, bool includeGroups) =>
+            GetActiveObjects(doc, GetCordycepsInfrastructureIds(doc, unread.Failures), unread.Failures)
+                .Where(o => includeGroups || !(o is GH_Group))
+                .Select(o => new PlacedObject(o.InstanceGuid, () => o.NickName ?? o.Name, () => o.Attributes.Bounds))
+                .ToList();
+
+        /// <summary>
         /// Get the set of GUIDs for the Cordyceps component, all components directly connected to it,
-        /// and any groups containing those components.
+        /// and any groups that list those components (see <see cref="InfrastructureIds"/>).
         /// These are internal infrastructure components that should be filtered from user-facing results.
         /// <para>Every component is asked its name here, so one that throws must not end the scan: it
         /// would fail each action that filters by these ids, whatever object that action is about.</para>
@@ -231,11 +215,25 @@ namespace Cordyceps.Core
                 }))
                 .Where(id => id.HasValue).Select(id => id.Value).ToList();
 
-        /// <summary>Write what a guarded read survived to the debug log, in one entry; nothing when it survived nothing.</summary>
+        /// <summary>
+        /// Write what a guarded read survived to the debug log, in one entry; nothing when it survived
+        /// nothing, or only what the log already holds (<see cref="LoggedFailures"/>).
+        /// </summary>
         internal static void LogReadFailures(ReadFailures failures)
         {
-            var text = failures.LogText();
+            var text = failures.LogText(DebugLog.ReadFailures);
             if (text != null) DebugLog.Error(text);
+        }
+
+        /// <summary>The same for a reader that asks one object and answers its throw at once.</summary>
+        /// <param name="what">What was being read, for the log line.</param>
+        /// <param name="error">The exception, whole.</param>
+        /// <param name="about">The object that threw.</param>
+        internal static void LogReadFailure(string what, Exception error, Guid about)
+        {
+            var failures = new ReadFailures();
+            failures.Add(what, error, about);
+            LogReadFailures(failures);
         }
 
         /// <summary>
@@ -297,7 +295,7 @@ namespace Cordyceps.Core
             out GH_Document doc, out IGH_DocumentObject obj, out LookupError error, string worksOn = null)
         {
             obj = null;
-            if (!TryGetDocumentForLookup(context, out doc, out error))
+            if (!TryGetActiveDocument(context, out doc, out error))
                 return false;
             return TryGetUnprotectedComponent(new ObjectLookup(doc), id, intent, out obj, out error, worksOn);
         }
@@ -321,7 +319,7 @@ namespace Cordyceps.Core
             }
             if (obj is GH_Group group)
             {
-                error = LookupError.Named(LookupCode.WrongKind, GroupRefusal(group, worksOn));
+                error = LookupError.Named(LookupCode.WrongKind, GroupRefusal(lookup, group, worksOn));
                 obj = null;
                 return false;
             }
@@ -372,7 +370,7 @@ namespace Cordyceps.Core
             out IGH_DocumentObject obj, out LookupError error)
         {
             obj = null;
-            if (!TryGetDocumentForLookup(context, out var doc, out error))
+            if (!TryGetActiveDocument(context, out var doc, out error))
                 return false;
             return TryGetUnprotectedObject(new ObjectLookup(doc), id, out obj, out error);
         }
@@ -389,15 +387,16 @@ namespace Cordyceps.Core
             obj = null;
             if (!TryResolveTarget(lookup, id, ResolveScope.Objects, intent, out var target, out error))
                 return false;
-            return TryFindComponent(lookup.Document, target, out obj, out error);
+            obj = lookup.FindObject(target);
+            error = obj == null ? ComponentNotFound(target) : null;
+            return obj != null;
         }
 
         /// <summary><c>'NAME' (GUID) is a group; WORKS ON</c>, or <c>GUID is a group; …</c> for an unnamed group.</summary>
-        private static string GroupRefusal(GH_Group group, string worksOn)
+        private static string GroupRefusal(ObjectLookup lookup, GH_Group group, string worksOn)
         {
-            var who = string.IsNullOrEmpty(group.NickName)
-                ? group.InstanceGuid.ToString()
-                : $"'{group.NickName}' ({group.InstanceGuid})";
+            var id = lookup.NameById(group);
+            var who = string.IsNullOrEmpty(group.NickName) ? id : $"'{group.NickName}' ({id})";
             return $"{who} is a group; {worksOn ?? DefaultGroupRefusal}";
         }
 
@@ -457,7 +456,7 @@ namespace Cordyceps.Core
             out GH_Document doc, out GH_Group group, out LookupError error)
         {
             group = null;
-            if (!TryGetDocumentForLookup(context, out doc, out error))
+            if (!TryGetActiveDocument(context, out doc, out error))
                 return false;
             return TryGetUnprotectedGroup(new ObjectLookup(doc), id, intent, out group, out error);
         }
@@ -473,7 +472,7 @@ namespace Cordyceps.Core
             if (!TryResolveTarget(lookup, id, ResolveScope.Groups, intent, out var target, out error))
                 return false;
 
-            var obj = lookup.Document.FindObject(target, true);
+            var obj = lookup.FindObject(target);
             if (obj == null)
             {
                 error = GroupNotFound(id);
@@ -754,9 +753,8 @@ namespace Cordyceps.Core
         /// </remarks>
         public static object BuildModifierInfo(IGH_Param param)
         {
-            // Grasshopper stores a cleared expression as null; only a type without one reports none.
-            string expression = param is IGH_ExpressionParameter e ? e.Expression ?? string.Empty : null;
-            return DataModifiers.Describe(ToMappingChoice(param.DataMapping), param.Simplify, param.Reverse, expression);
+            // Null, and so no field, only for a type that cannot have one.
+            return DataModifiers.Describe(ToMappingChoice(param.DataMapping), param.Simplify, param.Reverse, ParamExpression.Of(param)?.Text);
         }
 
         /// <summary>
@@ -1026,11 +1024,15 @@ namespace Cordyceps.Core
     /// first use; the names-only snapshot is read only when a non-GUID id needs it, so a call that
     /// passes full GUIDs builds no snapshot at all. Build one per tool call, on the UI thread, and
     /// resolve every id through it before the first mutation: the snapshot is never refreshed.
+    /// <para>A batch also tells it the objects its steps will create (<see cref="AddPending"/>), and
+    /// from then on they are found like any other, so the checks of the single actions work on them.</para>
     /// </summary>
     public sealed class ObjectLookup
     {
+        private readonly Dictionary<Guid, IGH_DocumentObject> _pending = new Dictionary<Guid, IGH_DocumentObject>();
         private HashSet<Guid> _infrastructure;
         private CanvasSnapshot _snapshot;
+        private BatchIndex _withPending;
 
         public ObjectLookup(GH_Document doc)
         {
@@ -1042,6 +1044,32 @@ namespace Cordyceps.Core
         public HashSet<Guid> Infrastructure => _infrastructure ??= ToolHelpers.GetCordycepsInfrastructureIds(Document);
 
         /// <summary>An object whose nickname threw is in it by id, so it costs no other object its lookup.</summary>
-        public IObjectIndex Index => _snapshot ??= CanvasReader.Read(Document, CanvasDetail.Names, keepUnreadable: true);
+        public IObjectIndex Index => _withPending ?? (IObjectIndex)Canvas;
+
+        private CanvasSnapshot Canvas => _snapshot ??= CanvasReader.Read(Document, CanvasDetail.Names, keepUnreadable: true);
+
+        /// <summary>The object with this id, on the canvas or yet to be created; null when there is none.</summary>
+        public IGH_DocumentObject FindObject(Guid id) =>
+            _pending.TryGetValue(id, out var pending) ? pending : Document.FindObject(id, true);
+
+        /// <summary>
+        /// Count an object that is built but not yet in the document. A Cordyceps component is not
+        /// counted: once added it could not be named either.
+        /// </summary>
+        /// <param name="obj">The object, with its attributes and nickname set.</param>
+        /// <param name="origin">The step that creates it.</param>
+        /// <param name="isDefaultNickName">Whether its nickname is the one every new object of its type gets.</param>
+        internal void AddPending(IGH_DocumentObject obj, PendingObject origin, bool isDefaultNickName)
+        {
+            if (obj == null) throw new ArgumentNullException(nameof(obj));
+            if (ToolHelpers.IsCordycepsComponent(obj)) return;
+            _withPending ??= new BatchIndex(Canvas);
+            _withPending.Add(new ObjectEntry(obj.InstanceGuid, obj.NickName, isDefaultNickName, obj.Name, obj is GH_Group, pending: origin));
+            _pending[obj.InstanceGuid] = obj;
+        }
+
+        /// <summary>The id a message may print for an object: its GUID, or the ref or step of one that does not exist yet.</summary>
+        internal string NameById(IGH_DocumentObject obj) =>
+            _pending.ContainsKey(obj.InstanceGuid) ? new DisplayNames(Index).DisplayId(obj.InstanceGuid) : obj.InstanceGuid.ToString();
     }
 }
