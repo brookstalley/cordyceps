@@ -33,7 +33,8 @@ solve; an edit per value would leave up to 51 undo steps that together change no
 the human's redo list. The sweep puts the control back itself, after a throw as after any other end
 (`Core/SweepPlan.cs`), and stops when the undo list shows that anyone else edited the canvas. Some
 changes leave no undo step, so it also listens to Grasshopper's `SolutionExpired` on the control and on
-everything that feeds what is read, outside its own changes (`Core/SweepWatch.cs`). The same signal shows
+everything that feeds what is read, as far as a Data Dam that holds data back, outside its own changes
+(`Core/SweepWatch.cs`). The same signal shows
 results that go on changing after their solve. An object that would show another value's result, such as
 a Data Dam that does not pass data on, is refused before the sweep starts: an agent reads the rows with
 nobody checking, so a wrong one is worse than none. The restore runs from Rhino's UI queue, which drops
