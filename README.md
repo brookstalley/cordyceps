@@ -190,7 +190,7 @@ Only Release builds are supported — a Debug build (the `dotnet build` default)
 ## Acknowledgements
 
 - [grasshopper-mcp](https://github.com/alfredatnycu/grasshopper-mcp) by Alfred Chen — the project that inspired Cordyceps.
-- [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang — a fork of Cordyceps that pushed it somewhere genuinely new. The strict naming rules Cordyceps now uses for component types, ports and canvas objects (exact names, nothing ever guessed, and errors that list the candidates and say how to write the call), the canvas outline (`gh_canvas(action='outline')`), the data-tree summary (`gh_inspect(action='tree')`) making a whole block of edits in one validated call (`gh_canvas(action='batch')`), and the working method for agents (`gh://docs/best-practices`) are adapted from Hyperceps, with thanks.
+- [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang — a fork of Cordyceps that pushed it somewhere genuinely new. The strict naming rules Cordyceps now uses for component types, ports and canvas objects (exact names, nothing ever guessed, and errors that list the candidates and say how to write the call), the canvas outline (`gh_canvas(action='outline')`), the data-tree summary (`gh_inspect(action='tree')`), making a whole block of edits in one validated call (`gh_canvas(action='batch')`), and the working method for agents (`gh://docs/best-practices`) are adapted from Hyperceps, with thanks.
 
 ---
 

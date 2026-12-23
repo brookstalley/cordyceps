@@ -17,7 +17,7 @@ What is counted, for the sequence only (not for the setup, the final check or th
   calls     sent, refused ones included
   errors    answered with success: false, or with a protocol error
   waits     refused only because Grasshopper was solving, and repeated until it was not. They depend on
-            the machine, so they are in neither number above
+            the machine, so they are in no other number here. A call still refused after a minute is an error
   sent, received   characters of arguments and of replies. Not tokens: that takes a model's tokenizer
 """
 
@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import time
 import uuid
 
 sys.dont_write_bytecode = True
@@ -35,6 +36,7 @@ from client import Client, ProtocolError, TransportError  # noqa: E402
 from runner import CALL_FAILED, NoOperator, Refused, Run, StopRun, Unclear, brief, preflight  # noqa: E402
 
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
+SOLVE_WAIT = 60  # seconds a call refused because of a solve is repeated for
 
 # What a sequence may send. The rest can write files, empty or replace the definition, move the pin, or
 # change the Rhino model, and none of the tasks need that.
@@ -120,6 +122,10 @@ def fill(value, ids, names):
     return NAME.sub(swap, value)
 
 
+def refused_as_solving(reply):
+    return bool(reply.get("solving")) and not reply.ok
+
+
 class Meter:
     """The client, counting the calls of the step being replayed and not the ones Run adds around it to
     keep a run safe."""
@@ -147,24 +153,26 @@ class Meter:
     def call(self, tool, action=None, http_timeout=None, **arguments):
         if (tool, action, arguments) != self._step:
             return self._client.call(tool, action, http_timeout=http_timeout, **arguments)
-        self.sent += len(json.dumps({"action": action, **arguments}, ensure_ascii=False))
         try:
             reply = self._client.call(tool, action, http_timeout=http_timeout, **arguments)
-        except ProtocolError:
-            self.calls += 1
-            self.errors += 1
+        except (ProtocolError, TransportError) as ex:
+            self.count(action, arguments, error=isinstance(ex, ProtocolError))
             raise
-        except TransportError:
-            self.calls += 1
-            raise
-        self.received += len(reply.raw)
-        if reply.get("solving") and not reply.ok:
+        if refused_as_solving(reply):
             self.waits += 1
         else:
-            self.calls += 1
-            self.errors += not reply.ok and "success" in reply  # help is plain text
-            self.replies.append(reply)
+            self.answered(action, arguments, reply)
         return reply
+
+    def count(self, action, arguments, error):
+        self.calls += 1
+        self.errors += error
+        self.sent += len(json.dumps({"action": action, **arguments}, ensure_ascii=False))
+
+    def answered(self, action, arguments, reply):
+        self.count(action, arguments, error=not reply.ok and "success" in reply)  # help is plain text
+        self.received += len(reply.raw)
+        self.replies.append(reply)
 
     def counts(self):
         return {"calls": self.calls, "errors": self.errors, "waits": self.waits, "sent": self.sent, "received": self.received}
@@ -335,7 +343,14 @@ def repair(look):
 def send(run, call, ids, names):
     """One call of a setup or a sequence; keeps the id it names."""
     arguments = {key: fill(value, ids, names) for key, value in call.items() if key not in ("tool", "action", "as")}
+    deadline = time.monotonic() + SOLVE_WAIT * run.pace
     reply = run.client.replay(run, call["tool"], call["action"], arguments)
+    # Every edit schedules a solve, and a recompute or a sweep is refused while one runs.
+    while refused_as_solving(reply) and time.monotonic() < deadline:
+        time.sleep(0.2 * run.pace)
+        reply = run.client.replay(run, call["tool"], call["action"], arguments)
+    if refused_as_solving(reply):
+        run.client.answered(call["action"], arguments, reply)
     if (call["tool"], call["action"]) == ("gh_canvas", "batch") and reply.ok:
         for entry in reply["results"]:  # Run does not know batch, and would leave what it made
             if entry.get("action") in ("add", "group_create"):

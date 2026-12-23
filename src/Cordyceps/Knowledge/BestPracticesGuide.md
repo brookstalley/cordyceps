@@ -55,7 +55,7 @@ of what you made.
 | `requested` and `note` | A slider holds a different number from the one you sent | Use `value` |
 | `notMoved`, `skipped`, `notSelectable`, `notReplaced`, `notMembers` | These were left out, sometimes with `success: true` | Decide whether they matter, and say so if they do. Do not repeat a `group_move`: it would move the ones that did move again |
 | `unread` | Some objects could not be read, so the answer may be short | Do not conclude that something is absent |
-| `more`, or `truncated: true` | The list was cut | Do not count its lines. Ask `outline` for one `group` or `id`; use the `count` that `outputs` gives; pass a larger `limit` to `tree`, `search` or `rhino_scene(action='objects')` |
+| `more`, `truncated: true`, `morePathGroups`, or `totalMatches` above `count` | The list was cut | Do not count its lines. Ask `outline` for one `group` or `id`; use the `count` that `outputs` gives; pass a larger `limit` to `tree`, `search` or `rhino_scene(action='objects')` |
 | `lostConnections` | A script's ports changed and these wires were cut | Correct the names of renamed ports, then pass it to `gh_wire(action='connect', connections='...')` |
 | `warning` | The edit was made, but something about it needs attention | Read it. If a step after the edit failed: `gh_document(action='info')`, then `recompute` |
 

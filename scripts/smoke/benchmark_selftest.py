@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -119,6 +120,42 @@ class Benchmark(unittest.TestCase):
         _, results, _, _ = self.go("--task", "rewire", calls=[benchmark.step("gh_canvas", "outline")], fake=fake)
         result = results["rewire"]
         self.assertEqual((1, 0, 2), (result["calls"], result["errors"], result["waits"]))
+
+    def test_a_recompute_or_a_sweep_refused_while_solving_is_sent_again_until_it_is_answered(self):
+        class Busy(Fake):
+            left = 0
+
+            def refuse(self):
+                if self.left:
+                    self.left -= 1
+                    raise fake_server.Refusal("A solution is already running", solving=True)
+
+            def gh_document__recompute(self, a):
+                self.refuse()
+                return super().gh_document__recompute(a)
+
+            def gh_document__sweep(self, a):
+                self.refuse()
+                return super().gh_document__sweep(a)
+        for name in ("rewire", "explore"):
+            with self.subTest(name):
+                _, calm, _, _ = self.go("--task", name)
+                fake = Busy(pace=PACE)
+                fake.left = 2
+                code, results, text, _ = self.go("--task", name, fake=fake)
+                self.assertEqual({**calm[name], "waits": 2, "received": results[name]["received"]}, results[name], text)
+                self.assertEqual(0, code)
+
+    def test_a_call_refused_as_solving_to_the_end_is_an_error(self):
+        class Stuck(Fake):
+            def gh_document__sweep(self, a):
+                raise fake_server.Refusal("A solution is already running", solving=True)
+        with mock.patch.object(benchmark, "SOLVE_WAIT", 1):
+            _, results, _, _ = self.go("--task", "explore", fake=Stuck(pace=PACE))
+        result = results["explore"]
+        self.assertEqual((1, 1, False), (result["calls"], result["errors"], result["reached"]))
+        self.assertGreater(result["waits"], 0)
+        self.assertGreater(result["sent"], 0)
 
     def test_a_solver_left_off_is_not_the_goal(self):
         build = next(one for one in benchmark.TASKS if one.name == "build")
