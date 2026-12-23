@@ -18,9 +18,8 @@ title: clear three Prawduct advisories (session-file ignores, tripwire hook, tes
   recording evidence uses the testament run instead of a second local `dotnet test`. The first
   record through it passed 1431 tests, the same total as the last local record. It took 192 s on a
   busy pool, against 2 s of test time locally.
-  Two limits: recording now needs the `testament` CLI, and when no coordinator answers, the local
-  fallback errors in a worktree that was never restored, because `.testament.toml` passes
-  `--no-restore`. Run `dotnet restore src/Cordyceps.Tests/Cordyceps.Tests.csproj` first there.
+  One limit: recording now needs the `testament` CLI. A second one, that the local fallback failed in
+  a worktree that was never restored, was removed by `records-sweep-1`.
 
 No plugin code changed, so `CHANGELOG.md` is untouched.
 

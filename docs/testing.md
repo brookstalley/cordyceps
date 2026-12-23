@@ -10,8 +10,9 @@ before", the local equivalent here is
 `dotnet test src/Cordyceps.Tests/Cordyceps.Tests.csproj -c Release`.
 
 The governance gates read test evidence, not a `testament run` result: before ending work, record
-the suite with `prawduct-hook test-evidence record`, which runs the local `test_command` in
-`.prawduct/project-state.yaml` (the same `dotnet test`, with the JUnit logger).
+the suite with `prawduct-hook test-evidence record`, which runs the `test_command` in
+`.prawduct/project-state.yaml`: `testament run --junit-xml {junit_xml}`, the same suite on the pool,
+or on this machine when no coordinator answers. It needs the `testament` CLI.
 
 What only a running Rhino can confirm is queued in `.prawduct/operator-verification.md`. To work
 through that queue, open an empty Grasshopper definition with the Cordyceps component and run

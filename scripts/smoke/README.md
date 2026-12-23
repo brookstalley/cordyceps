@@ -68,7 +68,7 @@ about that step. One failure does not mark the check's other steps as failed.
   write that replied `verified: false`. Not a pass until someone has.
 - `observed`: a probe. It reports what happened and does not judge it.
 - `passed, part by hand`: the script's part passed; the text names the rest.
-- `by hand`: a step no script can settle, with the reason.
+- `by hand`: a step no check covers, with the reason.
 
 ## Change it
 

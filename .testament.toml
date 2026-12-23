@@ -16,9 +16,10 @@ steps = [["dotnet", "restore", "src/Cordyceps.Tests/Cordyceps.Tests.csproj"]]
 
 # xUnit through `dotnet test`: the test "file" is the test project, and the JUnit logger
 # (JunitXml.TestLogger, referenced by the test project) writes the report testament reads.
+# No `--no-restore`: the local fallback skips [setup], so in a new worktree this is what restores.
 [suites.dotnet]
 adapter = "files"
 files = ["src/Cordyceps.Tests/Cordyceps.Tests.csproj"]
 one_file_per_process = true
-command = ["dotnet", "test", "{files}", "-c", "Release", "--no-restore",
+command = ["dotnet", "test", "{files}", "-c", "Release",
            "--logger", "junit;LogFilePath={junit}"]
