@@ -64,8 +64,8 @@ Critic mode: one `cumulative` review at the end (Chunk 02 is `cumulative-final`)
 
 ## Status
 
-- [ ] Chunk 01: the working method in the guides and prompts
-- [ ] Chunk 02: the benchmark runner
+- [x] Chunk 01: the working method in the guides and prompts
+- [x] Chunk 02: the benchmark runner
 
 ### Chunk 01: the working method in the guides and prompts
 
