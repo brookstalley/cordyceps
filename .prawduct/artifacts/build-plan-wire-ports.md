@@ -94,9 +94,9 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
 
 ## Status
 
-- [ ] Chunk 01: one host wrapper for port specs
-- [ ] Chunk 02: check the spec on free-floating params
-- [ ] Chunk 03: refuse wires that cannot work
+- [x] Chunk 01: one host wrapper for port specs
+- [x] Chunk 02: check the spec on free-floating params
+- [x] Chunk 03: refuse wires that cannot work
 
 ### Chunk 01: one host wrapper for port specs
 

@@ -248,6 +248,18 @@ STEPS = {
             ("9", "a busy batch", "a person notes how long Rhino is held"),
             ("10", "the single actions still work", NO_CHECK + "; it also needs the undo key"),
             ("11", "deleting still works", NO_CHECK), ("12", "both ends wrong", NO_CHECK)],
+    "046": [("1", "an unused argument is refused", NO_CHECK), ("2", "defaults are not given", NO_CHECK),
+            ("3", "a condition", NO_CHECK), ("4", "slider arguments on another type", NO_CHECK),
+            ("5", "a group is not moved", NO_CHECK), ("6", "beyond the canvas", NO_CHECK),
+            ("7", "a batch step", NO_CHECK), ("8", "zoomable index", NO_CHECK),
+            ("9", "config, the other kind", NO_CHECK)],
+    "047": [("1", "the reference calls reach their goals", "it runs the benchmark, which needs the bridge alone on the canvas"),
+            ("2", "nothing is left behind", "it runs the benchmark, which needs the bridge alone on the canvas"),
+            ("3", "a canvas that is not empty is not run", "it needs a slider placed by hand"),
+            ("4", "an agent with and without the guide", "it needs an agent and a person to compare its two runs")],
+    "048": [("1", "it loads", "it needs the build from develop installed in place of the released one"),
+            ("2", "prompts", NO_CHECK), ("3", "guides", NO_CHECK), ("4", "replies", NO_CHECK),
+            ("5", "help text", NO_CHECK), ("6", "a throwing object", "it needs a plugin component that throws when read")],
 }
 
 

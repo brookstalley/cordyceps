@@ -61,9 +61,9 @@ Critic mode: one `cumulative` review at the end (Chunk 03 is `cumulative-final`)
 
 ## Status
 
-- [ ] Chunk 01: client, runner, report and self-test
-- [ ] Chunk 02: checks for the queue
-- [ ] Chunk 03: probes for #52 and #121, and the pointer
+- [x] Chunk 01: client, runner, report and self-test
+- [x] Chunk 02: checks for the queue
+- [x] Chunk 03: probes for #52 and #121, and the pointer
 
 ### Chunk 01: client, runner, report and self-test
 

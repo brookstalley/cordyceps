@@ -101,8 +101,8 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
 
 ## Status
 
-- [ ] Chunk 01: one reader of port values
-- [ ] Chunk 02: status and trace on the snapshot
+- [x] Chunk 01: one reader of port values
+- [x] Chunk 02: status and trace on the snapshot
 
 ### Chunk 01: one reader of port values
 

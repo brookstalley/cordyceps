@@ -54,9 +54,9 @@ Critic mode: one `cumulative` review at the end (Chunk 03 is `cumulative-final`)
 
 ## Status
 
-- [ ] Chunk 01: sourceable script with failure-path tests
-- [ ] Chunk 02: prerelease command
-- [ ] Chunk 03: publish checks which commit its tag names
+- [x] Chunk 01: sourceable script with failure-path tests
+- [x] Chunk 02: prerelease command
+- [x] Chunk 03: publish checks which commit its tag names
 
 ### Chunk 01: sourceable script with failure-path tests
 

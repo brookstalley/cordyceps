@@ -67,9 +67,9 @@ Host-free rules are unit-tested. Reply shapes are pinned as literal JSON. The Gr
 
 ## Status
 
-- [ ] Chunk 01: one slider-apply path
-- [ ] Chunk 02: refuse or report instead of silently dropping
-- [ ] Chunk 03: one per-entry loop
+- [x] Chunk 01: one slider-apply path
+- [x] Chunk 02: refuse or report instead of silently dropping
+- [x] Chunk 03: one per-entry loop
 
 ### Chunk 01: one slider-apply path
 

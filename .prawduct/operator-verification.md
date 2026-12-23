@@ -1843,3 +1843,101 @@ compiled and were read in decompiled Grasshopper. None has run.
 12. **Both ends wrong:** a batch with one `connect` step whose `from` names no object and whose `to` names a
     port `M` does not have. `failed` has two entries for the step, `argument` `from` (`unknown_object`)
     and `to` (with `availableInputs`). `gh_wire` `connect` with the same ends reports the source alone.
+
+## VRF-046 — per-action-arguments Chunks 01–04 — a call uses every argument it is given, or is refused
+
+**Status:** pending
+**Added:** 2026-12-22 (per-action-arguments)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a new empty definition.
+
+**Why this needs a human:** the rule, the metadata and every refusal's wording are tested without Rhino,
+and a guard test reads the tools' source to check that each action's help names what its code reads. That
+the MCP layer delivers an omitted argument as its default (so it is not refused), that Grasshopper ignores a
+position set on a group, and that a `float` coordinate beyond range really becomes infinity were read, not run.
+
+**Verify:**
+
+1. **Unused, refused:** `gh_document(action='save', path='<tmp>/a.gh', timeout=5)` is refused with
+   `code: "unused_argument"`, `unused: ["timeout"]`, and no file is written. The same call without
+   `timeout` saves.
+2. **Defaults are not "given":** `gh_canvas(action='add', type='Panel', x=0, y=0)` succeeds (no slider
+   argument is refused, although the MCP client may send their defaults). `gh_canvas(action='help')` lists
+   `conditions` under `delete` (`id` not used when `ids` is given).
+3. **A condition:** `gh_canvas(action='delete', id='<panel id>', ids='["<panel id>"]')` is refused naming
+   `id`, and the panel is still there.
+4. **Slider arguments on another type:** `gh_canvas(action='add', type='Panel', x=0, y=100, value='hi')` is
+   refused naming `value`, and no second panel appears. `add` with `type='Number Slider', min=0, max=10,
+   value=4` still makes a slider holding 4.
+5. **A group is not moved:** put the panel in a group (`group_create`), then `gh_canvas(action='move',
+   id='<group id>', x=500, y=500)`: refused with `code: "wrong_kind"` and the `group_move` advice; the
+   panel has not moved. `group_move` with that id, `dx=50, dy=0` moves the panel 50 to the right.
+6. **Beyond the canvas:** `gh_canvas(action='move', id='<panel id>', x=1e39, y=0)` and
+   `gh_canvas(action='view', centerX=1e39)` are refused naming the argument; the panel and the view are
+   where they were. `group_move` with `dx=3e38` twice: the first succeeds or is refused, and the second
+   is refused naming the panel, which is still drawn and can still be zoomed to.
+7. **A batch step:** `gh_canvas(action='batch', steps='[{"action":"add","type":"Panel","x":0,"y":0,"min":1}]')`
+   is refused naming step 0's `min`, and nothing is added.
+8. **Zoomable index:** on a Merge component, `zoomable` with `operation='add', index=-3` is refused; the
+   component keeps its inputs. Leaving `index` out adds an input at the end.
+9. **config, the other kind:** add a Number Slider and a Value List. `config` on the slider with
+   `items='[{"name":"A","value":"1"}]'` and `config` on the value list with `min=0` are both refused with
+   `unused_argument`, and neither changes.
+
+## VRF-047 — working-method Chunk 02 — the benchmark's reference calls reach their goals in a real Grasshopper
+
+**Status:** pending
+**Added:** 2026-12-22 (working-method)
+**Where to verify:** Rhino 8 + Grasshopper with a new, unsaved definition holding only the Cordyceps component.
+
+**Why this needs a human:** the runner is tested against the smoke harness's fake server, whose replies are
+written by hand. Whether a real Grasshopper answers the six reference sequences the same way, and is empty
+again afterwards, needs a running Rhino.
+
+**Verify:**
+
+1. `python3 scripts/smoke/benchmark.py --json /tmp/benchmark.json` prints six tasks, each `reached` `yes`, with
+   1 error for `bad-name` and for `half-done` and 0 for the others, and exits 0. If a task is not reached,
+   the line under it says why: decide whether the runner or the product is wrong.
+2. The canvas holds only the Cordyceps component afterwards, and nothing is printed as `left behind`.
+3. Place a slider by hand and run it again: it answers `Not run`, and the slider is untouched.
+4. Optional, and what #98 still needs: give an agent the text of one task from `--list` and an empty
+   definition, once with and once without `gh://docs/best-practices`, and replay the calls of each with
+   `--task NAME --calls FILE`. Record both rows in #98.
+
+## VRF-048 — tidy-names Chunks 01–03 — the plugin still loads and serves its prompts, guides and tools after the renames
+
+**Status:** pending
+**Added:** 2026-12-22 (tidy-names)
+**Where to verify:** Rhino 8 + Grasshopper on a new, empty definition, with the `.gha` built from `develop` after
+this merge installed in place of the released one, and an MCP client connected.
+
+**Why this needs a human:** the tool classes moved folder and namespace, the prompt templates moved folder, and
+every tool now calls the parse and reply helpers directly. The build proves they compile, and a test proves that
+every name the registries load is embedded from a file that exists. That the plugin loads in Rhino, that its
+tools are found and named as before, and that each prompt and guide returns its own text rather than
+"Template '…' not found." or "Documentation content coming soon", needs a running Rhino.
+
+**Verify:**
+
+1. **It loads:** place the Cordyceps component; it starts its server, and `gh_inspect(action='connection')`
+   answers. `tools/list` names the same seven tools as before: `gh_canvas`, `gh_wire`, `gh_script`,
+   `gh_inspect`, `gh_document`, `rhino_scene`, `rhino_render`.
+2. **Prompts:** `prompts/list` names `create_parametric_geometry`, `debug_data_mismatch`,
+   `setup_script_component`, `optimize_canvas` and `plan_definition`. `prompts/get` of each, with its
+   arguments filled in, returns the template with those values in it, and none says "not found".
+3. **Guides:** `resources/read` of `gh://docs/getting-started`, `gh://docs/best-practices`,
+   `gh://docs/common-errors` and `gh://patterns/grid-array` each returns the guide's own text, not
+   "Documentation content coming soon". `resources/list` describes `gh://docs/common-errors` without
+   "connection failed".
+4. **Replies:** a refusal and a success from a Grasshopper tool and a Rhino tool read as before:
+   `gh_canvas(action='info', id='nothing-here')` answers `success: false` with `code: "unknown_object"`;
+   `rhino_scene(action='layer_set', name='Default', visible='maybe')` answers the boolean error and changes
+   nothing; with a light in the document (add one with `light_add` if there is none), `rhino_render(action='light_list')`
+   succeeds and gives each light's `color` as `#RRGGBB`, and `material_list` gives a PBR material's `baseColor` the same way.
+5. **Help text:** `gh_document(action='help')` says, under `sweep`, that a second sweep is refused while one is
+   running or has not put its control back; `gh_canvas(action='help')` lists `Python 3 Script` among the
+   names that always mean the built-in type, and its note on refused names lists `pin_mismatch`,
+   `no_document` and `unused_argument`.
+6. **A throwing object, if a plugin that throws when asked its nickname's default is at hand; otherwise record
+   it as not run:** `gh_canvas(action='delete', id='<its nickname>')` is refused with `code: "default_nickname"`,
+   and `error` says it threw when asked, not that every new one gets the name.

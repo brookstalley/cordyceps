@@ -100,9 +100,9 @@ Critic mode: one `cumulative` review at the end (a three-chunk plan; Chunk 03 is
 
 ## Status
 
-- [ ] Chunk 01: a disposed server cannot start
-- [ ] Chunk 02: each request reports its own server
-- [ ] Chunk 03: broad catches and the malformed-request boundary
+- [x] Chunk 01: a disposed server cannot start
+- [x] Chunk 02: each request reports its own server
+- [x] Chunk 03: broad catches and the malformed-request boundary
 
 ### Chunk 01: a disposed server cannot start
 

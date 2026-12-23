@@ -138,8 +138,8 @@ focused, and `rhino_scene(action='script')` can run any Rhino command, Grasshopp
 
 ## Status
 
-- [ ] Chunk 01: one gate to the focused document
-- [ ] Chunk 02: set, read and report the pin
+- [x] Chunk 01: one gate to the focused document
+- [x] Chunk 02: set, read and report the pin
 
 ### Chunk 01: one gate to the focused document
 

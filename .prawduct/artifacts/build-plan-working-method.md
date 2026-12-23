@@ -104,46 +104,9 @@ made is removed, and the tests run in the self-test CI already runs.
 
 ## Held for the wave records commit
 
-The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.md` or
-`.prawduct/operator-verification.md`, because parallel pull requests that append to them collide; it
-applies the text below in one records commit after the wave.
-
-### CHANGELOG, under `[Unreleased]`
-
-**Added**
-
-- **A working method for agents** - `gh://docs/best-practices` now says how to work, in order: look, plan, change, verify, recover, and when to stop and ask a person. Each step names the call to use and the reply fields to read, such as `results`, `notMoved`, `unread` and `requested`, and what to do for each error `code`. `gh://docs/getting-started` carries the short form, and the server instructions name the guide. Adapted from the working method in [Hyperceps](https://github.com/yang-yibinn/hyperceps) by Yibin Yang (MIT) ([#98](https://github.com/brookstalley/cordyceps/issues/98)).
-- **A benchmark runner (for contributors)** - `python3 scripts/smoke/benchmark.py` replays a sequence of tool calls for each of six small tasks against a running Rhino, and prints the calls, errors and characters it took and whether the canvas ended as asked. `--list` prints the tasks to give an agent; `--task NAME --calls FILE` replays the calls it made. No results are published with it ([#98](https://github.com/brookstalley/cordyceps/issues/98)).
-
-**Changed**
-
-- **Prompts follow the same method** - `optimize_canvas` compares `solve.solveMs` before and after a change, `create_parametric_geometry` sets a slider's range and value in the call that adds it, `setup_script_component` sets ports and code in one call, and those that build or repair check the item count as well as the errors.
-
-**Fixed**
-
-- **False advice in the best-practices guide** - It said a failed connection does not error, so every wire should be validated first; `gh_wire(action='connect')` refuses a wire it cannot make and says why. It listed a "Connection failed" error that does not exist, and advised switching the solver off to free a frozen canvas, a call that has to wait for the frozen canvas itself.
-- **Prompts use every argument they ask for** - `create_parametric_geometry` ignored `parameter_count`, `debug_data_mismatch` ignored `component_id`, and `setup_script_component` ignored `purpose`.
-- **`debug_data_mismatch` names Shift Paths correctly** - It said Shift Path, which `gh_canvas(action='add')` refuses.
-
-### Entry for `.prawduct/operator-verification.md`
-
-#### VRF-NNN — working-method Chunk 02 — the benchmark's reference calls reach their goals in a real Grasshopper
-
-**Status:** pending
-**Added:** 2026-12-22 (working-method)
-**Where to verify:** Rhino 8 + Grasshopper with a new, unsaved definition holding only the Cordyceps component.
-
-**Why this needs a human:** the runner is tested against the smoke harness's fake server, whose replies are
-written by hand. Whether a real Grasshopper answers the six reference sequences the same way, and is empty
-again afterwards, needs a running Rhino.
-
-**Verify:**
-
-1. `python3 scripts/smoke/benchmark.py --json /tmp/benchmark.json` prints six tasks, each `reached` `yes`, with
-   1 error for `bad-name` and for `half-done` and 0 for the others, and exits 0. If a task is not reached,
-   the line under it says why: decide whether the runner or the product is wrong.
-2. The canvas holds only the Cordyceps component afterwards, and nothing is printed as `left behind`.
-3. Place a slider by hand and run it again: it answers `Not run`, and the slider is untouched.
-4. Optional, and what #98 still needs: give an agent the text of one task from `--list` and an empty
-   definition, once with and once without `gh://docs/best-practices`, and replay the calls of each with
-   `--task NAME --calls FILE`. Record both rows in #98.
+Applied on 2026-12-22 in the records commit of `tidy-names` (`.prawduct/artifacts/build-plan-tidy-names.md`
+Chunk 04): the two Added, the Changed and the three Fixed bullets are in `CHANGELOG.md` under `[Unreleased]`,
+and the live check is VRF-047 in `.prawduct/operator-verification.md`. Checked against the code and against
+v1.5.0, which had the false advice and the ignored prompt arguments; the false-advice bullet also says that the
+`gh://docs/common-errors` description, which named the same error, was corrected (by tidy-names). The prompt
+templates now live in `src/Cordyceps/Knowledge/PromptTemplates/`. Do not apply it again.
