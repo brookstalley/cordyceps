@@ -28,6 +28,13 @@ so this was reasoned + statically reviewed, not executed.
   the connection dying); restarting Rhino clears the wedged holder.
 - (Optional) Confirm no deadlock if any UI-thread-originated path calls a tool (the inline branch).
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed, part by hand normal (ordinary calls work, and how long they take). Left for a person: judge the noted times: a script has no earlier build to compare with
+- by hand wedge (a wedged document answers busy, not a hang). Left for a person: it needs a wedged Rhino, which ends in a forced restart
+- noted by solve-completed: gh_canvas list took 2 ms
+- noted by solve-completed: rhino_scene layers took 1 ms
+- noted by solve-completed: gh_canvas move took 1 ms
+
 ## VRF-002 — Chunk 02 — Server lifecycle (bind-failure surfacing, drain, teardown race)
 
 **Status:** pending
@@ -76,6 +83,10 @@ on-UI-thread snapshot write without error. The build agent has no headless Rhino
   and, around the same time, list snapshots (`gh_document(action='snapshots')`). Expected: listing
   returns the current set with no exception and no corrupt/partial entry, regardless of timing.
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: snapshots
+- passed, part by hand counter (the command count is exact under load). Left for a person: read the component's Status line and Last command
+
 ## VRF-004 — Chunk 1 (GHC-7X4B) — Slider params applied on `add`
 
 **Status:** pending
@@ -100,6 +111,10 @@ then decimals) — only runs with a real Grasshopper document. The build agent h
 - **Parity with config:** a slider added with these params matches one added plain then `action='config'`-ed
   to the same values.
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: all
+- not run look: slider-look: needs a person; run without --auto-only in a terminal
+
 ## VRF-005 — Chunk 2 (GHS-3W9N) — `configure` preserves wires; partial-update semantics
 
 **Status:** pending
@@ -121,6 +136,9 @@ applying type hints + access — only exists with a running Grasshopper document
 - **Rename reports + reconnects:** rename an input. Expected: its old wire appears in `lostConnections`
   with a `reconnectHint`, and that hint is directly usable with `gh_wire(action='connect')` to restore it.
 - **Response shape matches `set`:** `lostConnections` + `reconnectHint` look identical to what `set` returns.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: all
 
 ## VRF-007 — janitor-2026-07-02 Chunk 03 — six HIGH bug fixes (host-bound halves)
 
@@ -152,6 +170,12 @@ test. Only the `ScriptParamDefs.TryParse` decision (BUG 2) is host-free and CI-t
 - **place_image failed replace keeps the old image (BUG 6):** `place_image` once, then
   `place_image replace=true` with a corrupt/unreadable image path. Expected: error returned AND the
   original picture frame still present.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: configure, preview, material, image
+- passed, part by hand current-layer (deleting the current layer moves its objects). Left for a person: deleting the only layer: needs a model with one layer
+- not run material-look: metal-look: needs a person; run without --auto-only in a terminal
+- by hand reopen (the server survives close, reopen and a tab switch). Left for a person: it needs two definitions and a tab switch, which stops this bridge
 
 ## VRF-008 — janitor-2026-07-02 Chunks 04/05 — MEDIUM-sweep host-bound behavior changes
 
@@ -187,6 +211,14 @@ SliderConfig.ValueInvalid, place_image path rule) are CI-tested; the host glue b
 - **JSON-RPC robustness:** an MCP client sending a string or large-integer request id gets a
   correct response (previously the response was destroyed after the tool ran); `Accept: */*`
   works (curl default).
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: select, disconnect, layers, light, notfound, jsonrpc
+- passed, part by hand group (a typo'd group id makes no group). Left for a person: refusing the bridge's own group: group the bridge by hand
+- passed, part by hand bulk (bulk actions recompute every target). Left for a person: the same inside a cluster editor
+- passed, part by hand render-shaded (wait on a Shaded view fails at once). Left for a person: wait on a Raytraced view
+- by hand clear (clear keeps cluster hooks). Left for a person: it needs a cluster open in its editor, which no tool can open
+- by hand sun (a dateTime call returns the sun to computed mode). Left for a person: the harness could not put the sun back
 
 ## VRF-009 — reliability Chunk 03 — Stop() drain moved off the UI thread
 
@@ -239,6 +271,13 @@ drain/teardown bullets of VRF-002 (the lifecycle otherwise unchanged).
   actually records these (the wrapper is in place, but whether RenderSettings/Sun/NamedView
   changes participate in document undo is unverified). If Rhino does NOT record them, soften
   the RenderingGuide "Undo Behavior" section and the rhino_render tool note accordingly.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- undetermined set_layer (one Undo command takes back a bulk set_layer): rhino-undo: _Undo sent through RunScript did not take back set_layer; press Cmd+Z by hand to tell whether the undo record or the scripted command is at fault. Left for a person: the same with the undo key, and the Undo menu's wording
+- not run layer_delete, bake: rhino-undo: the check did not reach it: undetermined: _Undo sent through RunScript did not take back set_layer; press Cmd+Z by hand to tell whether the undo record or the scripted command is at fault
+- by hand error (a failed action leaves no open undo record). Left for a person: it is seen in how later edits by hand undo
+- by hand script (a scripted command keeps its own undo record). Left for a person: compare by hand
+- by hand settings (whether render settings take part in undo). Left for a person: the harness does not change render settings
 
 ## VRF-006 — gitflow-release-refactor — `release.sh prep`/`publish` against the real services
 
@@ -305,6 +344,11 @@ port. Neither can run without a live Rhino.
 - **Cluster safety:** repeat the graft inside a cluster editor and confirm the cluster's input hooks
   survive (the action uses `ExpireSolution(false)`; `true` is what historically orphans clusters).
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: graft, read, info, partial, free
+- not run icon: graft-icon: needs a person; run without --auto-only in a terminal
+- by hand cluster (the graft inside a cluster). Left for a person: it needs a cluster open in its editor, which no tool can open
+
 ## VRF-012 — issues-2026-08-21 Chunks 02/03 — solution safety, heartbeat, connection probe
 
 **Status:** pending
@@ -351,6 +395,15 @@ blocked. None of it can run without a live Rhino.
 - **Status block on every response:** confirm each tool result carries the compact `status` object
   and that it names the document actually acted on.
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: probe, busy, status-block
+- passed, part by hand recovers (the heartbeat recovers after a solve). Left for a person: an endless script: it needs a wedged Rhino, which ends in a forced restart
+- not run dialog: no-dialog: needs a person; run without --auto-only in a terminal
+- by hand documents (a solve in another document is reported). Left for a person: it needs two definitions and a tab switch, which stops this bridge
+- by hand own-work (a long call of ours is not read as a dialog). Left for a person: it needs a definition heavy enough to hold the UI for 5 s
+- by hand modal (an ordinary dialog is inferred). Left for a person: open a Save dialog by hand and call connection
+- noted by solve-busy: an outline sent 3.2s into the solve, while the UI read as responsive, answered after 12.2s with success=True
+
 ## VRF-013 — issues-2026-08-21 Chunk 05 — script source write cascade
 
 **Status:** pending
@@ -373,6 +426,11 @@ branch a REAL Rhino 8 script component takes is only observable live.
 - **`IsScriptComponent` widening did not false-positive:** confirm ordinary non-script components
   are still rejected by `gh_script` (the gate now also accepts any component with a public writable
   `string Code` property).
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: cascade, directive, gate
+- by hand visible (a visible code input gives a clear error). Left for a person: show the component's code input by hand first
+- noted by script-set: first writes took 0.1s (C# Script), 0.0s (Maths/Python 3 Script), 0.0s (Maths/Script)
 
 ## VRF-014 — script-recompile-on-set Chunks 01–03 — the write actually recompiles (issue #33)
 
@@ -406,6 +464,12 @@ not executed. The reporter's stale program was never reproduced here.
 - **Version reporting (Chunk 03):** the MCP `initialize` response reports
   `1.5.0-rc.2+build<stamp>`, not `1.5.0.0`. This is what lets a tester prove which build they are on.
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: csharp, truth, python, latency, version
+- by hand cluster (the same inside a cluster). Left for a person: it needs a cluster open in its editor, which no tool can open
+- noted by version: serverInfo.version: 1.5.0+build20261223145418
+- noted by script-set: first writes took 0.1s (C# Script), 0.0s (Maths/Python 3 Script), 0.0s (Maths/Script)
+
 ## VRF-015 — param-spec Chunk 1 — an out-of-range index refuses instead of wiring the wrong port
 
 **Status:** pending
@@ -436,6 +500,9 @@ only exists in a running document.
    count with `info` first: `'3'` on a Merge after step 3, `'2'` on a component that did not grow)
    still reports the same out-of-range message it did before this change (unchanged behaviour, now
    from the shared rule). `param='2'` on a grown Merge names the real `Data 3` and succeeds.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: all
 
 ## VRF-016 — strict-inputs Chunk 01 — every Cordyceps component is protected infrastructure
 
@@ -473,6 +540,10 @@ sends its ordinary calls unchanged, only shows over a live connection.
 2. An ordinary call from the client in use (Claude Code, Claude Desktop through `mcp-remote`)
    still works — the client is not adding arguments of its own that are now refused.
 3. A call with no arguments object at all (`gh_inspect` with only `action`) still works.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: 1, 3
+- by hand 2 (the client in use still works). Left for a person: call any tool from that client
 
 ## VRF-018 — strict-inputs Chunk 03 — component types and ports resolve strictly
 
@@ -550,6 +621,9 @@ need running on a build of this branch). Search's `deprecated` flag in v1.5.0 om
   (`Origin`), Plane Normal (`Origin`, `Z-Axis`), Move (`Geometry`, `Motion`), Transform/Rotate
   (`Geometry`, `Angle`, `Plane`), Scale (`Geometry`, `Center`, `Factor`), Mirror (`Geometry`,
   `Plane`).
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
 
 ## VRF-019 — canvas-read Chunks 01, 02 and 06 — canvas objects resolve by GUID, prefix or nickname; removal actions refuse default nicknames
 
@@ -689,6 +763,12 @@ Reader facts only a live session confirms (check them while doing the outline ch
 - No parameter has `HasInputGrip` false while holding sources.
 - `GH_BooleanToggle.Value` (not in the SDK XML) reads the toggle state.
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+- passed, part by hand 6 (step 6). Left for a person: move the bridge by its own GUID, which no tool reveals
+- not run 32: hand-made-group: needs a person; run without --auto-only in a terminal
+- by hand reader (the reader facts). Left for a person: several need a comma-decimal locale, an unpainted canvas or a debugger
+
 ## VRF-020 — canvas-read Chunk 03 — gh_inspect tree reads a data tree's shape
 
 **Status:** pending
@@ -729,6 +809,15 @@ modifiers, need a running solve.
     `inputs don't line up: A has 3 branches, B has 12 branches` once, on the first multi-branch tree.
 11. `tree ids='["R","C1"]'` (the VRF-019 canvas) returns two trees; `object` is each nickname and
     `id` the full GUID.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: 1, 2, 3, 4, 9, 10, 11
+- passed, part by hand 7 (a locked owner says so). Left for a person: a failed and an expired owner's notes
+- not run 3-lock: lock-solver: needs a person; run without --auto-only in a terminal
+- by hand 5 (null and invalid items are counted). Left for a person: feed a null and an invalid curve by hand
+- by hand 6 (paths and counts match the data). Left for a person: compare one tree with a Panel by eye
+- by hand 8 (several warnings show (+K more)). Left for a person: it needs a component that raises several
+- noted by trees: input B's tree, read after its graft: ['{0;0;0}..{0;0;9}: 1 each'] (10 branches)
 
 ## VRF-021 — canvas-read Chunks 04 and 07 — gh_canvas outline, and status over the same objects
 
@@ -797,6 +886,21 @@ outline does need real files and real runtime messages.
 21. Clear a slider's and a panel's nickname in Grasshopper (rename to nothing), then run
     `gh_inspect(action='status')`: each entry's `name` is its type name (`Number Slider`, `Panel`),
     never an empty string. Note what nickname a freshly placed slider and panel actually carry.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: 4, 5, 7, 8, 9, 12, 14, 15, 16, 17, 18, 20, 21
+- passed, part by hand 3 (every printed name resolves). Left for a person: repeat on a real definition, with the tags and port names on each line
+- not run 4-lock: lock-solver: needs a person; run without --auto-only in a terminal
+- by hand 1 (real definitions read well). Left for a person: it needs real definitions and a reader's judgment
+- by hand 2 (outline's size against list). Left for a person: it needs real definitions and a reader's judgment
+- by hand 6 (an expired object's phase). Left for a person: it needs a solve caught in the middle
+- by hand 10 (default nicknames across installed types). Left for a person: it needs real definitions and a reader's judgment
+- by hand 11 (a comma-decimal locale). Left for a person: it needs another OS locale
+- by hand 13 (an input wired to the bridge). Left for a person: wire the bridge by hand
+- by hand 19 (phantom objects). Left for a person: it needs an object list does not show
+- noted by status: a fresh Number Slider is nicknamed ''
+- noted by status: a fresh Panel is nicknamed ''
+- noted by solve-busy: an outline sent 3.2s into the solve, while the UI read as responsive, answered after 12.2s with success=True
 
 ## VRF-022 — script-rebuild Chunks 01–03 — reshaping a script's ports rebuilds it; removing a port refuses a default nickname
 
@@ -867,6 +971,12 @@ Note each component's GUID; the GUID steps re-run a refused call by id.
    `lostConnections`, both inputs and both wires remain, and the same call by its default nickname
    is not refused.
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: 1, 2, 3, 4, 5, 6, 7, 8, 10
+- passed, part by hand 9 (ports Rhino itself changes). Left for a person: read the check's notes: they record what was seen
+- noted by script-ports: inputs before that set: ['x', 'y', 'z', 'u', 'extra']; after: ['x']; outputs ['out', 'a']
+- noted by script-ports: inputs after a code-only configure: ['x']
+
 ## VRF-023 — solve-policy Chunks 01–02 — recompute, solver and revert wait and report how the solve ended; clear schedules
 
 **Status:** pending
@@ -935,6 +1045,22 @@ ready for the liveness checks.
    to ask a human to check for a dialog if it persists) or `modal_inferred: true`, and confirm its
    `hint` never says a Cordyceps operation is holding the UI thread. The `recompute` call itself
    returns `over_budget` at its timeout rather than hanging.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: 1, 3, 4, 6
+- passed, part by hand 5a (over_budget only while solving). Left for a person: not_started: a script cannot make a scheduled solve that never runs
+- observed 7 (clear schedules, revert waits). Left for a person: read the revert probe; the rest is by hand
+- not run 2: escape: needs a person; run without --auto-only in a terminal
+- not run 5: lock-solver: needs a person; run without --auto-only in a terminal
+- by hand 8 (inside a cluster). Left for a person: it needs a cluster open in its editor, which no tool can open
+- by hand 9 (an exception dialog). Left for a person: it opens a modal dialog that only a person can close
+- noted by solve-completed: gh_canvas list took 2 ms
+- noted by solve-completed: rhino_scene layers took 1 ms
+- noted by solve-completed: gh_canvas move took 1 ms
+- noted by solve-busy: an outline sent 3.2s into the solve, while the UI read as responsive, answered after 12.2s with success=True
+- noted by probe-revert: no reply after 0.02s: incomplete: status 200 with an empty body
+- noted by probe-revert: the server answered /health 0.11s later
+- noted by probe-revert: the slider reads 2.0 (2 in the snapshot, 7 before the revert)
 
 ## VRF-024 — edit-transaction Chunks 01–06 — every edit is one Grasshopper undo step; a failed call rolls back
 
@@ -1013,6 +1139,21 @@ plugin object; name it in the result).
     adds a Rhino undo step, not a Grasshopper one; after `revert`, the Edit menu's Undo list is
     empty.
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: replies, 8-off
+- passed, part by hand 6 (a forced rollback). Left for a person: the Edit menu's Redo list
+- undetermined 1 (wires): undo-wires: needs a person; run without --auto-only in a terminal
+- not run 2, 7: undo-wires: needs a person; run without --auto-only in a terminal
+- not run 2-clear: undo-clear: needs a person; run without --auto-only in a terminal
+- not run 3, 4: undo-values: needs a person; run without --auto-only in a terminal
+- not run 5: undo-scripts: needs a person; run without --auto-only in a terminal
+- by hand 8 (the preview does not flicker). Left for a person: watch the viewport during ten sets
+- by hand 9 (inside a cluster). Left for a person: it needs a cluster open in its editor, which no tool can open
+- by hand 10 (after an edit by hand). Left for a person: move an object by hand between two agent edits
+- by hand 11 (a third-party object). Left for a person: it needs an installed plugin
+- by hand 12 (what is not recorded). Left for a person: read the Edit menu
+- by hand archive (an archive comparison). Left for a person: the harness compares what the tools report, not the .ghx archives
+
 ## VRF-025 — revert-snapshots Chunks 01–02 — a snapshot belongs to its document; revert replaces the document through the server
 
 **Status:** pending
@@ -1055,6 +1196,13 @@ revert's reply survives its own bridge being unloaded.
 A lost reply in step 3 or 6 is the backlog item filed for it, not a failure of this entry; record what
 the client saw.
 
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- observed 3 (revert in place, and its reply). Left for a person: the probe records the reply on an unsaved definition; the entry asks for a saved one
+- by hand rest (two saved definitions with a bridge each). Left for a person: it needs two definitions and a tab switch, which stops this bridge
+- noted by probe-revert: no reply after 0.02s: incomplete: status 200 with an empty body
+- noted by probe-revert: the server answered /health 0.11s later
+- noted by probe-revert: the slider reads 2.0 (2 in the snapshot, 7 before the revert)
+
 ## VRF-026 — outline-labels — outline maps printed ids back to unprinted nicknames (#110)
 
 **Status:** pending
@@ -1075,6 +1223,9 @@ default and blank nicknames is not exercised.
    components' ids, including one that `labels` did not list.
 4. **Absent when empty:** on a canvas with only default nicknames and unique, printable ones,
    `labels` is absent.
+
+**Smoke run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin):
+- passed: 1, 2, 3, 4
 
 ## VRF-027 — canvas-bad-input Chunks 01–03 — slider refusal, partial group_move, one per-entry loop
 
@@ -1957,3 +2108,38 @@ tools are found and named as before, and that each prompt and guide returns its 
    it as not run:** `gh_canvas(action='delete', id='<its nickname>')` is refused with `code: "default_nickname"`,
    and `error` says it threw when asked, not that every new one gets the name, and asks for its id without
    suggesting a rename.
+
+**Hand run 2026-12-23** (Cordyceps 1.5.0+build20261223142337, darwin, by the agent through the bridge, `develop` at 0b2aa22):
+- passed: 1 (the component starts its server, `connection` answers, `tools/list` names the seven tools), 2 (five prompts; each returns its template with its arguments filled in, none "not found"), 3 (the four guides return their own text; the `common-errors` listing has no "connection failed"), 4 (`unknown_object`; the boolean error with nothing changed; a light's `color` and a PBR material's `baseColor` as `#RRGGBB`), 5 (the sweep tip names the refusal of a second sweep; `Python 3 Script` and the three codes are in the `gh_canvas` help)
+- not run 6: no plugin that throws when asked its nickname's default was at hand
+- noted: a new point light reported color `#FFFEFF` (#219)
+
+## VRF-049 — live-findings Chunks 01–02 — a tool call answers during a solve; a file that is not a picture is refused
+
+**Status:** pending
+**Added:** 2026-12-23 (live-findings)
+**Where to verify:** Rhino 8 + Grasshopper on a new, empty definition in an empty model, with the `.gha` built
+from this branch, and the smoke harness or an MCP client connected.
+
+**Why this needs a human:** the stall was in how Rhino's own UI-thread queueing behaves on macOS, which no test
+without Rhino can show, and the fix was read and proven on macOS only: the Windows native side of
+`RhinoApp.InvokeOnUiThread` was not read, and no dialog was open during the proof. The picture check's first
+guard is host-free and tested; that nothing in the model changes on a refusal needs a model.
+
+**Verify:**
+
+1. **A call answers during a solve:** start a solve of ten seconds or more (a script component that sleeps),
+   and two seconds in call `gh_inspect(action='connection')`: it answers within a second and reports
+   `grasshopper.solving: true`. A second `gh_document(action='recompute')` is refused as busy at once.
+2. **The same on Windows.** Record the time the probe took.
+3. **Behind a dialog:** open Rhino's Save dialog by hand and call `gh_inspect(action='connection')`: it
+   answers at once and says a human is needed, and later calls keep answering.
+4. **A picture that is not one:** `rhino_scene(action='place_image', path=<a text file named x.png>,
+   replace='true', …)` over an existing picture of the same name is refused with "File is not a recognized
+   image", the old picture is still there, and no layer was created. A `.tga` file is passed to Rhino.
+
+**Hand run 2026-12-23** (Cordyceps 1.5.0+build20261223145418, darwin, by the agent through the bridge):
+- passed: 1 (the probe, sent 2.0 s into a ten-second solve, answered in 0.00 s with `solving: true`; before
+  the fix it took 8.3 s and said `solving: false`; smoke check `solve-busy` passes, the busy refusal included)
+- passed: 4, the refusal and the kept picture (smoke check `image-replace` passes); the `.tga` half was not run
+- not run: 2 (no Windows machine), 3 (no dialog was opened)
