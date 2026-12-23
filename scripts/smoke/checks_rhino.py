@@ -45,7 +45,7 @@ def select(ctx):
     locked = ctx.scene("select", ids=ids[:1])
     ctx.expect(ids[0] in (locked.get("notSelectable") or []), f"a locked object: {locked.raw[:200]}")
     ctx.ok(ctx.scene("layer_set", name=home, locked="false"), "unlock the layer")
-    ctx.ok(ctx.scene("deselect", all="true"), "deselect")
+    ctx.ok(ctx.scene("deselect"), "deselect")  # it takes no arguments
 
 
 @check("nested-layers", "set_layer and place_image create A::B::C; a shared short name is refused", ["008.layers"], needs=["rhino"])
@@ -60,7 +60,8 @@ def nested_layers(ctx):
     middle = f"{b}::{ctx.n('LC')}"
     other = f"{middle}::{leaf}"
     ctx.run.layers += [b, middle, other]
-    picture = os.path.join(ctx.run.workdir, "one.png")
+    # Rhino names the picture's render material after the file, so the tag lets the run remove it.
+    picture = os.path.join(ctx.run.workdir, f"{ctx.n('one')}.png")
     with open(picture, "wb") as file:
         file.write(PNG)
     placed = ctx.ok(ctx.scene("place_image", path=picture, x=0, y=0, z=0, width=1, height=1, layer=other), "place_image")
@@ -119,7 +120,7 @@ def material(ctx):
 @check("image-replace", "a failed place_image replace keeps the old picture", ["007.image"], needs=["rhino"])
 def image_replace(ctx):
     rhino_objects(ctx)  # before anything is made: a model too large to list ends the check here
-    good, bad = (os.path.join(ctx.run.workdir, n) for n in ("good.png", "bad.png"))
+    good, bad = (os.path.join(ctx.run.workdir, f"{ctx.n(n)}.png") for n in ("good", "bad"))
     for path, data in ((good, PNG), (bad, b"this is not a picture")):
         with open(path, "wb") as file:
             file.write(data)

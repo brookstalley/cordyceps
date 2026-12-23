@@ -50,16 +50,16 @@ def wired_script(ctx, type_="C# Script", inputs=("x", "y"), name=None):
 
 
 def runs_with(ctx, id_, name):
-    """The running program's RunScript signature carries the port. get shows that program only when
-    it differs from the stored text; otherwise the stored text is what runs."""
-    got = ctx.ok(ctx.script("get", id=id_), "gh_script get")
-    program = got.get("runningSource") or got["source"]
-    signature = re.search(r"RunScript\s*\(([^)]*)\)", program)
-    if signature:
-        ctx.expect(re.search(rf"\b{re.escape(name)}\b", signature.group(1)), f"the running signature lacks {name}: {signature.group(0)}")
-    else:
-        ctx.look(f"gh_script get shows no RunScript signature, so whether the running program has the port {name} is not "
-                 f"shown: {program[:200]!r}")
+    """The running program has the port: body-only C# has no RunScript signature to read, so the port is
+    used. Code naming a variable the program lacks fails with "The name 'z' does not exist". The code
+    the check had written is put back afterwards."""
+    kept = ctx.ok(ctx.script("get", id=id_), "gh_script get")["source"]
+    ctx.ok(ctx.script("set", id=id_, code=f"a = {name};"), f"set code that uses {name}")
+    ctx.solve()
+    health = ctx.health_of(id_)
+    ctx.expect(f"The name '{name}' does not exist" not in (health.get("message") or ""),
+               f"the running program has no port {name}: {health['status']} {health.get('message')}")
+    ctx.ok(ctx.script("set", id=id_, code=kept), "put the code back")
 
 
 def log_entries(ctx):
@@ -329,15 +329,29 @@ def solve_busy(ctx):
     ctx.expect(probe["grasshopper"]["solving"], f"over_budget, and the probe says nothing is solving: {probe.raw[:300]}")
     ctx.at("012.probe")
     ctx.expect(probe["grasshopper"]["solving"] and probe["grasshopper"]["solving_since"], f"the probe: {probe.raw[:300]}")
+    # What follows needs a solve that is still running. A probe that says none is means either that
+    # the probe was held until the solve ended or that it misreads it; either way the steps below
+    # were not tried, and a second recompute would start a solve of its own rather than meet one.
+    running = bool(probe["grasshopper"]["solving"])
+    held = "the probe reported no solve running, so this was not tried"
     ctx.at("023.3", more=True)
-    ctx.expect(probe["grasshopper"]["solving"] and not probe["rhino"]["modal_inferred"], "a solve reads as a modal dialog")
+    if running:
+        ctx.expect(not probe["rhino"]["modal_inferred"], f"the probe infers a modal dialog while a solve runs: {probe.raw[:300]}")
+    else:
+        ctx.unsure(f"{held}: whether a running solve reads as a modal dialog")
     ctx.at("012.busy", more=True)
-    second = timed(lambda: ctx.doc("recompute"))
-    ctx.refused(second, what="recompute during a solve")
-    ctx.expect(second.get("solving") is True, f"the busy refusal: {second.raw[:200]}")
+    if running:
+        second = timed(lambda: ctx.doc("recompute"))
+        ctx.refused(second, what="recompute during a solve")
+        ctx.expect(second.get("solving") is True, f"the busy refusal: {second.raw[:200]}")
+    else:
+        ctx.unsure(f"{held}: a second recompute during a solve")
     ctx.at("021.15")
-    outline = timed(lambda: ctx.client.call("gh_canvas", "outline"))
-    ctx.expect(outline.get("success") is False and outline.get("solving"), f"outline during a solve: {outline.raw[:200]}")
+    if running:
+        outline = timed(lambda: ctx.client.call("gh_canvas", "outline"))
+        ctx.expect(outline.get("success") is False and outline.get("solving"), f"outline during a solve: {outline.raw[:200]}")
+    else:
+        ctx.unsure(f"{held}: outline during a solve")
 
     ctx.at("012.recovers")
     ctx.need(ctx.run.wait_idle(), "the solve did not end")
