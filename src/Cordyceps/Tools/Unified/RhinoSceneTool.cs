@@ -33,7 +33,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "types: brep, curve, mesh, point, surface, etc.",
                         "limit defaults to 100 (clamped to >= 1); truncated=true only when more matches exist beyond the limit",
-                        "includeHidden defaults to true",
+                        "includeHidden defaults to true: hidden objects and objects on hidden layers are listed with visible=false. includeHidden=false leaves both out",
                         "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
                     }
                 },
@@ -97,7 +97,9 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='layer_set', name='MyLayer', visible='false'",
                     Tips = new[] {
                         "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths",
-                        "A color, visible or locked value that does not parse refuses the call and changes nothing"
+                        "A color, visible or locked value that does not parse refuses the call and changes nothing",
+                        "The reply reads the layer back: modified lists what changed, alreadySet what had that value before, notApplied what Rhino ignored (e.g. hiding or locking the current layer). notApplied makes success:false; what is in modified stays changed",
+                        "Under a hidden or locked parent layer, note says what this layer will be once the parent is shown or unlocked"
                     }
                 },
                 ["layer_delete"] = new ActionInfo
@@ -109,6 +111,9 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='layer_delete', name='MyLayer'",
                     Tips = new[] {
                         "deleteObjects=true deletes objects; false moves them to another layer (reported as movedToLayer)",
+                        "deleteObjects=true with an object on the layer that Rhino would keep (locked, hidden, or on a locked or hidden layer) is refused and changes nothing: up to 50 are in failed, each with the reason",
+                        "Empty child layers go with the layer and are listed in childLayersDeleted. A child layer (at any depth) with objects on it is an error naming it, and nothing is changed: empty or delete the child first",
+                        "success is whether the layer went. An object Rhino refuses while the call runs is in skipped (up to 50) with where it is now, and note counts them",
                         "Deleting the current layer works: another layer is made current first; deleting the only layer fails without changing anything",
                         "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths"
                     }
@@ -150,7 +155,10 @@ namespace Cordyceps.Tools.Unified
                     Description = "Get the combined bounding box of objects",
                     Required = new[] { "ids" },
                     Example = "action='bbox', ids='[\"abc\",\"def\"]'",
-                    Tips = new[] { "Returns min, max, center, and size" }
+                    Tips = new[] {
+                        "Returns min, max, center, and size",
+                        "Ids that name nothing are in notFound, objects without a valid box in failed. Either makes success:false with an error, and the box covers only the objectCount objects measured"
+                    }
                 },
                 ["place_image"] = new ActionInfo
                 {
@@ -165,7 +173,7 @@ namespace Cordyceps.Tools.Unified
                         "width/height are model units along the plane's X/Y; both must be > 0",
                         "rotation is in-plane about Z in degrees (default 0); placement is flat on world-XY",
                         "layer auto-creates if missing; defaults to the current layer",
-                        "replace=true with a 'name' deletes prior same-named objects on the target layer once the new add succeeds (idempotent re-placement); returns 'replaced' count",
+                        "replace=true with a 'name' deletes prior same-named objects on the target layer once the new add succeeds (idempotent re-placement); returns 'replaced' count. An old one Rhino will not delete (locked, hidden, or on such a layer) stays beside the new picture: success is still true, note says how many, notReplaced lists up to 50 ids",
                         "selfIllumination (default true) keeps the picture visible without scene lights",
                         "If layer/name attributes can't be applied after the add, the response includes a 'warning' field and 'layer' names the layer the picture is on"
                     }
@@ -185,9 +193,10 @@ namespace Cordyceps.Tools.Unified
             },
             Notes = new[]
             {
+                "Boolean arguments take true/false, 1/0 or yes/no; anything else is an error naming the argument, and nothing is changed",
                 "Object IDs are GUIDs that can be used across calls",
                 "Use 'layers' to see valid layer names for filtering",
-                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array. success:false with an error when any id is in either list; the others stay changed. A repeated id is acted on once. Calls that name no ids (select by type/layer, hide selected=true, show all=true) succeed, count what they skipped in 'note' and list at most 50 of those ids",
+                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color, bbox) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array. success:false with an error when any id is in either list; the others stay changed. A repeated id is acted on once. Calls that name no ids (select by type/layer, hide selected=true, show all=true) succeed, count what they skipped in 'note' and list at most 50 of those ids",
                 "Document-mutating actions (objects, layers, place_image) run inside one undo record ('Cordyceps <action>'), so a single Ctrl-Z in Rhino reverts the whole action — including bulk operations. Exceptions: action='script' (native Rhino commands create their own undo records) and select/deselect (selection is not undoable)"
             }
         };
@@ -226,9 +235,9 @@ namespace Cordyceps.Tools.Unified
             [Description("Picture height along plane Y, model units, >0 (place_image)")] double height = double.NaN,
             [Description("In-plane rotation about Z in degrees (place_image, default 0)")] double rotation = 0,
             [Description("Replace existing same-named objects on the target layer (place_image, true/false)")] string replace = null,
-            [Description("Picture is self-lit, visible without scene lights (place_image, default true)")] string selfIllumination = null,
-            [Description("Embed the bitmap in the .3dm vs link to the file (place_image, default false)")] string embedBitmap = null,
-            [Description("Mesh-backed vs surface-backed picture (place_image, default false)")] string asMesh = null)
+            [Description("Picture is self-lit, visible without scene lights (place_image, true/false, default true)")] string selfIllumination = null,
+            [Description("Embed the bitmap in the .3dm vs link to the file (place_image, true/false, default false)")] string embedBitmap = null,
+            [Description("Mesh-backed vs surface-backed picture (place_image, true/false, default false)")] string asMesh = null)
         {
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
@@ -268,17 +277,21 @@ namespace Cordyceps.Tools.Unified
             if (validationError != null)
                 return validationError;
 
-            // Parse optional parameters with defaults
-            bool selectedBool = ToolHelpers.ParseBool(selected, false);
-            bool includeHiddenBool = ToolHelpers.ParseBool(includeHidden, true);
-            bool addBool = ToolHelpers.ParseBool(add, false);
-            bool allBool = ToolHelpers.ParseBool(all, false);
-            bool visibleBool = ToolHelpers.ParseBool(visible, true);
-            bool deleteObjectsBool = ToolHelpers.ParseBool(deleteObjects, false);
-            bool replaceBool = ToolHelpers.ParseBool(replace, false);
-            bool selfIlluminationBool = ToolHelpers.ParseBool(selfIllumination, true);
-            bool embedBitmapBool = ToolHelpers.ParseBool(embedBitmap, false);
-            bool asMeshBool = ToolHelpers.ParseBool(asMesh, false);
+            // Every boolean is read before anything runs, so one that cannot be read refuses the call.
+            var flags = new BoolArguments();
+            bool selectedBool = flags.Read("selected", selected) ?? false;
+            bool includeHiddenBool = flags.Read("includeHidden", includeHidden) ?? true;
+            bool addBool = flags.Read("add", add) ?? false;
+            bool allBool = flags.Read("all", all) ?? false;
+            bool visibleBool = flags.Read("visible", visible) ?? true;
+            flags.Read("locked", locked); // layer_set tells "not given" from false itself
+            bool deleteObjectsBool = flags.Read("deleteObjects", deleteObjects) ?? false;
+            bool replaceBool = flags.Read("replace", replace) ?? false;
+            bool selfIlluminationBool = flags.Read("selfIllumination", selfIllumination) ?? true;
+            bool embedBitmapBool = flags.Read("embedBitmap", embedBitmap) ?? false;
+            bool asMeshBool = flags.Read("asMesh", asMesh) ?? false;
+            if (flags.Error != null)
+                return ToolHelpers.ErrorResponse(flags.Error);
 
             return action.ToLowerInvariant() switch
             {
@@ -317,7 +330,9 @@ namespace Cordyceps.Tools.Unified
                 var typeFilter = ParseObjectType(type);
                 var layerFilter = string.IsNullOrEmpty(layer) ? null : GetLayerFilterIndices(doc, layer);
 
-                foreach (var obj in doc.Objects)
+                // The hidden enumeration also returns objects on hidden layers, so includeHidden=false
+                // keeps to the default one, which returns neither.
+                foreach (var obj in includeHidden ? ObjectsIncludingHidden(doc) : doc.Objects)
                 {
                     if (obj.IsDeleted) continue;
 
@@ -346,7 +361,9 @@ namespace Cordyceps.Tools.Unified
                         type = obj.ObjectType.ToString(),
                         layer = doc.Layers[obj.Attributes.LayerIndex].Name,
                         name = obj.Attributes.Name ?? "",
-                        visible = !obj.IsHidden,
+                        // IsHidden is documented as the object's own mode, which says nothing of a
+                        // hidden layer, so Rhino's overall answer is asked for too.
+                        visible = !obj.IsHidden && obj.Visible,
                         selected = obj.IsSelected(true) > 0,
                         bbox = bbox.IsValid ? new { minX = bbox.Min.X, minY = bbox.Min.Y, minZ = bbox.Min.Z, maxX = bbox.Max.X, maxY = bbox.Max.Y, maxZ = bbox.Max.Z } : null
                     });
@@ -530,10 +547,11 @@ namespace Cordyceps.Tools.Unified
         }
 
         /// <summary>
-        /// The object an id names, or null. A deleted object stays in the table for undo; to a
-        /// caller it no longer exists.
+        /// The object an id names, or null. Rhino keeps a deleted object for undo; to a caller it no
+        /// longer exists. <c>FindId</c> is documented not to find one, and the check here holds that
+        /// for every host version.
         /// </summary>
-        private static RhinoObject FindLive(RhinoDoc doc, Guid id)
+        internal static RhinoObject FindLive(RhinoDoc doc, Guid id)
         {
             var obj = doc.Objects.FindId(id);
             return obj == null || obj.IsDeleted ? null : obj;
@@ -545,6 +563,13 @@ namespace Cordyceps.Tools.Unified
         /// </summary>
         private static IEnumerable<RhinoObject> ObjectsIncludingHidden(RhinoDoc doc) =>
             doc.Objects.GetObjectList(new ObjectEnumeratorSettings { HiddenObjects = true });
+
+        /// <summary>Change each of these objects, found by a filter, and record what Rhino answered.</summary>
+        private static void ChangeEach(BulkOutcome outcome, IEnumerable<RhinoObject> objects, Func<RhinoObject, bool> change)
+        {
+            var byId = objects.GroupBy(obj => obj.Id).ToDictionary(group => group.Key, group => group.First());
+            outcome.Apply(byId.Keys, id => BulkOutcome.Changed(change(byId[id])));
+        }
 
         private static void ModifyEach(RhinoDoc doc, BulkOutcome outcome, IEnumerable<Guid> ids, Action<ObjectAttributes> change)
         {
@@ -571,38 +596,43 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var bbox = BoundingBox.Empty;
-                int foundCount = 0;
+                if (guids.Count == 0)
+                    return ToolHelpers.ErrorResponse("bbox needs at least one id");
 
-                foreach (var guid in guids)
-                {
-                    var obj = doc.Objects.FindId(guid);
-                    if (obj?.Geometry == null) continue;
-
-                    var objBbox = obj.Geometry.GetBoundingBox(true);
-                    if (objBbox.IsValid)
-                    {
-                        bbox.Union(objBbox);
-                        foundCount++;
-                    }
-                }
-
-                if (foundCount == 0 || !bbox.IsValid)
-                    return ToolHelpers.ErrorResponse("No valid objects found for bounding box calculation");
-
+                var outcome = Measure(doc, BulkAction.Bbox, guids, out var bbox);
                 var center = bbox.Center;
                 var size = bbox.Max - bbox.Min;
 
-                return JsonConvert.SerializeObject(new
+                return outcome.Reply(result: new
                 {
-                    success = true,
-                    objectCount = foundCount,
                     min = new { x = bbox.Min.X, y = bbox.Min.Y, z = bbox.Min.Z },
                     max = new { x = bbox.Max.X, y = bbox.Max.Y, z = bbox.Max.Z },
                     center = new { x = center.X, y = center.Y, z = center.Z },
                     size = new { x = size.X, y = size.Y, z = size.Z }
                 });
             });
+        }
+
+        /// <summary>The box around the objects these ids name, and which of them it does not cover.</summary>
+        internal static BulkOutcome Measure(RhinoDoc doc, BulkAction action, IEnumerable<Guid> ids, out BoundingBox box)
+        {
+            var union = BoundingBox.Empty;
+            var outcome = new BulkOutcome(action);
+            outcome.Apply(ids, id =>
+            {
+                var obj = FindLive(doc, id);
+                if (obj == null)
+                    return BulkStep.Missing;
+
+                var objBox = obj.Geometry?.GetBoundingBox(true) ?? BoundingBox.Unset;
+                if (!objBox.IsValid)
+                    return BulkStep.Refused;
+
+                union.Union(objBox);
+                return BulkStep.Done;
+            });
+            box = union;
+            return outcome;
         }
 
         // Layer actions (ActionLayers, ActionLayerCreate, ActionLayerSet, ActionLayerDelete)

@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Grasshopper;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
@@ -29,7 +31,7 @@ namespace Cordyceps.Tools.Unified
 
                 var doc = canvas.Document;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper document");
+                    return ToolHelpers.ErrorResponse(DocumentRefusal.NoDocument);
 
                 var actualPath = path ?? GetTempImagePath("canvas", ".png");
 
@@ -41,9 +43,11 @@ namespace Cordyceps.Tools.Unified
                         return ToolHelpers.ErrorResponse("Unsupported format. Use .png, .jpg, .bmp");
 
                     Bitmap bitmap;
+                    var unread = new UnreadObjects();
                     if (fit && doc.ObjectCount > 0)
                     {
-                        var bounds = GetContentBounds(doc, padding);
+                        var bounds = LayoutView.Extent(ToolHelpers.PlacedObjects(doc, unread, includeGroups: true), padding, unread);
+                        ToolHelpers.LogReadFailures(unread.Failures);
                         bitmap = bounds.HasValue ? CaptureCanvasRegion(canvas, bounds.Value) : canvas.GetCanvasScreenBuffer(GH_CanvasMode.Export);
                     }
                     else
@@ -67,7 +71,16 @@ namespace Cordyceps.Tools.Unified
                             return ToolHelpers.ErrorResponse(movedError);
 
                         bitmap.Save(actualPath, format);
-                        var result = new { success = true, filePath = actualPath, width = bitmap.Width, height = bitmap.Height, hint = "Use Read tool to view image" };
+                        var result = new Dictionary<string, object>
+                        {
+                            ["success"] = true,
+                            ["filePath"] = actualPath,
+                            ["width"] = bitmap.Width,
+                            ["height"] = bitmap.Height,
+                            ["hint"] = "Use Read tool to view image"
+                        };
+                        var unreadText = unread.Text("the picture may leave them out", inStatus: false);
+                        if (unreadText != null) result["unread"] = unreadText;
                         return JsonConvert.SerializeObject(result);
                     }
                     finally
@@ -254,27 +267,6 @@ namespace Cordyceps.Tools.Unified
         #endregion
 
         #region Capture Helper Methods
-
-        private RectangleF? GetContentBounds(GH_Document doc, int padding)
-        {
-            var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
-            bool hasContent = false;
-
-            // Use GetActiveObjects to filter out phantom/orphaned objects
-            foreach (var obj in ToolHelpers.GetActiveObjects(doc, infraIds))
-            {
-                hasContent = true;
-                var b = obj.Attributes.Bounds;
-                minX = Math.Min(minX, b.Left);
-                minY = Math.Min(minY, b.Top);
-                maxX = Math.Max(maxX, b.Right);
-                maxY = Math.Max(maxY, b.Bottom);
-            }
-
-            if (!hasContent) return null;
-            return new RectangleF(minX - padding, minY - padding, (maxX - minX) + padding * 2, (maxY - minY) + padding * 2);
-        }
 
         // Pumps window messages while the canvas repaints, so a tab click can change the focused
         // document in here: callers ask the pin again before using the image.

@@ -144,6 +144,21 @@ namespace Cordyceps.Core
                 .ToList();
         }
 
+        /// <summary>
+        /// For <c>moves</c>: an entry that is not an object names nothing, so looking its id up can only
+        /// say that an id is missing. Its own error is the outcome instead, with no code, as a
+        /// malformed entry of <c>connections</c> has none.
+        /// </summary>
+        public static IReadOnlyList<IdOutcome> RefuseMalformed(IReadOnlyList<IdOutcome> outcomes, IReadOnlyList<MoveEntry> entries)
+        {
+            if (entries == null) throw new ArgumentNullException(nameof(entries));
+            return (outcomes ?? Array.Empty<IdOutcome>())
+                .Select(o => entries[o.Index].IsObject
+                    ? o
+                    : new IdOutcome(o.Index, o.Text, null, LookupError.Plain(entries[o.Index].Error), null))
+                .ToList();
+        }
+
         /// <summary>The ids to act on, in the caller's order, each once.</summary>
         public static IReadOnlyList<Guid> DistinctIds(IReadOnlyList<IdOutcome> outcomes) =>
             (outcomes ?? Array.Empty<IdOutcome>()).Where(o => o.ActOn).Select(o => o.Id.Value).ToList();

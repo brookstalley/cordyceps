@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 
 namespace Cordyceps.Core
@@ -291,16 +293,18 @@ namespace Cordyceps.Core
         private readonly Func<DateTime> _clock;
         private readonly TimeSpan _staleAfter;
 
-        private readonly ConcurrentDictionary<Guid, DocumentSolve> _solving =
-            new ConcurrentDictionary<Guid, DocumentSolve>();
+        /// <summary>
+        /// A document's running solve and its last finished one, either null. One immutable value,
+        /// swapped whole, because a waiter's answer depends on both: read apart, a solve ending
+        /// between the reads leaves the previous solve's record beside "not solving", and the
+        /// waiter takes that solve's outcome for its own.
+        /// </summary>
+        private sealed record DocumentSolves(DocumentSolve Running, SolveRecord Last);
 
-        // The last finished solve per document. Kept apart from _solving because it must outlive
-        // the solve it describes: the waiter, outline and tree read it after the solve has ended.
-        private readonly ConcurrentDictionary<Guid, SolveRecord> _lastSolve =
-            new ConcurrentDictionary<Guid, SolveRecord>();
+        private readonly ConcurrentDictionary<Guid, DocumentSolves> _documents;
 
-        // Serialises the begin/end/forget writes, which read a document's depth and write it back.
-        // Readers never take it: they read the dictionaries, whose entries are immutable.
+        // Serialises the begin/end/ticket/forget writes, which read a document's entry and write it
+        // back. Readers never take it: one lookup gives them a whole entry.
         private readonly object _solveWriteGate = new object();
 
         // 0 means "never stamped". Written by the UI thread, read by HTTP worker threads.
@@ -341,8 +345,15 @@ namespace Cordyceps.Core
                 Interlocked.Exchange(ref _uiWorkDepth, 0);
         }
 
-        public SolverState(Func<DateTime> clock = null, TimeSpan? heartbeatStaleAfter = null)
+        /// <param name="clock">Defaults to the wall clock.</param>
+        /// <param name="heartbeatStaleAfter">Defaults to <see cref="DefaultHeartbeatStaleAfter"/>.</param>
+        /// <param name="documentIds">
+        /// How document ids are compared. The host leaves it out. Every access to the shared state
+        /// goes through it, so a test can step in there as another thread would.
+        /// </param>
+        public SolverState(Func<DateTime> clock = null, TimeSpan? heartbeatStaleAfter = null, IEqualityComparer<Guid> documentIds = null)
         {
+            _documents = new ConcurrentDictionary<Guid, DocumentSolves>(documentIds ?? EqualityComparer<Guid>.Default);
             _clock = clock ?? (() => DateTime.UtcNow);
             _staleAfter = heartbeatStaleAfter ?? DefaultHeartbeatStaleAfter;
         }
@@ -364,10 +375,15 @@ namespace Cordyceps.Core
         public ActiveDocumentRef ActiveDocument => Volatile.Read(ref _activeDocument);
 
         /// <summary>True when any open document is mid-solution.</summary>
-        public bool AnySolving => !_solving.IsEmpty;
+        public bool AnySolving => ActiveSolve != null;
 
         /// <summary>True when the named document is mid-solution.</summary>
-        public bool IsSolving(Guid documentId) => _solving.ContainsKey(documentId);
+        public bool IsSolving(Guid documentId) => Of(documentId).Running != null;
+
+        private static readonly DocumentSolves Nothing = new DocumentSolves(null, null);
+
+        // One lookup, so what it returns was true at one moment.
+        private DocumentSolves Of(Guid documentId) => _documents.TryGetValue(documentId, out var solves) ? solves : Nothing;
 
         /// <summary>
         /// The solve to report when several documents are solving: the one that started first,
@@ -378,9 +394,10 @@ namespace Cordyceps.Core
             get
             {
                 DocumentSolve earliest = null;
-                foreach (var solve in _solving.Values)
+                foreach (var entry in _documents)
                 {
-                    if (earliest == null || solve.StartedUtc < earliest.StartedUtc)
+                    var solve = entry.Value.Running;
+                    if (solve != null && (earliest == null || solve.StartedUtc < earliest.StartedUtc))
                         earliest = solve;
                 }
                 return earliest;
@@ -388,7 +405,7 @@ namespace Cordyceps.Core
         }
 
         /// <summary>Number of documents currently mid-solution.</summary>
-        public int SolvingCount => _solving.Count;
+        public int SolvingCount => _documents.Count(entry => entry.Value.Running != null);
 
         /// <summary>
         /// Record that <paramref name="documentId"/> began solving. A start while that document is
@@ -401,9 +418,14 @@ namespace Cordyceps.Core
             var started = _clock();
             lock (_solveWriteGate)
             {
-                _solving[documentId] = _solving.TryGetValue(documentId, out var existing)
-                    ? new DocumentSolve(documentId, documentName ?? existing.DocumentName, existing.StartedUtc, existing.Depth + 1)
-                    : new DocumentSolve(documentId, documentName, started);
+                var solves = Of(documentId);
+                var existing = solves.Running;
+                _documents[documentId] = solves with
+                {
+                    Running = existing != null
+                        ? new DocumentSolve(documentId, documentName ?? existing.DocumentName, existing.StartedUtc, existing.Depth + 1)
+                        : new DocumentSolve(documentId, documentName, started)
+                };
             }
         }
 
@@ -428,20 +450,11 @@ namespace Cordyceps.Core
         {
             lock (_solveWriteGate)
             {
-                if (_solving.TryGetValue(documentId, out var open) && open.Depth > 1)
-                {
-                    _solving[documentId] = new DocumentSolve(documentId, open.DocumentName, open.StartedUtc, open.Depth - 1);
-                    return;
-                }
-
-                // Clear "solving" before publishing the new generation, the reverse of the order
-                // Observe reads them in: a waiter that sees the new generation and then reads "not
-                // solving" is looking at a finished solve, never at the gap between the two writes.
-                _solving.TryRemove(documentId, out _);
-                _lastSolve.AddOrUpdate(
-                    documentId,
-                    _ => new SolveRecord(1, span, aborted),
-                    (_, existing) => new SolveRecord(existing.Generation + 1, span, aborted));
+                var solves = Of(documentId);
+                var open = solves.Running;
+                _documents[documentId] = open != null && open.Depth > 1
+                    ? solves with { Running = new DocumentSolve(documentId, open.DocumentName, open.StartedUtc, open.Depth - 1) }
+                    : new DocumentSolves(null, new SolveRecord((solves.Last?.Generation ?? 0) + 1, span, aborted));
             }
         }
 
@@ -449,8 +462,7 @@ namespace Cordyceps.Core
         /// The last solve <paramref name="documentId"/> finished, or <c>null</c> when none has been
         /// recorded or the document was forgotten.
         /// </summary>
-        public SolveRecord LastSolve(Guid documentId)
-            => _lastSolve.TryGetValue(documentId, out var record) ? record : null;
+        public SolveRecord LastSolve(Guid documentId) => Of(documentId).Last;
 
         /// <summary>
         /// True when the last solve recorded for <paramref name="documentId"/> was aborted. The one
@@ -474,22 +486,24 @@ namespace Cordyceps.Core
         {
             lock (_solveWriteGate)
             {
-                var record = _lastSolve.GetOrAdd(documentId, _ => new SolveRecord(0, null, false));
-                var generation = IsSolving(documentId) ? record.Generation + 1 : record.Generation;
-                return new SolveTicket(documentId, generation);
+                var solves = Of(documentId);
+                var last = solves.Last ?? new SolveRecord(0, null, false);
+                if (solves.Last == null) _documents[documentId] = solves with { Last = last };
+                return new SolveTicket(documentId, solves.Running != null ? last.Generation + 1 : last.Generation);
             }
         }
 
         /// <summary>
-        /// One reading of <paramref name="documentId"/> for a waiter, without a lock. The record is
-        /// read before the solving flag, the reverse of the order <see cref="EndSolution"/> writes
-        /// them, so a new generation seen with "not solving" belongs to a finished solve.
+        /// One reading of <paramref name="documentId"/> for a waiter, without a lock. The record and
+        /// the solving flag come from one lookup, so they were true together: "not solving" always
+        /// comes with the record of the solve that has just ended.
         /// </summary>
         public SolveObservation Observe(Guid documentId)
         {
-            var record = LastSolve(documentId);
-            if (record == null) return SolveObservation.Untracked;
-            return new SolveObservation(true, record, IsSolving(documentId));
+            var solves = Of(documentId);
+            return solves.Last == null
+                ? SolveObservation.Untracked
+                : new SolveObservation(true, solves.Last, solves.Running != null);
         }
 
         /// <summary>
@@ -501,10 +515,7 @@ namespace Cordyceps.Core
         public void ForgetDocument(Guid documentId)
         {
             lock (_solveWriteGate)
-            {
-                _solving.TryRemove(documentId, out _);
-                _lastSolve.TryRemove(documentId, out _);
-            }
+                _documents.TryRemove(documentId, out _);
             var active = Volatile.Read(ref _activeDocument);
             if (active != null && active.DocumentId == documentId)
                 Volatile.Write(ref _activeDocument, null);
@@ -631,8 +642,8 @@ namespace Cordyceps.Core
                 SolvingSince = solve?.StartedUtc,
                 // The solving document stands in for the focused one only before the first
                 // heartbeat, so the name is never blank when something is known.
-                DocumentName = active?.DocumentName ?? solve?.DocumentName,
-                DocumentId = active?.DocumentId ?? solve?.DocumentId,
+                DocumentName = active?.DocumentName ?? (lastHeartbeat == null ? solve?.DocumentName : null),
+                DocumentId = active?.DocumentId ?? (lastHeartbeat == null ? solve?.DocumentId : null),
                 DocumentPath = active?.DocumentPath,
                 SolvingDocumentName = solve?.DocumentName,
                 SolvingDocumentId = solve?.DocumentId,

@@ -148,7 +148,8 @@ The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.
 `.prawduct/operator-verification.md`, because parallel pull requests that append to them collide; it
 applies the text below in one records commit after the wave.
 
-**CHANGELOG, under Added:**
+**CHANGELOG, under Added.** Superseded: apply the sweep bullet held in
+`.prawduct/artifacts/build-plan-sweep-followups.md` instead of this one.
 
 - **`gh_document(action='sweep')`: try several values of one control in one call** - Sets a slider, toggle, value list, panel or Expression component to each of up to 50 `values`, solves, and returns one row per value with the solve's outcome and the outputs named in `read`. The control is then put back to what it held, however the sweep ended, and `restore.state` says so (`restored`, `pending`, `not_restored`, `not_needed`). `timeout` (1-300 s, default 30) covers the whole sweep; values there was no time for are listed in `notRun`. An aborted or over-budget solve, a change of tab or any canvas edit made meanwhile stops the sweep, and `stopped` says why; a value someone else set on the control is kept. Rhino and other calls keep working between values. When a script, a cluster, a component that is not Grasshopper's own, or one that writes files or Rhino objects is wired downstream, the sweep is refused and names them, unless `allowSideEffects=true`. The check follows wires only; the action's help lists what it cannot see. A sweep records no undo step (#97)
 

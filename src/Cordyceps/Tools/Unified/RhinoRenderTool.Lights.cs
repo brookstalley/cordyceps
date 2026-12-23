@@ -174,7 +174,7 @@ namespace Cordyceps.Tools.Unified
             });
         }
 
-        private string ActionLightSet(string ids, string location, string target, string color, double intensity, double spotAngle, string enabled)
+        private string ActionLightSet(string ids, string location, string target, string color, double intensity, double spotAngle, bool? enabled)
         {
             return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "light_set", () =>
             {
@@ -203,13 +203,9 @@ namespace Cordyceps.Tools.Unified
                 if (!double.IsNaN(spotAngle) && (spotAngle <= 0 || spotAngle > 90))
                     return ToolHelpers.ErrorResponse($"Invalid spotAngle: {spotAngle} (must be > 0 and <= 90 degrees)");
 
-                bool enabledVal = false;
-                if (!string.IsNullOrEmpty(enabled) && !ToolHelpers.TryParseBool(enabled, out enabledVal))
-                    return ToolHelpers.ErrorResponse($"Invalid enabled: '{enabled}' (expected true/false, 1/0, or yes/no)");
-
                 bool anyProperty = !string.IsNullOrEmpty(location) || !string.IsNullOrEmpty(target) ||
                                    !string.IsNullOrEmpty(color) || !double.IsNaN(intensity) ||
-                                   !double.IsNaN(spotAngle) || !string.IsNullOrEmpty(enabled);
+                                   !double.IsNaN(spotAngle) || enabled.HasValue;
                 if (!anyProperty)
                     return ToolHelpers.ErrorResponse("light_set requires at least one property to change: location, target, color, intensity, spotAngle, enabled");
 
@@ -255,9 +251,9 @@ namespace Cordyceps.Tools.Unified
                         applied.Add("spotAngle");
                     }
 
-                    if (!string.IsNullOrEmpty(enabled))
+                    if (enabled.HasValue)
                     {
-                        light.IsEnabled = enabledVal;
+                        light.IsEnabled = enabled.Value;
                         applied.Add("enabled");
                     }
 

@@ -128,7 +128,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "nickname" },
                     Optional = new[] { "exact" },
                     Example = "action='find', nickname='Circle'",
-                    Tips = new[] { "Matches default nicknames too (e.g. 'Circle', 'Slider') — no need to rename components to make them findable; prefer tracking the id returned from add", "unread appears only when some objects threw while being read, and names them: one whose nickname threw is not among the matches but may carry it, and a match has null for what it did not give" }
+                    Tips = new[] { "Matches default nicknames too (e.g. 'Circle', 'Slider') — no need to rename components to make them findable; prefer tracking the id returned from add", "unread appears only when some objects threw while being read, and names them: one whose nickname threw is not among the matches but may carry it, and a match has null for what it did not give. It also names objects that were not searched because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never searched, and the reply does not mention them" }
                 },
                 ["search"] = new ActionInfo
                 {
@@ -145,7 +145,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "List components currently on the canvas",
                     Optional = new[] { "category", "typeFilter", "group" },
                     Example = "action='list' OR action='list', category='Curve' OR action='list', typeFilter='Number Slider'",
-                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter" }
+                    Tips = new[] { "group= takes the group's exact name (case-sensitive, never a substring), its GUID, or an 8+ hex GUID prefix; a name two groups share is an error listing both ids", "An object that threw while being read is listed with null for what it did not give, and named in unread, which appears only then. When what a category or typeFilter compares is what it did not give, it is listed whatever the filter. unread also names objects that are not listed because the document holds them but does not show them, which an undo can leave behind", "Cordyceps's own component, the objects wired to it and the groups that list any of them are never listed, and the reply does not mention them", "category= compares the category the reply prints, ignoring case" }
                 },
                 // A method call, not a static field: static initialisers in different partial
                 // files have no defined order, so a field there could still be null here.
@@ -169,7 +169,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "validate",
                     Description = "Check canvas for overlaps and spacing issues",
-                    Example = "action='validate'"
+                    Example = "action='validate'",
+                    Tips = new[] { "unread appears only when some objects threw when asked for their bounds, or for a name this reply prints, and names them. One whose bounds threw was not compared; then isClean is null, not true, unless another overlap was found. null means not known, which is not the same as clean" }
                 },
                 ["constant"] = new ActionInfo
                 {
@@ -187,7 +188,7 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "id" },
                     Optional = new[] { "layer", "name" },
                     Example = "action='bake', id='abc-123', layer='Baked'",
-                    Tips = new[] { "Creates permanent Rhino objects from component output", "Specify layer to organize baked geometry", "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake" }
+                    Tips = new[] { "Creates permanent Rhino objects from component output", "Specify layer to organize baked geometry; it is created if it does not exist. Without it, objects go on the document's current layer. The reply's layer is the full path of the one used", "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake" }
                 },
                 ["zoom"] = new ActionInfo
                 {
@@ -195,7 +196,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "Zoom canvas to fit all components or a specific component",
                     Optional = new[] { "id", "padding" },
                     Example = "action='zoom' OR action='zoom', id='abc-123', padding=100",
-                    Tips = new[] { "No id = zoom to fit all components", "padding adds margin around content (default 50)" }
+                    Tips = new[] { "No id = zoom to fit all components", "padding adds margin around content (default 50)", "An object that threw when asked for its position does not stop the zoom: unread names it, and the view may leave it out" }
                 },
                 ["view"] = new ActionInfo
                 {
@@ -220,7 +221,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "valueType is slider, panel, toggle, value_list or expression; it is unknown, with a null value, for anything else",
                         "For an Expression component, value is its formula, e.g. '-x*2'. One typed in Grasshopper's editor can hold display symbols such as ≤ for <=; set accepts them as they are",
-                        "For a slider that has its own expression, value is that expression's result, not the number set gives it"
+                        "For a slider that has its own expression, value is that expression's result, which is what it outputs; expression is the formula and sliderValue the number it is set to (its x, which set and config change). Read, set or clear the formula with action='modifier'"
                     }
                 },
                 ["set"] = new ActionInfo
@@ -248,8 +249,8 @@ namespace Cordyceps.Tools.Unified
                         "For value lists, items is required: items='[{\"name\":\"A\",\"value\":\"0\"}]'. It must be a non-empty array of objects with only the keys name and value (a missing one defaults to 'Item' / '0'); one bad item refuses the whole list before the list is touched",
                         "A value list keeps its selection by item name where that item still exists; otherwise item 0 is selected",
                         "Refused before anything is applied: a non-numeric 'value' or one outside the range the call leaves the slider with ('Value V out of range [min, max]', parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
-                        "The reply reads min, max, value and decimals back from the slider, which fits them to each other: with decimals=0 a max of 9.6 becomes 10, and a value outside a new range moves to its nearest bound. When the slider holds a different number from the value you passed (it rounds to its decimals, or to a whole, even or odd number if that is its slider type), the reply adds requested and note",
-                        "Settings equal to the current ones record nothing; a call that changes nothing returns no undo"
+                        "The reply reads min, max, value and decimals back from the slider, which fits them to each other: with decimals=0 a max of 9.6 becomes 10, and a value outside a new range moves to its nearest bound. When the slider holds a different number from the value you passed (it rounds to its decimals, or to a whole, even or odd number if that is its slider type), the reply adds requested and note. For a slider that has its own expression, value is its result, and the reply adds expression and sliderValue, as get does",
+                        "Settings equal to the current ones, or that the slider rounds to them, record nothing; a call that changes nothing returns no undo"
                     }
                 },
                 ["preview"] = new ActionInfo
@@ -373,7 +374,7 @@ namespace Cordyceps.Tools.Unified
                         "Omit mapping/simplify/reverse/expression to READ the current state; each one you pass is applied, the rest are left unchanged",
                         "mapping: 'none', 'flatten', or 'graft' (Grasshopper's DataMapping)",
                         "simplify/reverse: true or false",
-                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only Number, Integer, Point, Vector and Complex params have one; on any other type a formula is refused and '' does nothing, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
+                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only " + DataModifiers.ExpressionTypes + " params have one; on any other type a formula is refused and '' does nothing, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
                         "An Expression component's own formula is not a modifier: read and set it with action='get' and action='set'",
                         "param: the port's exact name or nickname (case ignored only when that leaves one match), or its 0-based index; not needed for a free-floating parameter. Partial names are refused with suggestions.",
                         "side: 'input' or 'output' (default: 'input')",
@@ -420,7 +421,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Result limit for search")] int limit = 50,
             [Description("Exact match for find")] bool exact = false,
             [Description("Value to set (for an Expression component, its formula)")] string value = null,
-            [Description("Layer name for bake")] string layer = null,
+            [Description("Layer for bake (default: the current layer)")] string layer = null,
             [Description("Object name for bake/group")] string name = null,
             [Description("Padding for zoom (default 50)")] int padding = 50,
             [Description("Center X for view")] double centerX = double.NaN,
@@ -446,7 +447,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Data mapping for 'modifier': 'none', 'flatten', or 'graft'")] string mapping = null,
             [Description("Simplify state for 'modifier': true or false")] string simplify = null,
             [Description("Reverse state for 'modifier': true or false")] string reverse = null,
-            [Description("Expression for 'modifier', a formula of x such as 'x*2'; '' clears it (Number, Integer, Point, Vector and Complex ports)")] string expression = null,
+            [Description("Expression for 'modifier', a formula of x such as 'x*2'; '' clears it (" + DataModifiers.ExpressionTypes + " params)")] string expression = null,
             // Outline params
             [Description("Wires each way for outline id= (1-10, default 2)")] int depth = 0,
             // Batch params
@@ -529,7 +530,7 @@ namespace Cordyceps.Tools.Unified
                 || string.Equals(action, "enable", StringComparison.OrdinalIgnoreCase))
             {
                 if (!ToolHelpers.TryParseBool(enabled, out enabledBool))
-                    return ToolHelpers.ErrorResponse($"Invalid 'enabled' value: '{enabled}'. Use true/false, 1/0, or yes/no.");
+                    return ToolHelpers.ErrorResponse(BoolArguments.Unreadable("enabled", enabled));
             }
 
             // Dispatch to action handler
@@ -797,8 +798,8 @@ namespace Cordyceps.Tools.Unified
                 if (!string.IsNullOrEmpty(moves))
                 {
                     // Names stay text (a nickname can look like a date); see Core/BulkEntries.
-                    if (!BulkEntries.TryParseMoves(moves, out entries, out error))
-                        return ToolHelpers.ErrorResponse(error);
+                    if (!BulkEntries.TryParseMoves(moves, out entries, out var movesError))
+                        return ToolHelpers.ErrorResponse(movesError);
                 }
                 else if (!string.IsNullOrEmpty(id) && !double.IsNaN(x) && !double.IsNaN(y))
                 {
@@ -818,7 +819,7 @@ namespace Cordyceps.Tools.Unified
                 var outcomes = ToolHelpers.ResolveIds(lookup, entries.Select(e => e.Id).ToList(), acceptGroups: true, ResolveIntent.Ordinary, out var resolved);
 
                 var pending = new List<(IGH_DocumentObject Obj, PointF Pivot)>();
-                var report = IdBatch.ReportMoves(outcomes, outcome =>
+                var report = IdBatch.ReportMoves(IdBatch.RefuseMalformed(outcomes, entries), outcome =>
                 {
                     var entry = entries[outcome.Index];
                     if (entry.Error != null)
@@ -997,40 +998,11 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
-                var overlaps = new List<object>();
-                var suggestions = new List<string>();
-                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                // Use GetActiveObjects to filter out phantom/orphaned objects
-                var components = ToolHelpers.GetActiveObjects(doc, infraIds).Where(c => !(c is GH_Group)).ToList();
-
-                for (int i = 0; i < components.Count; i++)
-                {
-                    for (int j = i + 1; j < components.Count; j++)
-                    {
-                        var bounds1 = components[i].Attributes.Bounds;
-                        var bounds2 = components[j].Attributes.Bounds;
-
-                        if (bounds1.IntersectsWith(bounds2))
-                        {
-                            overlaps.Add(new
-                            {
-                                component1 = new { id = components[i].InstanceGuid.ToString(), name = components[i].NickName ?? components[i].Name },
-                                component2 = new { id = components[j].InstanceGuid.ToString(), name = components[j].NickName ?? components[j].Name }
-                            });
-                            suggestions.Add($"'{components[i].NickName ?? components[i].Name}' overlaps with '{components[j].NickName ?? components[j].Name}'");
-                        }
-                    }
-                }
-
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    componentCount = components.Count,
-                    overlapCount = overlaps.Count,
-                    overlaps,
-                    suggestions,
-                    isClean = overlaps.Count == 0
-                });
+                var unread = new UnreadObjects();
+                var placed = ToolHelpers.PlacedObjects(doc, unread, includeGroups: false);
+                var reply = LayoutView.ValidateReply(placed, unread);
+                ToolHelpers.LogReadFailures(unread.Failures);
+                return reply.ToString(Formatting.None);
             });
         }
 
@@ -1085,14 +1057,16 @@ namespace Cordyceps.Tools.Unified
                 if (rhinoDoc == null)
                     return ToolHelpers.ErrorResponse("No active Rhino document");
 
-                // Find or create layer
-                int layerIndex = 0;
+                // Find or create the layer; with none named, the current one, where Rhino puts any new object.
+                int layerIndex = rhinoDoc.Layers.CurrentLayerIndex;
                 if (!string.IsNullOrEmpty(layer))
                 {
                     layerIndex = rhinoDoc.Layers.FindByFullPath(layer, -1);
                     if (layerIndex < 0)
                     {
                         layerIndex = rhinoDoc.Layers.Add(layer, System.Drawing.Color.Black);
+                        if (layerIndex < 0)
+                            return ToolHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create', name='...'), one level at a time with parent='...' when it is nested, then bake again.");
                     }
                 }
 
@@ -1153,7 +1127,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     success = true,
                     bakedCount = bakedIds.Count,
-                    layer = layer ?? "Default",
+                    layer = rhinoDoc.Layers[layerIndex].FullPath,
                     objectIds = bakedIds
                 });
             }));
@@ -1168,9 +1142,10 @@ namespace Cordyceps.Tools.Unified
 
                 var doc = canvas.Document;
                 if (doc == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper document");
+                    return ToolHelpers.ErrorResponse(DocumentRefusal.NoDocument);
 
                 RectangleF bounds;
+                var unread = new UnreadObjects();
 
                 if (!string.IsNullOrEmpty(id))
                 {
@@ -1184,28 +1159,11 @@ namespace Cordyceps.Tools.Unified
                 else
                 {
                     // Zoom to fit all components
-                    var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
-                    float minX = float.MaxValue, minY = float.MaxValue;
-                    float maxX = float.MinValue, maxY = float.MinValue;
-                    bool hasContent = false;
-
-                    foreach (var obj in doc.Objects)
-                    {
-                        if (ToolHelpers.IsCordycepsInfrastructure(obj, infraIds)) continue;
-                        hasContent = true;
-                        var b = obj.Attributes.Bounds;
-                        minX = Math.Min(minX, b.Left);
-                        minY = Math.Min(minY, b.Top);
-                        maxX = Math.Max(maxX, b.Right);
-                        maxY = Math.Max(maxY, b.Bottom);
-                    }
-
-                    if (!hasContent)
-                        return ToolHelpers.ErrorResponse("No components on canvas to zoom to");
-
-                    bounds = new RectangleF(minX - padding, minY - padding,
-                                           (maxX - minX) + padding * 2,
-                                           (maxY - minY) + padding * 2);
+                    var extent = LayoutView.Extent(ToolHelpers.PlacedObjects(doc, unread, includeGroups: true), padding, unread);
+                    ToolHelpers.LogReadFailures(unread.Failures);
+                    if (extent == null)
+                        return ToolHelpers.ErrorResponse(LayoutView.NothingToZoomTo(unread));
+                    bounds = extent.Value;
                 }
 
                 // Calculate center and zoom to fit bounds in viewport
@@ -1222,14 +1180,17 @@ namespace Cordyceps.Tools.Unified
                 canvas.Viewport.Zoom = newZoom;
                 canvas.Refresh();
 
-                return JsonConvert.SerializeObject(new
+                var reply = new Dictionary<string, object>
                 {
-                    success = true,
-                    centerX = center.X,
-                    centerY = center.Y,
-                    zoom = newZoom,
-                    bounds = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
-                });
+                    ["success"] = true,
+                    ["centerX"] = center.X,
+                    ["centerY"] = center.Y,
+                    ["zoom"] = newZoom,
+                    ["bounds"] = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height }
+                };
+                var unreadText = unread.Text("the view may leave them out", inStatus: false);
+                if (unreadText != null) reply["unread"] = unreadText;
+                return JsonConvert.SerializeObject(reply);
             });
         }
 

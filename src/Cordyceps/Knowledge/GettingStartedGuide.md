@@ -95,7 +95,9 @@ with the outputs you named. The control then goes back to what it held; check `r
 why it ended, and `notRun` lists the rest.
 
 Make no edits while a sweep runs: any canvas edit stops it (`canvas_changed`), and a save or snapshot
-taken meanwhile holds the value being tried.
+taken meanwhile holds the value being tried. It also stops (`recomputed`) when something it reads
+through goes on computing after its solve, such as a trigger or a running Kangaroo solver; do not rely
+on those rows.
 
 `timeout` covers the whole sweep, so allow for the number of values plus one solve to put the
 control back.
@@ -104,6 +106,9 @@ Everything downstream solves once per value. When that includes a script, a clus
 component or something that writes files, the sweep is refused and `sideEffects` names them. Pass
 `allowSideEffects=true` only if repeating them is harmless; ask the human when you cannot tell. The
 check follows wires only: `gh_document(action='help')` lists what it cannot see.
+
+A Data Dam that is not set to Always, or a Data Recorder, keeps earlier data. When one lies between the
+control and an object in `read`, the sweep is refused and `heldBack` names it. Read an object before it.
 
 ## Scripts
 
@@ -146,7 +151,7 @@ omit stays as it is, and passing none of them reads instead of writing. `param` 
 or nickname, or a 0-based index, and is unnecessary for a free-floating param. `gh_canvas(action='info')` reports
 `modifiers` for every param, so state round-trips.
 
-`expression` works on Number, Integer, Point, Vector and Complex params, where `x` is the value. Their
+`expression` works on Number Slider, Number, Integer, Point, Vector and Complex params, where `x` is the value. Their
 `modifiers` always have an `expression` field (`''` when there is none); other params have no such field, and
 a formula on one is refused (`''` does nothing there). A formula is parsed when the param is next solved, so check `gh_inspect(action='status')`
 after writing one.

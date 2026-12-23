@@ -16,6 +16,7 @@ namespace Cordyceps.Core
         private readonly object _lock = new object();
         private readonly Queue<LogEntry> _entries = new Queue<LogEntry>();
         private readonly int _maxEntries;
+        private long _added;
 
         /// <summary>
         /// Current debug level backing field. Messages with messageLevel > DebugLevel are stored
@@ -71,6 +72,7 @@ namespace Cordyceps.Core
             lock (_lock)
             {
                 _entries.Enqueue(entry);
+                _added++;
                 while (_entries.Count > _maxEntries)
                 {
                     _entries.Dequeue();
@@ -78,6 +80,21 @@ namespace Cordyceps.Core
             }
 
             return messageLevel <= DebugLevel;
+        }
+
+        /// <summary>
+        /// How many entries were ever added, so also the number the next one gets: they are numbered
+        /// from 0, and clearing does not start again.
+        /// </summary>
+        public long Added
+        {
+            get { lock (_lock) return _added; }
+        }
+
+        /// <summary>Whether entry <paramref name="number"/> is still here, neither dropped nor cleared.</summary>
+        public bool Holds(long number)
+        {
+            lock (_lock) return number < _added && number >= _added - _entries.Count;
         }
 
         /// <summary>

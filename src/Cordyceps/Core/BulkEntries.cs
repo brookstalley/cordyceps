@@ -10,12 +10,13 @@ namespace Cordyceps.Core
     /// <summary>One entry of <c>gh_canvas(action='move', moves=...)</c>: the caller's id text and a position, or why the position is unusable.</summary>
     public sealed class MoveEntry
     {
-        public MoveEntry(string id, double x, double y, string error)
+        public MoveEntry(string id, double x, double y, string error, bool isObject = true)
         {
             Id = id;
             X = x;
             Y = y;
             Error = error;
+            IsObject = isObject;
         }
 
         /// <summary>The caller's id text, unchanged; null when the entry has none.</summary>
@@ -25,6 +26,12 @@ namespace Cordyceps.Core
 
         /// <summary>Why the entry's x/y (or the entry itself) cannot be used; null when they can.</summary>
         public string Error { get; }
+
+        /// <summary>
+        /// False when the entry is not a JSON object, so it names nothing to look up and
+        /// <see cref="Error"/> is the whole answer for it.
+        /// </summary>
+        public bool IsObject { get; }
     }
 
     /// <summary>One entry of <c>gh_wire(action='connect', connections=...)</c>, read as text, or why it cannot be read.</summary>
@@ -80,7 +87,7 @@ namespace Cordyceps.Core
             {
                 if (!(array[i] is JObject o))
                 {
-                    list.Add(new MoveEntry(null, 0, 0, $"Invalid entry: moves[{I(i)}] must be an object {{\"id\", \"x\", \"y\"}}"));
+                    list.Add(new MoveEntry(null, 0, 0, $"Invalid entry: moves[{I(i)}] must be an object {{\"id\", \"x\", \"y\"}}", isObject: false));
                     continue;
                 }
 

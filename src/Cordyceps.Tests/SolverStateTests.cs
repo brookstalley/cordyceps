@@ -400,6 +400,89 @@ namespace Cordyceps.Tests
             Assert.True(reading.Solving);
         }
 
+        /// <summary>
+        /// Runs another thread's work at a chosen point: the n-th time the state looks a document up.
+        /// Every access to the shared state starts by hashing the document's id, so counting those
+        /// visits each point where another thread could step in.
+        /// </summary>
+        private sealed class Interleaver : IEqualityComparer<Guid>
+        {
+            private Action _work;
+            private int _countdown;
+
+            /// <summary>Run <paramref name="work"/> at the <paramref name="n"/>-th lookup from now, counted from 1.</summary>
+            public void At(int n, Action work)
+            {
+                _countdown = n;
+                _work = work;
+            }
+
+            /// <summary>The work has not run: there were fewer lookups than asked for.</summary>
+            public bool Waiting => _work != null;
+
+            public bool Equals(Guid x, Guid y) => x == y;
+
+            public int GetHashCode(Guid id)
+            {
+                if (_work != null && --_countdown == 0)
+                {
+                    var work = _work;
+                    _work = null;
+                    work();
+                }
+                return id.GetHashCode();
+            }
+        }
+
+        /// <summary>A document that has finished one solve and is in the middle of its second.</summary>
+        private static (SolverState State, Interleaver Threads, Guid Doc) InItsSecondSolve()
+        {
+            var threads = new Interleaver();
+            var state = new SolverState(documentIds: threads);
+            var doc = Guid.NewGuid();
+            state.BeginSolution(doc, "a.gh");
+            state.EndSolution(doc);
+            state.BeginSolution(doc, "a.gh");
+            return (state, threads, doc);
+        }
+
+        // "Generation 1, not solving" was never true once the second solve began. A waiter that reads
+        // it takes the first solve's outcome for the second's.
+        private static void AssertBeforeOrAfterTheSecondSolveEnded(SolveObservation reading, int point) =>
+            Assert.True(reading.Record.Generation == (reading.Solving ? 1 : 2),
+                $"stepping in at lookup {point}: generation {reading.Record.Generation}, solving {reading.Solving}");
+
+        [Fact]
+        public void Observe_ASolveEndingAtAnyPointOfTheReading_IsSeenWholeOrNotAtAll()
+        {
+            int point = 0;
+            while (true)
+            {
+                var (state, threads, doc) = InItsSecondSolve();
+                threads.At(++point, () => state.EndSolution(doc));
+                var reading = state.Observe(doc);
+                if (threads.Waiting) break;
+                AssertBeforeOrAfterTheSecondSolveEnded(reading, point);
+            }
+            Assert.True(point > 1, "no lookup was interrupted, so nothing was tested");
+        }
+
+        [Fact]
+        public void EndSolution_ReadAtAnyPointOfTheUpdate_IsSeenWholeOrNotAtAll()
+        {
+            int point = 0;
+            while (true)
+            {
+                var (state, threads, doc) = InItsSecondSolve();
+                SolveObservation reading = null;
+                threads.At(++point, () => reading = state.Observe(doc));
+                state.EndSolution(doc);
+                if (threads.Waiting) break;
+                AssertBeforeOrAfterTheSecondSolveEnded(reading, point);
+            }
+            Assert.True(point > 1, "no lookup was interrupted, so nothing was tested");
+        }
+
         // ---------------------------------------------------------------- heartbeat staleness
 
         [Fact]

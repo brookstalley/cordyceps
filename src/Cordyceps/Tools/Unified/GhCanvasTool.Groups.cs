@@ -229,8 +229,8 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out var group, out var groupError))
                     return ToolHelpers.ErrorResponse(groupError);
 
-                if (!ParseHelpers.TryDeserializeArray<string>(componentIds, out var texts, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                if (!ParseHelpers.TryDeserializeArray<string>(componentIds, out var texts, out var idsError))
+                    return ToolHelpers.ErrorResponse(idsError);
 
                 var memberIds = new HashSet<Guid>(group.ObjectIDs ?? new List<Guid>());
                 bool IsStale(Guid id) => !lookup.Infrastructure.Contains(id) && doc.FindObject(id, true) == null;

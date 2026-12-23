@@ -9,7 +9,8 @@ namespace Cordyceps.Core.Canvas
     /// <summary>
     /// The <c>gh_canvas</c> <c>list</c> and <c>find</c> replies as projections of the snapshot: every
     /// object and group, in document order. An object with a part that could not be read is listed with
-    /// null for it and named in <c>unread</c>. Needs a Listing snapshot. Host-free.
+    /// null for it and named in <c>unread</c>. One the document holds but does not show is left out, and
+    /// <c>unread</c> names it too. Needs a Listing snapshot. Host-free.
     /// </summary>
     public static class ListView
     {
@@ -17,7 +18,8 @@ namespace Cordyceps.Core.Canvas
         /// The <c>list</c> reply. The filters combine: <paramref name="category"/> is an exact ribbon tab
         /// and <paramref name="type"/> part of a type's name, both ignoring case and both met only by
         /// components and parameters; <paramref name="members"/> holds the ids of a group. An object whose
-        /// tab or type name could not be read may be one the filter asks for, so it is kept.
+        /// tab or type name could not be read may be one the filter asks for, so it is kept. One that is not
+        /// shown is named whatever its tab and type, but only when it is among <paramref name="members"/>.
         /// </summary>
         public static JObject Reply(CanvasSnapshot snapshot, string category = null, string type = null, ISet<Guid> members = null)
         {
@@ -30,7 +32,7 @@ namespace Cordyceps.Core.Canvas
             {
                 if (members != null && !members.Contains(item.Id)) continue;
                 if (!string.IsNullOrEmpty(category) && !item.Unread.ContainsKey(NodePart.Category)
-                    && !string.Equals(item.Node?.Listed?.FilterCategory, category, StringComparison.OrdinalIgnoreCase)) continue;
+                    && !string.Equals(item.Node?.Listed?.Category, category, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!string.IsNullOrEmpty(type) && !(item.HasType && item.Unread.ContainsKey(NodePart.Name))
                     && !(item.HasType && item.TypeName.ToLowerInvariant().Contains(type.ToLowerInvariant()))) continue;
 
@@ -39,7 +41,9 @@ namespace Cordyceps.Core.Canvas
             }
 
             var reply = new JObject { ["success"] = true, ["count"] = components.Count, ["components"] = components };
-            AddUnread(reply, unread.Text("what they did not give is null here", inStatus: false));
+            AddUnread(reply, NodeRead.Both(
+                NodeRead.NotShownText(NotShown(snapshot).Where(id => members == null || members.Contains(id)).ToList(), "object(s)", "listed"),
+                unread.Text("what they did not give is null here", inStatus: false)));
             return reply;
         }
 
@@ -83,9 +87,15 @@ namespace Cordyceps.Core.Canvas
             {
                 reply = new JObject { ["success"] = true, ["found"] = true, ["count"] = matches.Count, ["components"] = new JArray(matches) };
             }
-            AddUnread(reply, unread.Text("they may carry this nickname, or have null fields here", inStatus: false));
+            AddUnread(reply, NodeRead.Both(
+                NodeRead.NotShownText(NotShown(snapshot).ToList(), "object(s)", "searched"),
+                unread.Text("they may carry this nickname, or have null fields here", inStatus: false)));
             return reply;
         }
+
+        // Groups too: these replies list a group as an object.
+        private static IEnumerable<Guid> NotShown(CanvasSnapshot snapshot) =>
+            snapshot.HiddenObjectIds.Concat(snapshot.HiddenGroupIds);
 
         private static readonly NodePart[] Printed =
         {

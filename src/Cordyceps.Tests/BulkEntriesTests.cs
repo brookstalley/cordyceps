@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq;
 using Cordyceps.Core;
+using Cordyceps.Core.Canvas;
 using Xunit;
 
 namespace Cordyceps.Tests
@@ -138,6 +139,25 @@ namespace Cordyceps.Tests
             Assert.Equal(
                 "{\"success\":false,\"error\":\"Missing sourceId or targetId\",\"code\":\"id_required\",\"argument\":\"" + argument + "\",\"candidates\":[]}",
                 Assert.Single(entries).Failure.ToReply().ToString(Newtonsoft.Json.Formatting.None));
+        }
+
+        [Fact]
+        public void Moves_AnEntryThatIsNotAnObject_AnswersWithItsOwnSentence_AndHasNoCode()
+        {
+            Assert.True(BulkEntries.TryParseMoves("[\"A\", {\"x\": 1, \"y\": 2}, {\"id\": \"B\", \"x\": 1, \"y\": 2}]", out var entries, out var error), error);
+            var b = System.Guid.NewGuid();
+            // The lookup, which refuses an entry that has no id, runs over every entry.
+            var outcomes = IdBatch.Collect(entries.Select(e => e.Id).ToList(), id => id == "B"
+                ? (b, (LookupError)null)
+                : ((System.Guid?)null, LookupError.Named(LookupCode.IdRequired, "no id")));
+
+            var report = IdBatch.ReportMoves(IdBatch.RefuseMalformed(outcomes, entries), o => (entries[o.Index].X, entries[o.Index].Y, null));
+
+            Assert.Equal(
+                "[{\"success\":false,\"id\":null,\"error\":\"Invalid entry: moves[0] must be an object {\\\"id\\\", \\\"x\\\", \\\"y\\\"}\"},"
+                + "{\"success\":false,\"id\":null,\"error\":\"no id\",\"code\":\"id_required\",\"candidates\":[]},"
+                + "{\"success\":true,\"id\":\"" + b + "\",\"x\":1.0,\"y\":2.0}]",
+                Newtonsoft.Json.JsonConvert.SerializeObject(report.Results));
         }
 
         [Fact]

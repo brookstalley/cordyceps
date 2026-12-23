@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.ExceptionServices;
+using Cordyceps.Core.Canvas;
 using Grasshopper;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
@@ -146,7 +147,7 @@ namespace Cordyceps.Core
         /// <c>Instances.ActiveCanvas</c> in a tool skips that, and a test fails on it.
         /// Must be called on the UI thread, in the same UI call as the work it guards.
         /// </summary>
-        internal bool TryGetActiveDocument(out GH_Document doc, out string error)
+        internal bool TryGetActiveDocument(out GH_Document doc, out LookupError error)
         {
             doc = null;
             if (!TryCheckPin(out error))
@@ -155,7 +156,7 @@ namespace Cordyceps.Core
             doc = FocusedDocumentIgnoringPin();
             if (doc == null)
             {
-                error = "No active Grasshopper document";
+                error = DocumentRefusal.NoDocument;
                 return false;
             }
             return true;
@@ -166,7 +167,7 @@ namespace Cordyceps.Core
         /// canvas shows the focused document, so the pin is asked as for the document itself.
         /// Must be called on the UI thread.
         /// </summary>
-        internal bool TryGetActiveCanvas(out GH_Canvas canvas, out string error)
+        internal bool TryGetActiveCanvas(out GH_Canvas canvas, out LookupError error)
         {
             canvas = null;
             if (!TryCheckPin(out error))
@@ -175,7 +176,7 @@ namespace Cordyceps.Core
             canvas = Instances.ActiveCanvas;
             if (canvas == null)
             {
-                error = "No active Grasshopper canvas";
+                error = DocumentRefusal.NoCanvas;
                 return false;
             }
             return true;
@@ -186,9 +187,9 @@ namespace Cordyceps.Core
         /// here (the Rhino viewport draws its preview), or that let window messages run and so may
         /// have let the human change tabs. Must be called on the UI thread.
         /// </summary>
-        internal bool TryCheckPin(out string error)
+        internal bool TryCheckPin(out LookupError error)
         {
-            error = DocumentPinRule.Refusal(DocumentPin.Shared.Current, Describe(FocusedDocumentIgnoringPin()), () => OpenDocuments(out _));
+            error = DocumentRefusal.ByPin(DocumentPin.Shared.Current, Describe(FocusedDocumentIgnoringPin()), () => OpenDocuments(out _));
             return error == null;
         }
 

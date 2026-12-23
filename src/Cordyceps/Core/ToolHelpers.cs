@@ -28,23 +28,15 @@ namespace Cordyceps.Core
         /// </summary>
         /// <param name="context">The GrasshopperContext to use</param>
         /// <param name="doc">Output: the active document if successful</param>
-        /// <param name="error">Output: error message if failed</param>
+        /// <param name="error">Output: why there is none, with its code; pass it to ErrorResponse</param>
         /// <returns>True if document exists, false otherwise</returns>
-        public static bool TryGetActiveDocument(GrasshopperContext context, out GH_Document doc, out string error)
+        public static bool TryGetActiveDocument(GrasshopperContext context, out GH_Document doc, out LookupError error)
         {
             if (context != null)
                 return context.TryGetActiveDocument(out doc, out error);
             doc = null;
-            error = "No active Grasshopper document";
+            error = DocumentRefusal.NoDocument;
             return false;
-        }
-
-        // No document is a reason to have no object, and has no code: it is not about the name.
-        private static bool TryGetDocumentForLookup(GrasshopperContext context, out GH_Document doc, out LookupError error)
-        {
-            var ok = TryGetActiveDocument(context, out doc, out var message);
-            error = ok ? null : LookupError.Plain(message);
-            return ok;
         }
 
         #endregion
@@ -161,7 +153,7 @@ namespace Cordyceps.Core
                 // Skip orphaned/phantom objects
                 if (!NodeRead.Try(() => IsActiveDocumentObject(obj, doc), ex =>
                     {
-                        found.Add($"whether object {obj.InstanceGuid} ({obj.GetType().FullName}) is in the document", ex);
+                        found.Add($"whether object {obj.InstanceGuid} ({obj.GetType().FullName}) is in the document", ex, obj.InstanceGuid);
                         return true;
                     })) continue;
 
@@ -171,8 +163,19 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// Every object the canvas shows, Cordyceps's own left out, for a rule that asks each for its
+        /// name or bounds. What throws while they are gathered goes to <paramref name="unread"/>'s
+        /// failures; the caller logs them once it has asked. Must be called on the UI thread.
+        /// </summary>
+        public static List<PlacedObject> PlacedObjects(GH_Document doc, UnreadObjects unread, bool includeGroups) =>
+            GetActiveObjects(doc, GetCordycepsInfrastructureIds(doc, unread.Failures), unread.Failures)
+                .Where(o => includeGroups || !(o is GH_Group))
+                .Select(o => new PlacedObject(o.InstanceGuid, () => o.NickName ?? o.Name, () => o.Attributes.Bounds))
+                .ToList();
+
+        /// <summary>
         /// Get the set of GUIDs for the Cordyceps component, all components directly connected to it,
-        /// and any groups containing those components.
+        /// and any groups that list those components (see <see cref="InfrastructureIds"/>).
         /// These are internal infrastructure components that should be filtered from user-facing results.
         /// <para>Every component is asked its name here, so one that throws must not end the scan: it
         /// would fail each action that filters by these ids, whatever object that action is about.</para>
@@ -212,11 +215,25 @@ namespace Cordyceps.Core
                 }))
                 .Where(id => id.HasValue).Select(id => id.Value).ToList();
 
-        /// <summary>Write what a guarded read survived to the debug log, in one entry; nothing when it survived nothing.</summary>
+        /// <summary>
+        /// Write what a guarded read survived to the debug log, in one entry; nothing when it survived
+        /// nothing, or only what the log already holds (<see cref="LoggedFailures"/>).
+        /// </summary>
         internal static void LogReadFailures(ReadFailures failures)
         {
-            var text = failures.LogText();
+            var text = failures.LogText(DebugLog.ReadFailures);
             if (text != null) DebugLog.Error(text);
+        }
+
+        /// <summary>The same for a reader that asks one object and answers its throw at once.</summary>
+        /// <param name="what">What was being read, for the log line.</param>
+        /// <param name="error">The exception, whole.</param>
+        /// <param name="about">The object that threw.</param>
+        internal static void LogReadFailure(string what, Exception error, Guid about)
+        {
+            var failures = new ReadFailures();
+            failures.Add(what, error, about);
+            LogReadFailures(failures);
         }
 
         /// <summary>
@@ -278,7 +295,7 @@ namespace Cordyceps.Core
             out GH_Document doc, out IGH_DocumentObject obj, out LookupError error, string worksOn = null)
         {
             obj = null;
-            if (!TryGetDocumentForLookup(context, out doc, out error))
+            if (!TryGetActiveDocument(context, out doc, out error))
                 return false;
             return TryGetUnprotectedComponent(new ObjectLookup(doc), id, intent, out obj, out error, worksOn);
         }
@@ -353,7 +370,7 @@ namespace Cordyceps.Core
             out IGH_DocumentObject obj, out LookupError error)
         {
             obj = null;
-            if (!TryGetDocumentForLookup(context, out var doc, out error))
+            if (!TryGetActiveDocument(context, out var doc, out error))
                 return false;
             return TryGetUnprotectedObject(new ObjectLookup(doc), id, out obj, out error);
         }
@@ -439,7 +456,7 @@ namespace Cordyceps.Core
             out GH_Document doc, out GH_Group group, out LookupError error)
         {
             group = null;
-            if (!TryGetDocumentForLookup(context, out doc, out error))
+            if (!TryGetActiveDocument(context, out doc, out error))
                 return false;
             return TryGetUnprotectedGroup(new ObjectLookup(doc), id, intent, out group, out error);
         }
@@ -736,9 +753,8 @@ namespace Cordyceps.Core
         /// </remarks>
         public static object BuildModifierInfo(IGH_Param param)
         {
-            // Grasshopper stores a cleared expression as null; only a type without one reports none.
-            string expression = param is IGH_ExpressionParameter e ? e.Expression ?? string.Empty : null;
-            return DataModifiers.Describe(ToMappingChoice(param.DataMapping), param.Simplify, param.Reverse, expression);
+            // Null, and so no field, only for a type that cannot have one.
+            return DataModifiers.Describe(ToMappingChoice(param.DataMapping), param.Simplify, param.Reverse, ParamExpression.Of(param)?.Text);
         }
 
         /// <summary>
@@ -934,7 +950,7 @@ namespace Cordyceps.Core
 
         #region Color Utilities
 
-        // ColorToHex(Color), TryParseColor, ParseBool, and TryParseBool forward to
+        // ColorToHex(Color), TryParseColor, and TryParseBool forward to
         // ParseHelpers (host-free, unit-tested there).
 
         /// <summary>
@@ -965,21 +981,9 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// Parse a boolean string value with a default fallback.
-        /// Accepts: "true", "false", "1", "0" (case-insensitive)
-        /// </summary>
-        /// <param name="value">String value to parse</param>
-        /// <param name="defaultValue">Default value if parsing fails</param>
-        /// <returns>Parsed boolean or default value</returns>
-        public static bool ParseBool(string value, bool defaultValue = false)
-        {
-            return ParseHelpers.ParseBool(value, defaultValue);
-        }
-
-        /// <summary>
-        /// Strictly parse a boolean string. Accepts true/false, 1/0, yes/no (case-insensitive,
-        /// trimmed); anything else fails. Use this where an unrecognized value must surface as a
-        /// validation error; use <see cref="ParseBool"/> where a default is genuinely wanted.
+        /// Strictly parse a boolean string with the one set of accepted spellings
+        /// (<see cref="BoolArguments.TryParse"/>); anything else fails. An optional argument with a
+        /// default is read with <see cref="BoolArguments"/>, which tells "not given" from "unreadable".
         /// </summary>
         /// <param name="value">String value to parse</param>
         /// <param name="result">Output: parsed boolean if successful</param>

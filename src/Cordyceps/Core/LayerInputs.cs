@@ -21,34 +21,21 @@ namespace Cordyceps.Core
         public bool? Visible { get; }
         public bool? Locked { get; }
 
-        /// <summary>Parse every value; false with <paramref name="error"/> naming the first bad one.</summary>
+        /// <summary>Parse every value; false with <paramref name="error"/> naming what cannot be read.</summary>
         public static bool TryParse(string color, string visible, string locked,
             out LayerSettings settings, out string error)
         {
             settings = null;
             if (!ParseHelpers.TryParseOptionalColor(color, out var parsedColor, out error))
                 return false;
-            if (!TryParseSwitch("visible", visible, out var parsedVisible, out error))
-                return false;
-            if (!TryParseSwitch("locked", locked, out var parsedLocked, out error))
+            var switches = new BoolArguments();
+            var parsedVisible = switches.Read("visible", visible);
+            var parsedLocked = switches.Read("locked", locked);
+            error = switches.Error;
+            if (error != null)
                 return false;
             settings = new LayerSettings(parsedColor, parsedVisible, parsedLocked);
             return true;
-        }
-
-        private static bool TryParseSwitch(string field, string text, out bool? value, out string error)
-        {
-            value = null;
-            error = null;
-            if (string.IsNullOrEmpty(text))
-                return true;
-            if (bool.TryParse(text, out var parsed))
-            {
-                value = parsed;
-                return true;
-            }
-            error = $"Invalid {field}: {text}";
-            return false;
         }
     }
 
