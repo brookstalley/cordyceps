@@ -25,7 +25,7 @@ the log can always explain it. A failure is an object, an exception type and the
 The gate returned a string, so no caller could add a code. It returns a `LookupError`, and the reply
 has `code`: `pin_mismatch` or `no_document`. A never-saved document in the pinned one's place is
 described as a new one from the same template, not as one saved under a new name. A test fails when
-either code is missing from the contract or the errors guide.
+either code is missing from the contract, the errors guide or the server instructions.
 
 ### Chunk 04: nothing focused is reported as nothing focused
 The solving document stood in for the focused one whenever the focused name was null. It does so now

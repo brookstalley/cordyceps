@@ -391,6 +391,14 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void EveryDocumentCode_IsInTheServerInstructions()
+        {
+            var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));
+
+            Assert.All(typeof(DocumentCode).GetFields(), f => Assert.Contains($"code {f.GetRawConstantValue()}:", instructions));
+        }
+
+        [Fact]
         public void EveryCodeOfARefusedName_IsInTheToolHelp_AndTheServerInstructions()
         {
             var instructions = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Cordyceps", "McpServer.cs"));

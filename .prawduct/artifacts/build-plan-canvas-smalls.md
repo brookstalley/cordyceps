@@ -227,7 +227,7 @@ Grasshopper's slider and its undo do was read in the decompiled SDK and not run.
    it and the output is 5 again. Set it again, then `expression=''` clears it.
 3. **A bound that rounds (#169):** `config` with `max=10.04` replies `max: 10` and no `undo`, and Ctrl+Z
    undoes the step before it. `max=12` has an `undo`, and Ctrl+Z restores 10. On a slider of type Even
-   from 2 to 4, `max=2` has no `undo`.
+   from 2 to 4, `max=2` has no `undo`, and nor has it on one of type Integer from 2 to 3.
 4. **Nested groups (#171):** group the Cordyceps component alone, then group that group with the Circle.
    `group_list` shows the outer group and not the inner. Remake them in the other order, the outer group
    first: the same.
