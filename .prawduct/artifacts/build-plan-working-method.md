@@ -50,6 +50,12 @@ Critic mode: one `cumulative` review at the end (Chunk 02 is `cumulative-final`)
 - **Decided mid-build:** Chunk 02 was to add only new files. CI reaches a test only through the
   harness's self-test, so the coordinator allowed two edits to existing files, the self-test's loader and
   the README; the harness's checks, its map and its fake server stay as they are.
+- **Decided at integration** (after the cumulative review): the `build` reference is one
+  `gh_canvas(action='batch')` with a `timeout`, then its item count, because that is how the guide says to
+  build; a batch step's `ref` names what it made for the later calls of a sequence, so a guided agent's
+  calls can be replayed as recorded. A sequence is refused, before anything is sent, for an action not in
+  lower case or a snapshot without a name; Ctrl+C removes what the task made; a call given a long
+  `timeout` gets longer than that for its reply.
 - **#96:** passages about `gh_canvas(action='batch')` were written from its branch before it merged, and
   checked again against `develop` after it did.
 - **Level:** Medium. That the statements are true of the code is checked; that agents follow them is

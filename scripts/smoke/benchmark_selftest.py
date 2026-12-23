@@ -36,13 +36,28 @@ class Fake(fake_server.Fake):
         return {"success": True, "original": held, "ran": len(steps), "steps": steps, "restore": {"state": "restored"}}
 
     def gh_canvas__batch(self, a):
-        """Only steps that take no ref: enough to show that what a batch makes is counted and removed."""
-        results = []
+        """Steps that add, set, wire, move or group, by id or by ref, and the wait for the solve. Unlike the
+        product's, a step that fails leaves the steps before it done: no test here sends one."""
+        results, refs = [], {}
+
+        def real(spec):
+            return refs.get(spec, spec)
+
         for index, step in enumerate(json.loads(a["steps"])):
-            arguments = {k: json.dumps(v) if isinstance(v, list) else v for k, v in step.items() if k != "action"}
-            reply = getattr(self, f"gh_canvas__{step['action']}")(arguments)
-            results.append({"step": index, "action": step["action"], **{k: v for k, v in reply.items() if k != "success"}})
-        return {"success": True, "results": results, "undo": "Cordyceps: gh_canvas batch", "solve": {"state": "scheduled"}}
+            if step["action"] == "connect":
+                (source, _, out), (target, _, into) = (str(step[end]).partition(".") for end in ("from", "to"))
+                reply = self.gh_wire__connect({"sourceId": real(source), "sourceParam": out or "0",
+                                               "targetId": real(target), "targetParam": into or "0"})
+            else:
+                arguments = {k: json.dumps([real(i) for i in v]) if isinstance(v, list) else real(v) if k == "id" else v
+                             for k, v in step.items() if k not in ("action", "ref")}
+                reply = getattr(self, f"gh_canvas__{step['action']}")(arguments)
+            if "ref" in step:
+                refs[step["ref"]] = reply["id"]
+            results.append({"step": index, "action": step["action"], **({"ref": step["ref"]} if "ref" in step else {}),
+                            **{k: v for k, v in reply.items() if k != "success"}})
+        solve = self.waited(a) if a.get("timeout") else {"state": "scheduled"}
+        return {"success": True, "results": results, "undo": "Cordyceps: gh_canvas batch", "solve": solve}
 
 
 class Benchmark(unittest.TestCase):
@@ -164,15 +179,17 @@ class Benchmark(unittest.TestCase):
             def gh_document__sweep(self, a):
                 raise fake_server.Refusal("A solution is already running", solving=True)
         with mock.patch.object(benchmark, "SOLVE_WAIT", 1):
-            _, results, _, _ = self.go("--task", "explore", fake=Stuck(pace=PACE))
+            _, results, _, fake = self.go("--task", "explore", fake=Stuck(pace=PACE))
         result = results["explore"]
         self.assertEqual((1, 1, False), (result["calls"], result["errors"], result["reached"]))
-        self.assertGreater(result["waits"], 0)
+        sent = sum(1 for tool, a in fake.calls if (tool, a.get("action")) == ("gh_document", "sweep"))
+        self.assertGreater(sent, 1)
+        self.assertEqual(sent - 1, result["waits"])  # the last refusal is the error, and is no wait
         self.assertGreater(result["sent"], 0)
 
     def test_a_solver_left_off_is_not_the_goal(self):
         build = next(one for one in benchmark.TASKS if one.name == "build")
-        calls = [c for c in build.calls if (c["action"], c.get("enabled")) != ("solver", "true")]
+        calls = [benchmark.step("gh_document", "solver", enabled="false"), *build.calls]
         code, results, _, fake = self.go("--task", "build", calls=calls)
         self.assertEqual(["the solver was left off"], results["build"]["wrong"])
         self.assertEqual(1, code)
@@ -199,6 +216,42 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(({}, {}), (fake.objects, fake.groups))
         self.assertNotIn("STOPPED", text)
 
+    def test_the_refs_of_a_batch_name_what_it_made_for_later_calls(self):
+        steps = json.dumps([{"action": "add", "type": "Curve/Circle", "x": 0, "y": 0, "ref": "other"},
+                            {"action": "connect", "from": "$height", "to": "other.Radius"}])
+        calls = [benchmark.step("gh_canvas", "batch", steps=steps),
+                 benchmark.step("gh_wire", "disconnect", **benchmark.wire("$width", "$ring", "Radius")),
+                 benchmark.step("gh_wire", "connect", **benchmark.wire("$height", "$ring", "Radius")),
+                 benchmark.step("gh_canvas", "delete", id="$other")]
+        code, results, text, fake = self.go("--task", "rewire", calls=calls)
+        self.assertEqual((True, 4, 0), (results["rewire"]["reached"], results["rewire"]["calls"], results["rewire"]["errors"]), text)
+        self.assertEqual(0, code, text)
+        self.assertEqual(({}, {}), (fake.objects, fake.groups))
+
+    def test_an_interrupted_task_still_removes_what_it_made(self):
+        build = next(one for one in benchmark.TASKS if one.name == "build")
+        calls = [benchmark.step("gh_document", "solver", enabled="false"), *build.calls]
+        with mock.patch.object(benchmark, "final_state", side_effect=KeyboardInterrupt):
+            code, _, text, fake = self.go("--task", "build", calls=calls)
+        self.assertEqual(1, code)
+        self.assertIn("STOPPED: interrupted", text)
+        self.assertNotIn("left behind", text)
+        self.assertEqual(({}, {}, True), (fake.objects, fake.groups, fake.solver_on))
+
+    def test_a_call_that_waits_for_its_solve_is_given_longer_than_that_for_its_reply(self):
+        waited = []
+        real = benchmark.Client.call
+
+        def call(client, tool, action=None, http_timeout=None, **arguments):
+            if (tool, action) == ("gh_document", "recompute") and "timeout" in arguments:
+                waited.append(http_timeout)
+            return real(client, tool, action, http_timeout=http_timeout, **arguments)
+        with mock.patch.object(benchmark.Client, "call", call):
+            code, results, text, _ = self.go("--task", "rewire", calls=[benchmark.step("gh_document", "recompute", timeout=300)])
+        self.assertTrue(waited, text)
+        self.assertTrue(all(seconds > 300 for seconds in waited), waited)
+        self.assertEqual((150, 150, 150), tuple(benchmark.http_timeout_for(a, 150) for a in ({}, {"timeout": "soon"}, {"timeout": 1e9})))
+
     def test_a_name_whose_call_failed_stops_the_sequence_with_the_reason(self):
         calls = [benchmark.step("gh_canvas", "add", "circle", type="Circle", x=0, y=0),
                  benchmark.step("gh_canvas", "get", id="$circle")]
@@ -214,6 +267,12 @@ class Benchmark(unittest.TestCase):
             [benchmark.step("gh_document", "revert", name="x")], [benchmark.step("gh_canvas", "bake", id="$ring")],
             [benchmark.step("rhino_scene", "delete", ids=["x"])],
             [benchmark.step("gh_canvas", "add", "ring", type="Series", x=0, y=0)],
+            # The server reads these as bake and add; the benchmark would not know what they made.
+            [benchmark.step("gh_canvas", "Bake", id="$ring")], [benchmark.step("gh_canvas", "Add", type="Series", x=0, y=0)],
+            [benchmark.step("gh_document", "snapshot")],  # the server names it, and the run could not remove it
+            [benchmark.step("gh_canvas", "batch", "made", steps=[])],
+            [benchmark.step("gh_canvas", "batch", steps=[{"action": "add", "type": "Series", "x": 0, "y": 0, "ref": "ring"}])],
+            [benchmark.step("gh_canvas", "batch", steps='[{"action": "add", "type": "Series", "x": 0, "y": 0, "ref": "a-b"}]')],
         ]
         for calls in refused:
             with self.subTest(calls):

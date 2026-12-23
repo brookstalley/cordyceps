@@ -6,7 +6,9 @@ Follow these steps to create parametric geometry with adjustable inputs (number 
 ```
 gh_document(action='solver', enabled='false')
 ```
-This prevents recomputation after each step.
+This prevents recomputation after each step. If you will make Steps 2 to 4 in one batch given a
+`timeout` (see the end of Step 4), skip this call and the solver call in Step 5: the batch solves once and
+waits for it.
 
 ## Step 2: Create Input Parameters
 Add Number Sliders for each parameter you need:
@@ -39,8 +41,9 @@ gh_wire(action='connect', sourceId=[slider_id], sourceParam='0', targetId=[geome
 (Center Box takes `X`, `Y`, `Z`; Interpolate takes `Vertices`.) For several wires, send them in one call
 with `connections='[...]'`; if some fail, `results` says which, and the others are already made.
 
-Steps 2 to 4 can be one call: `gh_canvas(action='batch', steps='[...]')` adds, wires and groups, and changes
-nothing if any step is wrong. See `gh://docs/getting-started`.
+Steps 2 to 4 can be one call: `gh_canvas(action='batch', timeout=30, steps='[...]')` adds, wires and groups,
+changes nothing if any step is wrong, and with `timeout` waits for the solve (read `solve.state`). See
+`gh://docs/getting-started`.
 
 ## Step 5: Enable Solver and Verify
 ```

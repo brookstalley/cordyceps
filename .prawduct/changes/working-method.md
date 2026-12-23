@@ -19,7 +19,10 @@ a test now fails when one does. The server instructions name the guide.
 ### Chunk 02: the benchmark runner
 `scripts/smoke/benchmark.py` replays a sequence of calls for each of six tasks, and counts calls, errors and
 characters and whether the final state was reached. It uses the smoke harness's client, its refusal of a
-canvas that is not empty, and its cleanup. Its tests run in the harness's self-test, which CI runs.
+canvas that is not empty, and its cleanup. Its tests run in the harness's self-test, which CI runs. The
+`build` reference is one batch, as the guide teaches, and a batch step's `ref` names its object for the
+later calls. A sequence that writes an action in capitals or a snapshot without a name is refused before
+anything is sent, because the run could not remove what it made; Ctrl+C still removes it.
 
 ### Decisions
 - The method and its ideas come from Hyperceps by Yibin Yang (MIT), credited in the guide. The text is new,

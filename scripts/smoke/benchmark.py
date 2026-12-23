@@ -11,7 +11,10 @@ guidance, give the agent a task's text, write down the calls it made, and replay
 
 F.json is a list of calls in order: {"tool": "gh_canvas", "action": "add", "type": "Series", "x": 0,
 "y": 0, "as": "series"}. "as" names the id in that reply, and "$series" stands for it in any later
-argument. The objects a task starts with have names too; --list prints them.
+argument. A batch takes no "as": the "ref" of each of its steps names what that step made, in the same
+way. Each name is used once in a sequence. The objects a task starts with have names too; --list prints
+them. Actions are written in lower case, and a snapshot is given a name, so that what the run made can be
+known and removed.
 
 What is counted, for the sequence only (not for the setup, the final check or the cleanup):
   calls     sent, refused ones included
@@ -49,6 +52,10 @@ ALLOWED = {
 }
 REFUSED = {("gh_canvas", "bake")}
 NAME = re.compile(r"\$([A-Za-z_]\w*)")
+# The server reads an action in any case, and the checks above and Run's record of what a call made
+# compare it exactly: 'Bake' would pass both, and what it made would be nobody's.
+ACTION = re.compile(r"[a-z_]+")
+HTTP_MARGIN = 30  # seconds a reply may take beyond the solve the call waits for
 
 TASKS = []
 
@@ -94,15 +101,46 @@ def check_sequence(calls, known):
         if not isinstance(call, dict) or not all(isinstance(call.get(key), str) for key in ("tool", "action")):
             raise BadSequence(f"{where} must be an object with a 'tool' and an 'action'")
         tool, action, name = call["tool"], call["action"], call.get("as")
+        if not ACTION.fullmatch(action):
+            raise BadSequence(f"{where}: write the action '{action}' in lower case, as the tool's help names it")
         if tool not in ALLOWED or (tool, action) in REFUSED or ALLOWED[tool] is not None and action not in ALLOWED[tool]:
             raise BadSequence(f"{where}: {tool} {action} is not sent by the benchmark")
-        if name is not None:
+        if (tool, action) == ("gh_document", "snapshot") and not isinstance(call.get("name"), str):
+            raise BadSequence(f"{where}: give the snapshot a name, so that the benchmark can remove it")
+        made = [] if name is None else [("'as'", name)]
+        if (tool, action) == ("gh_canvas", "batch"):
+            if name is not None:
+                raise BadSequence(f"{where}: a batch takes no 'as'; the 'ref' of each step names what it makes")
+            made = [(f"step {number}'s 'ref'", ref) for number, ref in batch_refs(call.get("steps"))]
+        for what, name in made:
             if not isinstance(name, str) or not NAME.fullmatch(f"${name}"):
-                raise BadSequence(f"{where}: 'as' must be a word")
+                raise BadSequence(f"{where}: {what} must be a word")
             if name in names:
                 raise BadSequence(f"{where}: the name '{name}' is already taken")
             names.add(name)
     return names
+
+
+def batch_refs(steps):
+    """(step, ref) for each step of a batch that names what it makes. Steps the server cannot read name
+    nothing: the server refuses them."""
+    if isinstance(steps, str):
+        try:
+            steps = json.loads(steps)
+        except ValueError:
+            return []
+    if not isinstance(steps, list):
+        return []
+    return [(number, step["ref"]) for number, step in enumerate(steps) if isinstance(step, dict) and "ref" in step]
+
+
+def http_timeout_for(arguments, least):
+    """Seconds to wait for the reply to a call that may itself wait `timeout` seconds for a solve."""
+    try:
+        wait = float(arguments.get("timeout") or 0)
+    except (TypeError, ValueError):
+        return least
+    return max(least, wait + HTTP_MARGIN) if 0 < wait < 3600 else least
 
 
 def fill(value, ids, names):
@@ -153,6 +191,7 @@ class Meter:
     def call(self, tool, action=None, http_timeout=None, **arguments):
         if (tool, action, arguments) != self._step:
             return self._client.call(tool, action, http_timeout=http_timeout, **arguments)
+        http_timeout = http_timeout or http_timeout_for(arguments, self._client.timeout)
         try:
             reply = self._client.call(tool, action, http_timeout=http_timeout, **arguments)
         except (ProtocolError, TransportError) as ex:
@@ -173,6 +212,11 @@ class Meter:
         self.count(action, arguments, error=not reply.ok and "success" in reply)  # help is plain text
         self.received += len(reply.raw)
         self.replies.append(reply)
+
+    def gave_up(self, action, arguments, reply):
+        """The last refusal of a call that was refused as solving until the deadline: an error, not a wait."""
+        self.waits -= 1
+        self.answered(action, arguments, reply)
 
     def counts(self):
         return {"calls": self.calls, "errors": self.errors, "waits": self.waits, "sent": self.sent, "received": self.received}
@@ -233,16 +277,17 @@ class Look:
 
 @task("build", "Make a row of points along X. One slider sets how many there are (5) and another the space between them "
                "(3). Put what you made in a group.",
-      calls=[
-          step("gh_document", "solver", enabled="false"),
-          slider("count", 5, 0),
-          slider("space", 3, 70),
-          step("gh_canvas", "add", "series", type="Series", x=300, y=0),
-          step("gh_canvas", "add", "points", type="Construct Point", x=450, y=0),
-          step("gh_wire", "connect", connections=[wire("$space", "$series", "Step"), wire("$count", "$series", "Count"),
-                                                  wire("$series", "$points", "X coordinate")]),
-          step("gh_canvas", "group_create", "group", name="Row of points", ids=["$count", "$space", "$series", "$points"]),
-          step("gh_document", "solver", enabled="true"),
+      calls=[  # as gh://docs/best-practices builds: one batch that waits for its solve, then the item count
+          step("gh_canvas", "batch", timeout=30, steps=[
+              {"action": "add", "type": "Number Slider", "x": 0, "y": 0, "min": 0, "max": 20, "value": 5, "decimals": 0, "ref": "count"},
+              {"action": "add", "type": "Number Slider", "x": 0, "y": 70, "min": 0, "max": 20, "value": 3, "decimals": 0, "ref": "space"},
+              {"action": "add", "type": "Series", "x": 300, "y": 0, "ref": "series"},
+              {"action": "add", "type": "Construct Point", "x": 450, "y": 0, "ref": "points"},
+              {"action": "connect", "from": "space", "to": "series.Step"},
+              {"action": "connect", "from": "count", "to": "series.Count"},
+              {"action": "connect", "from": "series", "to": "points.X coordinate"},
+              {"action": "group_create", "name": "Row of points", "ids": ["count", "space", "series", "points"]},
+          ]),
           step("gh_inspect", "tree", id="$points"),
       ])
 def build(look):
@@ -356,11 +401,13 @@ def send(run, call, ids, names):
     arguments = {key: fill(value, ids, names) for key, value in call.items() if key not in ("tool", "action", "as")}
     reply = until_answered(run, lambda: run.client.replay(run, call["tool"], call["action"], arguments))
     if refused_as_solving(reply):
-        run.client.answered(call["action"], arguments, reply)
+        run.client.gave_up(call["action"], arguments, reply)
     if (call["tool"], call["action"]) == ("gh_canvas", "batch") and reply.ok:
         for entry in reply["results"]:  # Run does not know batch, and would leave what it made
             if entry.get("action") in ("add", "group_create"):
                 run.own(entry["id"])
+            if entry.get("ref") in names and isinstance(entry.get("id"), str):
+                ids[entry["ref"]] = entry["id"]
     if call.get("as") and reply.ok and isinstance(reply.get("id"), str):
         ids[call["as"]] = reply["id"]
     return reply
@@ -377,6 +424,15 @@ def final_state(run, one, ids, replies):
         raise Unclear(f"the final solve did not complete: {solve or brief(reply)}")
     left = [f"the canvas has {solve[kind]} {kind}" for kind in ("errors", "warnings") if solve.get(kind)]
     return left + one.goal(look)
+
+
+def clean_up_before_leaving(run):
+    """Remove what was made, as far as it can be, when a task ends early. After Ctrl+C, what stays is
+    printed as left behind when the run ends; a stopped run does not try again."""
+    try:
+        run.cleanup()
+    except (StopRun, *CALL_FAILED):
+        pass
 
 
 def play(run, one, calls):
@@ -413,6 +469,11 @@ def play(run, one, calls):
         raise StopRun(f"a call got no proper answer during {one.name}, and may have run: {ex}") from ex
     except (ProtocolError, LookupError, TypeError, ValueError) as ex:
         result["wrong"] = [f"a reply was not what the benchmark expects ({type(ex).__name__}: {ex})"]
+    except StopRun:
+        raise
+    except BaseException:  # prawduct:allow prawduct/broad-except -- re-raised: Ctrl+C, or the benchmark's own fault, first removes what the task made
+        clean_up_before_leaving(run)
+        raise
     try:
         problems = run.cleanup()
         extra = set(run.on_canvas()) - run.baseline
