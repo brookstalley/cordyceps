@@ -2145,3 +2145,13 @@ guard is host-free and tested; that nothing in the model changes on a refusal ne
 - passed: 4, the refusal and the kept picture (smoke check `image-replace` passes); the `.tga`, `.hdr` and
   `.exr` halves were not run
 - not run: 2 (no Windows machine), 3 (no dialog was opened)
+
+**Hand run 2026-12-23, final build** (Cordyceps 1.5.0+build20261223155038, darwin, by the agent through the bridge,
+after the review's fixes):
+- passed: 1 again (probe 2.0 s into the solve answered in 0.00 s with `solving: true` and a hint; smoke run 5:
+  44 checks pass, none fail, nothing left behind)
+- passed: 4 for the refusals: a text file named `bad.png` over an existing picture (the picture stayed), a text
+  file named `notes.tga`, one named `notes.pcx`, and a QuickTime header named `clip.heic` were each refused
+  with "File is not a recognized image" and no layer was made
+- not run: 2 (no Windows machine), 3 (no dialog was opened), and the placing of a real `.tga`, `.hdr` or
+  `.exr` picture in step 4 (none at hand; the signatures are unit-tested)

@@ -57,10 +57,10 @@ the end (Chunk 04 is `cumulative-final`).
 
 ## Status
 
-- [ ] Chunk 01: a tool call never waits for the UI thread to repaint the component
-- [ ] Chunk 02: place_image refuses a file that is not a picture
-- [ ] Chunk 03: the smoke harness expects what the product and Grasshopper do
-- [ ] Chunk 04: live proof and records
+- [x] Chunk 01: a tool call never waits for the UI thread to repaint the component
+- [x] Chunk 02: place_image refuses a file that is not a picture
+- [x] Chunk 03: the smoke harness expects what the product and Grasshopper do
+- [x] Chunk 04: live proof and records
 
 ### Chunk 01: a tool call never waits for the UI thread to repaint the component
 
