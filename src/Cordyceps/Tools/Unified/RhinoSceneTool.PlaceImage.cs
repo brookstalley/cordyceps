@@ -106,7 +106,13 @@ namespace Cordyceps.Tools.Unified
                 }
 
                 if (warning != null)
+                {
+                    // The picture never reached the target layer: leave no empty layer behind, and
+                    // name the layer it is really on.
+                    LayerTarget.Discard(layers, createdLayers);
+                    layerIndex = newObj?.Attributes.LayerIndex ?? doc.Layers.CurrentLayerIndex;
                     DebugLog.Warn($"[place_image] {warning}");
+                }
 
                 doc.Views.Redraw();
 

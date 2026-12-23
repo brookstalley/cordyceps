@@ -24,7 +24,7 @@ error says which happened.
 ### Chunk 03: list the objects Rhino refused
 `Core/BulkOutcome.cs` runs the loop for every bulk action: once per distinct id, each classified as
 done, already as requested, missing, refused or not applicable. Failure is about what the caller
-named: a refused id fails the call, while `select` by filter, `hide selected=true` and
+named: a refused id or one that names nothing fails the call, while `select` by filter, `hide selected=true` and
 `show all=true` skip refused objects, succeed, and say so in `note`. Those two read hidden objects
 explicitly, which the default enumeration is documented to leave out. A light's properties are listed in
 `modified` only when a light accepted them.
@@ -40,7 +40,8 @@ caller named a filter or a class; existing field names are kept. The builder's: 
 `failed`, as `light_set` already had; `select` keeps bare ids in `notSelectable`; a partly refused reply keeps the fields a
 success carries; a repeated id is acted on once; a deleted object is `notFound`; a light that takes
 none of the properties fails the call. The integrator's: `hide selected=true` and `show all=true`
-list what they skipped in `skipped`, and a filter call that skipped every match still succeeds.
+list what they skipped in `skipped`, at most 50 ids of a filter or class call are listed, a filter call that skipped every match still
+succeeds, and an id that names nothing fails the call, as the API contract already said.
 
 ## Consumer note
 Applies to `rhino_scene` `select`, `set_layer`, `set_name`, `set_color`, `hide`, `show`, `delete` and
@@ -50,9 +51,12 @@ breaking (inferred, coordinator): when Rhino refuses any object named by id, `su
 `error`, although the other objects were changed. A caller that reads `success: false` as "nothing
 happened" should read the count field and the list instead, and retry only the listed ids.
 
+breaking (inferred, integrator): a call in which some ids name nothing is now `success: false` with an
+`error`; it was `true` with those ids in `notFound`. The objects that exist are still changed.
+
 breaking (inferred, coordinator): `select` by `type` or `layer` is now `success: true` when every match
 is locked or hidden; it was `false`. Read `selectedCount` and `note`. Its `notSelectable` now includes
-hidden matches, which were left out silently.
+hidden matches, which were left out silently, and holds at most 50 ids.
 
 breaking (inferred, builder): `light_set` with some lights that take none of the given properties
 (`spotAngle` over a spot and a point light) is now `success: false`; it was `true` with those lights

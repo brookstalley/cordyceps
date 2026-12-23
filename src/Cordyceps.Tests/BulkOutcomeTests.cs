@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cordyceps.Core;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Cordyceps.Tests;
@@ -74,7 +75,7 @@ public class BulkOutcomeTests
     public void Select_ListsStaleAndUnselectableIds_AndFails()
     {
         Assert.Equal(
-            "{\"success\":false,\"error\":\"Not every object was selected: 1 of 3 are locked or hidden (see notSelectable)\","
+            "{\"success\":false,\"error\":\"Not every object was selected: 1 of 3 are locked or hidden (see notSelectable); 1 of 3 do not exist in the document (see notFound)\","
                 + "\"selectedCount\":1,\"notFound\":[" + IdA + "],\"notSelectable\":[" + IdB + "]}",
             Outcome(BulkAction.Select, Missing(A), Refused(B), Done(C)).Reply());
     }
@@ -122,6 +123,24 @@ public class BulkOutcomeTests
     }
 
     [Fact]
+    public void Select_ByFilter_ListsAtMostFiftySkips_AndCountsThemAll()
+    {
+        var ids = Enumerable.Range(0, BulkOutcome.MaxListedSkips + 1).Select(_ => Guid.NewGuid()).ToList();
+
+        var filter = new BulkOutcome(BulkAction.SelectMatching);
+        filter.Apply(ids, _ => BulkStep.Refused);
+        var reply = JObject.Parse(filter.Reply());
+        Assert.Equal(ids.Take(50).Select(id => id.ToString()), reply["notSelectable"].Select(id => (string)id));
+        Assert.Equal(
+            "51 of 51 matching objects were skipped: they are locked or hidden (the first 50 are listed in notSelectable)",
+            (string)reply["note"]);
+
+        var named = new BulkOutcome(BulkAction.Select);
+        named.Apply(ids, _ => BulkStep.Refused);
+        Assert.Equal(51, JObject.Parse(named.Reply())["notSelectable"].Count());
+    }
+
+    [Fact]
     public void ChangedAny_IsTrueOnlyWhenTheHostChangedSomething()
     {
         Assert.True(Outcome(BulkAction.SetLayer, Refused(A), Done(B)).ChangedAny);
@@ -135,7 +154,7 @@ public class BulkOutcomeTests
     public void SetLayer_Replies()
     {
         Assert.Equal(
-            "{\"success\":true,\"movedCount\":1,\"layer\":\"A::B\",\"notFound\":[" + IdA + "],\"failed\":null}",
+            "{\"success\":false,\"error\":\"Not every object was moved: 1 of 2 do not exist in the document (see notFound)\",\"movedCount\":1,\"layer\":\"A::B\",\"notFound\":[" + IdA + "],\"failed\":null}",
             Outcome(BulkAction.SetLayer, Missing(A), Done(B)).Reply("A::B"));
         Assert.Equal(
             "{\"success\":false,\"error\":\"No objects were moved: none of the given ids exist in the document\","
@@ -197,7 +216,7 @@ public class BulkOutcomeTests
     public void Hide_Replies()
     {
         Assert.Equal(
-            "{\"success\":true,\"hiddenCount\":1,\"alreadyHidden\":null,\"notFound\":[" + IdA + "],\"failed\":null}",
+            "{\"success\":false,\"error\":\"Not every object was hidden: 1 of 2 do not exist in the document (see notFound)\",\"hiddenCount\":1,\"alreadyHidden\":null,\"notFound\":[" + IdA + "],\"failed\":null}",
             Outcome(BulkAction.Hide, Missing(A), Done(B)).Reply());
         Assert.Equal(
             "{\"success\":false,\"error\":\"No objects were hidden: the matching objects could not be hidden (e.g. locked)\","
@@ -246,7 +265,7 @@ public class BulkOutcomeTests
     public void Show_Replies()
     {
         Assert.Equal(
-            "{\"success\":true,\"shownCount\":0,\"alreadyVisible\":1,\"notFound\":[" + IdA + "],\"failed\":null}",
+            "{\"success\":false,\"error\":\"Not every object was shown: 1 of 2 do not exist in the document (see notFound)\",\"shownCount\":0,\"alreadyVisible\":1,\"notFound\":[" + IdA + "],\"failed\":null}",
             Outcome(BulkAction.Show, Missing(A), Already(B)).Reply());
         Assert.Equal(
             "{\"success\":false,\"error\":\"No objects were shown: the matching objects could not be shown\","
@@ -306,7 +325,7 @@ public class BulkOutcomeTests
     public void LightSet_Replies()
     {
         Assert.Equal(
-            "{\"success\":true,\"modifiedCount\":1,\"modified\":[\"color\",\"intensity\"],\"notFound\":[" + IdA + "],\"failed\":null}",
+            "{\"success\":false,\"error\":\"Not every light was modified: 1 of 2 do not exist in the document (see notFound)\",\"modifiedCount\":1,\"modified\":[\"color\",\"intensity\"],\"notFound\":[" + IdA + "],\"failed\":null}",
             Outcome(BulkAction.LightSet, Missing(A), Done(C)).Reply(new List<string> { "color", "intensity" }));
         Assert.Equal(
             "{\"success\":false,\"error\":\"No lights were modified: the light table rejected every change\","
@@ -362,7 +381,7 @@ public class BulkOutcomeTests
     public void LightDelete_Replies()
     {
         Assert.Equal(
-            "{\"success\":true,\"deletedCount\":1,\"notFound\":[" + IdB + "],\"failed\":null}",
+            "{\"success\":false,\"error\":\"Not every light was deleted: 1 of 2 do not exist in the document (see notFound)\",\"deletedCount\":1,\"notFound\":[" + IdB + "],\"failed\":null}",
             Outcome(BulkAction.LightDelete, Done(A), Missing(B)).Reply());
         Assert.Equal(
             "{\"success\":false,\"error\":\"Not every light was deleted: Rhino refused the change for 1 of 2 (see failed)\","

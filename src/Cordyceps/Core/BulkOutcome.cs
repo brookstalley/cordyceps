@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -183,6 +184,12 @@ namespace Cordyceps.Core
     /// </summary>
     public sealed class BulkOutcome
     {
+        /// <summary>
+        /// How many skipped ids a filter or class call lists. Such a call can match a whole document,
+        /// and its <c>note</c> has the full count. Ids the caller named are always all listed.
+        /// </summary>
+        public const int MaxListedSkips = 50;
+
         private readonly BulkAction _action;
         private readonly HashSet<Guid> _requested = new HashSet<Guid>();
         private readonly List<string> _notFound = new List<string>();
@@ -243,9 +250,8 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// The reply. A call given ids failed when any object that exists was not changed as asked,
-        /// or when it was asked to act on something and no object was acted on or already as
-        /// requested; a partly failed call still says what it did. A call given a filter or a class
+        /// The reply. A call given ids failed when any of them names nothing or names an object
+        /// that was not changed as asked; a partly failed call still says what it did. A call given a filter or a class
         /// succeeds, and its <c>note</c> says how many matches were skipped and why.
         /// </summary>
         /// <param name="detail">The value of <see cref="BulkAction.DetailField"/>.</param>
@@ -253,13 +259,13 @@ namespace Cordyceps.Core
         {
             bool byIds = _action.SkippedNote == null;
             bool nothing = byIds && _done == 0 && _already == 0 && _requested.Count > 0;
-            bool success = !byIds || (!nothing && _failed.Count == 0);
+            bool success = !byIds || (_failed.Count == 0 && _notFound.Count == 0);
 
             var reply = new JObject { ["success"] = success };
             if (!success)
                 reply["error"] = nothing
                     ? $"{_action.NothingDone}: {WhyNothing()}"
-                    : $"{_action.NotAllDone}: {WhyNotAll()} (see {_action.RefusedField})";
+                    : $"{_action.NotAllDone}: {WhyNotAll()}";
             reply[_action.CountField] = _done;
             if (!nothing)
             {
@@ -270,11 +276,15 @@ namespace Cordyceps.Core
             }
             if (_action.ListsNotFound)
                 reply["notFound"] = ListOrNull(_notFound);
-            reply[_action.RefusedField] = ListOrNull(_failed);
-            if (!byIds)
-                reply["note"] = _failed.Count > 0
-                    ? new JValue(string.Format(_action.SkippedNote, _failed.Count, _requested.Count))
-                    : JValue.CreateNull();
+            if (byIds)
+            {
+                reply[_action.RefusedField] = ListOrNull(_failed);
+            }
+            else
+            {
+                reply[_action.RefusedField] = ListOrNull(_failed.Take(MaxListedSkips).ToList());
+                reply["note"] = _failed.Count > 0 ? new JValue(SkippedNote()) : JValue.CreateNull();
+            }
 
             return JsonConvert.SerializeObject(reply);
         }
@@ -286,7 +296,25 @@ namespace Cordyceps.Core
             return _inapplicable == _failed.Count ? _action.NoneApply : _action.SomeDoNotApply;
         }
 
+        private string SkippedNote()
+        {
+            var note = string.Format(_action.SkippedNote, _failed.Count, _requested.Count);
+            return _failed.Count > MaxListedSkips
+                ? $"{note} (the first {MaxListedSkips} are listed in {_action.RefusedField})"
+                : note;
+        }
+
         private string WhyNotAll()
+        {
+            var reasons = new List<string>();
+            if (_failed.Count > 0)
+                reasons.Add($"{WhyUnchanged()} (see {_action.RefusedField})");
+            if (_notFound.Count > 0)
+                reasons.Add($"{_notFound.Count} of {_requested.Count} do not exist in the document (see notFound)");
+            return string.Join("; ", reasons);
+        }
+
+        private string WhyUnchanged()
         {
             if (_inapplicable == 0)
                 return string.Format(_action.PartlyRefused, _failed.Count, _requested.Count);

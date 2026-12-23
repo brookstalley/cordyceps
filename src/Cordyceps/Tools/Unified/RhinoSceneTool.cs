@@ -46,7 +46,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "add=true adds to selection, false replaces",
                         "At least one of ids/type/layer is required; type='all' explicitly selects everything",
-                        "Locked/hidden objects cannot be selected and are listed in notSelectable. Named in ids, they make success:false (the others stay selected); matched by type/layer, they are skipped, success stays true and note says how many. Stale ids are in notFound",
+                        "Locked/hidden objects cannot be selected and are listed in notSelectable. Named in ids, they make success:false (the others stay selected); matched by type/layer, they are skipped, success stays true, note says how many and at most 50 are listed. Stale ids are in notFound and make success:false",
                         "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
                     }
                 },
@@ -167,7 +167,7 @@ namespace Cordyceps.Tools.Unified
                         "layer auto-creates if missing; defaults to the current layer",
                         "replace=true with a 'name' deletes prior same-named objects on the target layer once the new add succeeds (idempotent re-placement); returns 'replaced' count",
                         "selfIllumination (default true) keeps the picture visible without scene lights",
-                        "If layer/name attributes can't be applied after the add, the response includes a 'warning' field"
+                        "If layer/name attributes can't be applied after the add, the response includes a 'warning' field and 'layer' names the layer the picture is on"
                     }
                 },
                 ["script"] = new ActionInfo
@@ -187,7 +187,7 @@ namespace Cordyceps.Tools.Unified
             {
                 "Object IDs are GUIDs that can be used across calls",
                 "Use 'layers' to see valid layer names for filtering",
-                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array. success:false with an error when any object named by id was refused (the others stay changed) or when no requested object was affected. A repeated id is acted on once. Calls that name no ids (select by type/layer, hide selected=true, show all=true) succeed and report what they skipped",
+                "Bulk id actions (delete, hide, show, set_layer, set_name, set_color) report stale ids in a 'notFound' array and objects Rhino refused to change (e.g. locked) in a 'failed' array. success:false with an error when any id is in either list; the others stay changed. A repeated id is acted on once. Calls that name no ids (select by type/layer, hide selected=true, show all=true) succeed, count what they skipped in 'note' and list at most 50 of those ids",
                 "Document-mutating actions (objects, layers, place_image) run inside one undo record ('Cordyceps <action>'), so a single Ctrl-Z in Rhino reverts the whole action — including bulk operations. Exceptions: action='script' (native Rhino commands create their own undo records) and select/deselect (selection is not undoable)"
             }
         };
