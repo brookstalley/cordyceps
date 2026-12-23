@@ -400,5 +400,56 @@ namespace Cordyceps.Tests
             Assert.Null(plan.Error);
             Assert.Equal(0.5m, plan.Minimum);
         }
+
+        #region What a reply says about the stored value
+
+        [Theory]
+        [InlineData("2.7", "2.7")]
+        [InlineData("2.70", "2.7")]
+        [InlineData("1,000", "1000")]
+        [InlineData("0.1", "0.1")]
+        [InlineData("123456789.12345678", "123456789.12345678")]
+        public void AddAdjustment_WhenTheSliderHoldsTheRequest_AddsNothing(string requested, string stored)
+        {
+            var reply = new System.Collections.Generic.Dictionary<string, object>();
+
+            SliderConfig.AddAdjustment(reply, requested, decimal.Parse(stored, CultureInfo.InvariantCulture));
+
+            Assert.Empty(reply);
+        }
+
+        [Fact]
+        public void AddAdjustment_WhenTheSliderHoldsAnotherNumber_GivesBoth()
+        {
+            var reply = new System.Collections.Generic.Dictionary<string, object>();
+
+            SliderConfig.AddAdjustment(reply, "0.126", 0.13m);
+
+            Assert.Equal("0.126", reply["requested"]);
+            Assert.StartsWith("Requested 0.126, but the slider holds 0.13:", (string)reply["note"]);
+            Assert.Equal(2, reply.Count);
+        }
+
+        [Theory]
+        [InlineData("3.00", "3")]
+        [InlineData("0.00000001", "0.00000001")]
+        [InlineData("-12.50", "-12.5")]
+        [InlineData("0", "0")]
+        [InlineData("79228162514264337593543950335", "79228162514264337593543950335")]
+        public void NumberText_IsPlainAndInvariant(string number, string expected)
+        {
+            var before = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+                Assert.Equal(expected, SliderConfig.NumberText(decimal.Parse(number, CultureInfo.InvariantCulture)));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = before;
+            }
+        }
+
+        #endregion
     }
 }

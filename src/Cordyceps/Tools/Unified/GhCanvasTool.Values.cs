@@ -78,9 +78,9 @@ namespace Cordyceps.Tools.Unified
                 // Recording a generic change expires the control, so it recomputes at commit.
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "set"), tx =>
                 {
-                    change.Apply(() => tx.RecordGeneric(component));
+                    var held = change.Apply(() => tx.RecordGeneric(component));
                     return JsonConvert.SerializeObject(
-                        ControlChange.Reply(component.InstanceGuid.ToString(), component.Name, value));
+                        change.Reply(component.InstanceGuid.ToString(), component.Name, value, held));
                 });
             });
         }
@@ -103,12 +103,14 @@ namespace Cordyceps.Tools.Unified
                     if (plan.Error != null)
                         return ToolHelpers.ErrorResponse(plan.Error);
 
-                    // A setting equal to the current one changes nothing; when none differs, the
-                    // call records nothing and pushes no undo step.
+                    // A setting equal to the current one changes nothing, and nor does a value the
+                    // slider rounds to the one it holds; when none differs, the call records nothing
+                    // and pushes no undo step.
                     bool changes = (plan.SetMinimum && plan.Minimum != slider.Slider.Minimum)
                         || (plan.SetMaximum && plan.Maximum != slider.Slider.Maximum)
                         || (plan.SetDecimals && plan.Decimals != slider.Slider.DecimalPlaces)
-                        || (plan.SetValue && plan.Value != slider.Slider.Value);
+                        || (plan.SetValue && plan.Value != slider.Slider.Value
+                            && GhControl.Fit(slider, plan.Value) != slider.Slider.Value);
 
                     return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "config"), tx =>
                     {
@@ -118,16 +120,21 @@ namespace Cordyceps.Tools.Unified
                             ApplySliderPlan(slider, plan);
                         }
 
-                        return JsonConvert.SerializeObject(new
+                        var reply = new Dictionary<string, object>
                         {
-                            success = true,
-                            id = component.InstanceGuid.ToString(),
-                            type = "slider",
-                            min = (double)slider.Slider.Minimum,
-                            max = (double)slider.Slider.Maximum,
-                            value = (double)slider.CurrentValue,
-                            decimals = slider.Slider.DecimalPlaces
-                        });
+                            ["success"] = true,
+                            ["id"] = component.InstanceGuid.ToString(),
+                            ["type"] = "slider",
+                            ["min"] = (double)slider.Slider.Minimum,
+                            ["max"] = (double)slider.Slider.Maximum,
+                            ["value"] = (double)slider.CurrentValue,
+                            ["decimals"] = slider.Slider.DecimalPlaces
+                        };
+                        // Compared with the slider's own value: CurrentValue is the result of the
+                        // slider's expression when it has one, which is not an adjusted request.
+                        if (plan.SetValue)
+                            SliderConfig.AddAdjustment(reply, value, slider.Slider.Value);
+                        return JsonConvert.SerializeObject(reply);
                     });
                 }
                 else if (component is GH_ValueList valueList)

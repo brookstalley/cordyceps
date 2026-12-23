@@ -49,6 +49,7 @@ namespace Cordyceps.Tools.Unified
                         "A GUID is always exact.",
                         "Adding a slider: pass min/max/value/decimals to configure it in one call (e.g. type='slider', min=0, max=100, value=50, decimals=2). Non-slider components ignore these.",
                         "value must lie within the range the call leaves the slider with: the min/max you pass, else the new slider's default 0-1. Outside it the call is refused ('Value V out of range [min, max]') and nothing is added. Same slider config as action='config'.",
+                        "Adding a slider with a value replies value, the number the slider holds. A slider rounds to its decimals; when that changes the number, the reply adds requested (what you sent) and note.",
                         "A slider value that doesn't parse as a number is an error — the component is NOT added (parity with action='config').",
                         "Also refused before anything is added: decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the new slider's default 0-1 range, so pass both to move the range; min equal to max is allowed.",
                         "Leave 'nickname' unset during normal building — renamed components are hard to find on the canvas. Annotate with labeled groups (group_create) instead and track the returned id.",
@@ -200,10 +201,10 @@ namespace Cordyceps.Tools.Unified
                     Required = new[] { "id", "value" },
                     Example = "action='set', id='abc-123', value='42'",
                     Tips = new[] {
-                        "For sliders, value must be a finite number within the slider's range",
+                        "For sliders, value must be a finite number within the slider's range. The reply's value is what the slider holds: it rounds to its decimals, and when that changes the number the reply adds requested (what you sent) and note",
                         "For toggles, value is true/false, 1/0 or yes/no (case-insensitive); anything else is an error, never read as false",
                         "For value lists, value is an item's name or value (case ignored); that item becomes the only one selected",
-                        "A value equal to the current one records nothing and returns no undo"
+                        "A value equal to the current one, or that a slider rounds to it, records nothing and returns no undo"
                     }
                 },
                 ["config"] = new ActionInfo
@@ -217,6 +218,7 @@ namespace Cordyceps.Tools.Unified
                         "For value lists, items is required: items='[{\"name\":\"A\",\"value\":\"0\"}]'. It must be a non-empty array of objects with only the keys name and value (a missing one defaults to 'Item' / '0'); one bad item refuses the whole list before the list is touched",
                         "A value list keeps its selection by item name where that item still exists; otherwise item 0 is selected",
                         "Refused before anything is applied: a non-numeric 'value' or one outside the range the call leaves the slider with ('Value V out of range [min, max]', parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
+                        "The reply reads min, max, value and decimals back from the slider. When the slider holds a different number from the value you passed (it rounds to its decimals), the reply adds requested and note",
                         "Settings equal to the current ones record nothing; a call that changes nothing returns no undo"
                     }
                 },
@@ -613,6 +615,13 @@ namespace Cordyceps.Tools.Unified
                         ["inputCount"] = inputCount,
                         ["outputCount"] = outputCount
                     };
+
+                    // What the slider made of the value, read back from it: it rounds to its decimals.
+                    if (component is GH_NumberSlider valued && sliderPlan.SetValue)
+                    {
+                        added["value"] = (double)valued.Slider.Value;
+                        SliderConfig.AddAdjustment(added, value, valued.Slider.Value);
+                    }
 
                     // A deprecated type is only ever chosen when it is the sole match; say so, so
                     // the caller can move to the replacement deliberately.

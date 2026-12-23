@@ -51,6 +51,9 @@ running, so poll `gh_inspect(action='connection')` until `solving` is false befo
 - `gh_canvas(action='config', id='...', min=..., max=...)` — slider range
 - `gh_canvas(action='config', id='...', items='[{"name":"A","value":"1"}]')` — value-list items (one bad item refuses the whole list)
 
+A slider rounds to its decimal places. `set`, `config` and a slider `add` with a value reply with the number it
+holds; when that is not the one you sent, `requested` and `note` say so (raise `decimals` with `config`).
+
 ## Scripts
 
 **Updating script code**: `gh_script(action='set')` preserves connections for params whose names survive unchanged. If params are renamed or removed, the response includes `lostConnections` — an array directly usable with `gh_wire(action='connect')` to restore wiring.

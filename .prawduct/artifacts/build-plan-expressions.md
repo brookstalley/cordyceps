@@ -39,7 +39,7 @@ Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
 ### The control helper, and why it serves both callers
 
 `IControl` is what the rule needs from a control: read its state, write a state, and say what a
-write would leave. `ControlChange` is one validated change to one control. It has two makers and one
+write would leave (`Read`, `Write`, `Fit`). `ControlChange` is one validated change to one control. It has two makers and one
 act:
 
 - `ControlChange.TryPlan(control, text, …)` parses and validates text and changes nothing.
@@ -109,7 +109,13 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
 - **Tradeoff accepted:** for the other modifier arguments an empty string means "not given", because
   some clients send `""` for an unset argument. Such a client would clear a port's expression. The
   request asks for this meaning; the reply's `changed` and `previous` show it, and it is one undo step.
-- **Decisions made mid-build:** none yet.
+- **Decisions made mid-build:**
+  1. `IControl` also answers what a write would leave (`Fit`), using Grasshopper's own public
+     `ProcessNumber`. A value that rounds to the number already held then records nothing, on `set`
+     and `config`. Settled by the rule that `undo` means the canvas changed. The reply never uses
+     this prediction; it reads the slider.
+  2. A request is compared with the stored number as doubles, the rule the range check already uses,
+     so a long bound passed back is not reported as adjusted.
 - **Level:** High for the rules and replies; Medium for the host halves until the queued live check.
 
 ## Verification

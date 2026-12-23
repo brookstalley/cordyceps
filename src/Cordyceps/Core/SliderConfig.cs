@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Cordyceps.Core
@@ -151,6 +152,34 @@ namespace Cordyceps.Core
         /// </summary>
         public static string OutOfRangeError(double value, decimal minimum, decimal maximum) =>
             string.Format(CultureInfo.InvariantCulture, "Value {0} out of range [{1}, {2}]", value, minimum, maximum);
+
+        /// <summary>
+        /// Add <c>requested</c> and <c>note</c> to a reply when a slider stored a different number from
+        /// the one asked for; add nothing when it stored that number. Shared by <c>set</c>, <c>add</c>
+        /// and <c>config</c>, whose <c>value</c> is what the slider holds, so that an adjusted request
+        /// never reads as done as asked.
+        /// </summary>
+        /// <param name="reply">The reply to add to.</param>
+        /// <param name="requested">The value as the caller sent it, already accepted.</param>
+        /// <param name="stored">The slider's own value, read back from it after the change.</param>
+        public static void AddAdjustment(IDictionary<string, object> reply, string requested, decimal stored)
+        {
+            if (reply == null) throw new ArgumentNullException(nameof(reply));
+            // As doubles, for the reason IsOutOfRange gives: the request keeps more digits as a double
+            // than the decimal made from it.
+            if (double.TryParse(requested, NumberStyles.Float | NumberStyles.AllowThousands,
+                    CultureInfo.InvariantCulture, out double number)
+                && number == (double)stored)
+                return;
+
+            reply["requested"] = requested;
+            reply["note"] = $"Requested {requested}, but the slider holds {NumberText(stored)}: a slider keeps only what its " +
+                            "range and precision allow. Change those with action='config' (min, max, decimals).";
+        }
+
+        /// <summary>A slider's number as text: invariant, never in exponent form, with no trailing zeros.</summary>
+        public static string NumberText(decimal number) =>
+            number.ToString("0.############################", CultureInfo.InvariantCulture);
 
         /// <summary>
         /// Convert to the decimal a slider holds: false for NaN, infinity and anything beyond

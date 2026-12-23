@@ -84,6 +84,9 @@ candidates, never a guess.
 - `status` is added to **every** reply, failures included, by one choke point
   (`McpServer.WithStatus`): `document`, `ui`, `solving`, plus `solving_since`, `modal_inferred`,
   `solving_document`, `hint` when something is off.
+- When a slider keeps a different number from the one requested (it rounds to its decimal places),
+  `gh_canvas` `set`, `config` and `add` reply `value` as stored, plus `requested` (the caller's
+  text) and `note`. `success` stays true; both are absent when the slider holds the request.
 - Per-id actions return per-id results, and `success:false` overall when any id failed.
 - There is no pagination. Long listings are capped where they are (`outline` problems at 10,
   `tree` at 50 ids per call); `status` is not capped.

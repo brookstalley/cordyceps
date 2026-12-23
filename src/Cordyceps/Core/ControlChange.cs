@@ -93,6 +93,12 @@ namespace Cordyceps.Core
         /// <summary>What the control holds now.</summary>
         ControlState Read();
 
+        /// <summary>
+        /// What the control would hold after <see cref="Write"/> of <paramref name="state"/>: the same,
+        /// except where the control adjusts it, as a slider rounds.
+        /// </summary>
+        ControlState Fit(ControlState state);
+
         /// <summary>Make the control hold <paramref name="state"/>, as nearly as it can.</summary>
         void Write(ControlState state);
     }
@@ -143,8 +149,8 @@ namespace Cordyceps.Core
 
         /// <summary>
         /// Make the change and return what the control holds afterwards, read back from it. When the
-        /// control already holds the target, nothing is written and <paramref name="beforeWrite"/> is
-        /// not called.
+        /// control already holds the target, or what it would make of the target, nothing is written
+        /// and <paramref name="beforeWrite"/> is not called.
         /// </summary>
         /// <param name="beforeWrite">
         /// What must happen before the control changes. Inside an edit, that is recording it
@@ -154,7 +160,7 @@ namespace Cordyceps.Core
         {
             if (beforeWrite == null) throw new ArgumentNullException(nameof(beforeWrite));
             var held = _control.Read();
-            if (held.Equals(Target)) return held;
+            if (held.Equals(Target) || held.Equals(_control.Fit(Target))) return held;
 
             beforeWrite();
             _control.Write(Target);
@@ -209,15 +215,26 @@ namespace Cordyceps.Core
         /// <param name="id">The control's full GUID.</param>
         /// <param name="type">The control's type name.</param>
         /// <param name="requested">The value as the caller sent it.</param>
-        public static Dictionary<string, object> Reply(string id, string type, string requested)
+        /// <param name="held">What <see cref="Apply"/> returned.</param>
+        public Dictionary<string, object> Reply(string id, string type, string requested, ControlState held)
         {
-            return new Dictionary<string, object>
+            if (held == null) throw new ArgumentNullException(nameof(held));
+            var reply = new Dictionary<string, object>
             {
                 ["success"] = true,
                 ["id"] = id,
                 ["type"] = type,
                 ["value"] = requested
             };
+
+            // A slider rounds, so its reply says what it holds. The other kinds hold what they were
+            // given, and their reply keeps the caller's own spelling of it.
+            if (_control.Kind == ControlKind.Slider)
+            {
+                reply["value"] = SliderConfig.NumberText(held.Number);
+                SliderConfig.AddAdjustment(reply, requested, held.Number);
+            }
+            return reply;
         }
     }
 }

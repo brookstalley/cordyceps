@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Grasshopper.GUI.Base;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
 
@@ -28,8 +29,22 @@ namespace Cordyceps.Core
         public decimal Maximum { get; private init; }
         public IReadOnlyList<(string Name, string Value)> Items { get; private init; }
 
+        private Func<ControlState, ControlState> Adjust { get; init; }
+
         public ControlState Read() => _read();
+        public ControlState Fit(ControlState state) => Adjust == null ? state : Adjust(state);
         public void Write(ControlState state) => _write(state);
+
+        /// <summary>
+        /// The number <paramref name="slider"/> would store for <paramref name="value"/>: rounded by
+        /// Grasshopper's own function to the slider's accuracy and decimal places, then kept within its
+        /// range. It only answers "would this change anything?"; a reply reads the slider back instead.
+        /// </summary>
+        public static decimal Fit(GH_NumberSlider slider, decimal value)
+        {
+            var rounded = GH_SliderBase.ProcessNumber(value, slider.Slider.Type, slider.Slider.DecimalPlaces);
+            return Math.Min(Math.Max(rounded, slider.Slider.Minimum), slider.Slider.Maximum);
+        }
 
         /// <summary>
         /// The control <paramref name="obj"/> is, or false with the reason when it is an object that
@@ -54,7 +69,8 @@ namespace Cordyceps.Core
                         state => slider.SetSliderValue(state.Number))
                     {
                         Minimum = slider.Slider.Minimum,
-                        Maximum = slider.Slider.Maximum
+                        Maximum = slider.Slider.Maximum,
+                        Adjust = state => ControlState.OfNumber(Fit(slider, state.Number))
                     };
                     return true;
 

@@ -41,10 +41,12 @@ namespace Cordyceps.Tests
             public void Write(ControlState state)
             {
                 Log.Add("write");
-                _state = Decimals.HasValue
-                    ? ControlState.OfNumber(Math.Round(state.Number, Decimals.Value, MidpointRounding.AwayFromZero))
-                    : state;
+                _state = Fit(state);
             }
+
+            public ControlState Fit(ControlState state) => Decimals.HasValue
+                ? ControlState.OfNumber(Math.Round(state.Number, Decimals.Value, MidpointRounding.AwayFromZero))
+                : state;
 
             public ControlState Apply(ControlChange change) => change.Apply(() => Log.Add("record"));
         }
@@ -216,6 +218,16 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void Apply_OfAValueThatRoundsToTheOneHeld_NeitherRecordsNorWrites()
+        {
+            var slider = Slider(3m);
+            slider.Decimals = 0;
+
+            Assert.Equal(3m, slider.Apply(Plan(slider, "2.7")).Number);
+            Assert.Empty(slider.Log);
+        }
+
+        [Fact]
         public void Apply_SelectingOneOfSeveralSelectedItems_IsAChange()
         {
             var list = List(0, 1);
@@ -328,16 +340,59 @@ namespace Cordyceps.Tests
 
         #region Reply
 
+        private static string SetReply(FakeControl control, string type, string value)
+        {
+            var change = Plan(control, value);
+            return JsonConvert.SerializeObject(change.Reply("the-id", type, value, control.Apply(change)));
+        }
+
+        public static IEnumerable<object[]> EchoedKinds() => new[]
+        {
+            new object[] { Panel(""), "Panel", "a\"b", "a\\\"b" },
+            new object[] { Toggle(false), "Boolean Toggle", "yes", "yes" },
+            new object[] { List(0), "Value List", "mid", "mid" },
+        };
+
         [Theory]
-        [InlineData("Panel", "a\"b", "a\\\"b")]
-        [InlineData("Boolean Toggle", "yes", "yes")]
-        [InlineData("Value List", "mid", "mid")]
-        [InlineData("Number Slider", "2.50", "2.50")]
-        public void Reply_IsTheSetContract(string type, string value, string json)
+        [MemberData(nameof(EchoedKinds))]
+        public void Reply_OfAKindThatHoldsWhatItIsGiven_KeepsTheCallersSpelling(object control, string type, string value, string json)
         {
             Assert.Equal(
                 "{\"success\":true,\"id\":\"the-id\",\"type\":\"" + type + "\",\"value\":\"" + json + "\"}",
-                JsonConvert.SerializeObject(ControlChange.Reply("the-id", type, value)));
+                SetReply((FakeControl)control, type, value));
+        }
+
+        [Theory]
+        [InlineData("4", "4")]
+        [InlineData("2.50", "2.5")]
+        [InlineData("1e1", "10")]
+        public void Reply_OfASliderThatHoldsTheRequest_IsTheNumberAndNothingMore(string value, string stored)
+        {
+            Assert.Equal(
+                "{\"success\":true,\"id\":\"the-id\",\"type\":\"Number Slider\",\"value\":\"" + stored + "\"}",
+                SetReply(Slider(1m), "Number Slider", value));
+        }
+
+        [Fact]
+        public void Reply_OfASliderThatRounded_GivesTheStoredNumber_AndSaysSo()
+        {
+            var slider = Slider(1m);
+            slider.Decimals = 0;
+
+            Assert.Equal(
+                "{\"success\":true,\"id\":\"the-id\",\"type\":\"Number Slider\",\"value\":\"3\",\"requested\":\"2.7\"," +
+                "\"note\":\"Requested 2.7, but the slider holds 3: a slider keeps only what its range and precision allow. " +
+                "Change those with action='config' (min, max, decimals).\"}",
+                SetReply(slider, "Number Slider", "2.7"));
+        }
+
+        [Fact]
+        public void Reply_SaysSo_WhenTheRoundedValueWasAlreadyHeld()
+        {
+            var slider = Slider(3m);
+            slider.Decimals = 0;
+
+            Assert.Contains("\"requested\":\"2.7\"", SetReply(slider, "Number Slider", "2.7"));
         }
 
         #endregion
