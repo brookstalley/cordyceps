@@ -34,10 +34,13 @@ messages moved to `DataTreeReader`, so both report them alike.
   and happens when that solve ends, if the same document is open and the control still holds the
   sweep's last value.
 - (10) A value set by someone else during a sweep is kept. Any other canvas edit stops the sweep too.
+- A sweep is refused while a solver switch is off: setting the control would clear the results
+  downstream, and no solve would bring them back.
 - (12) After an aborted solve the original value is solved again.
 
 **Verification:** the run and the rules by unit test. The Grasshopper side is compiled and read in the
 decompiled SDK, not run; the live checks are in the build plan's held records.
 
-**Consumer note:** additive. New action and four new optional arguments on `gh_document`: `control`,
+## Consumer note
+Additive. New action and four new optional arguments on `gh_document`: `control`,
 `values`, `read`, `allowSideEffects`.

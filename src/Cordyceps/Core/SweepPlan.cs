@@ -119,8 +119,9 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
-        /// What <paramref name="control"/> holds in <paramref name="state"/>, as text the caller can
-        /// pass to <c>set</c>; a value list's items by name.
+        /// What <paramref name="control"/> holds in <paramref name="state"/>, as text; a value list's
+        /// items by name. <see cref="CanSet"/> says whether <c>set</c> makes the same of it. It can differ from what
+        /// <c>get</c> reports, which names one item and applies a slider's own expression.
         /// </summary>
         public static string ValueText(IControl control, ControlState state)
         {
@@ -128,10 +129,54 @@ namespace Cordyceps.Core
             {
                 case ControlKind.Slider: return SliderConfig.NumberText(state.Number);
                 case ControlKind.Toggle: return state.On ? "true" : "false";
+                case ControlKind.ValueList when state.Selected.Count == 0: return "(none)";
                 case ControlKind.ValueList:
                     return string.Join(", ", state.Selected.Where(i => i < control.Items.Count).Select(i => control.Items[i].Name));
                 default: return state.Text;
             }
+        }
+
+        /// <summary>
+        /// Whether <c>set</c> with <paramref name="text"/> makes the control hold
+        /// <paramref name="state"/>. In a value list it selects exactly one item, the first whose name
+        /// or value matches, which need not be the one meant.
+        /// </summary>
+        public static bool CanSet(IControl control, ControlState state, string text) =>
+            ControlChange.TryPlan(control, text, out var change, out _) && change.Target.Equals(state);
+
+        /// <summary>
+        /// The selection <paramref name="state"/> of a value list holding <paramref name="before"/>, as
+        /// it is written now that it holds <paramref name="after"/>: a selection is kept by position,
+        /// which an edit of the items moves. Null when a selected item is not there exactly once.
+        /// Other controls' states do not depend on items and come back as they are.
+        /// </summary>
+        public static ControlState Follow(ControlState state, IReadOnlyList<(string Name, string Value)> before, IReadOnlyList<(string Name, string Value)> after)
+        {
+            if (state?.Selected == null || before.SequenceEqual(after)) return state;
+            var moved = new List<int>();
+            foreach (var index in state.Selected)
+            {
+                var places = Enumerable.Range(0, after.Count).Where(i => after[i].Equals(before[index])).ToList();
+                if (places.Count != 1) return null;
+                moved.Add(places[0]);
+            }
+            return ControlState.OfSelection(moved);
+        }
+
+        /// <summary>
+        /// The reply refusing a sweep because a solver switch is off, or null when a solve can run. Asked
+        /// before the control is touched: setting it clears every result downstream, and with no
+        /// solve to follow they would stay empty even after it is put back.
+        /// </summary>
+        public static string SolverRefusal(SolveState? refusal, bool documentEnabled)
+        {
+            if (refusal == null) return null;
+            return new JObject
+            {
+                ["success"] = false,
+                ["error"] = $"Nothing was changed. A sweep solves once per value, and no solve can run now ({SolvePolicy.Name(refusal.Value)}); solve.remedy says what to do.",
+                ["solve"] = new SolveOutcome(refusal.Value, elapsedMs: 0, documentEnabled: documentEnabled).ToField()
+            }.ToString(Formatting.None);
         }
 
         /// <summary>
@@ -314,6 +359,9 @@ namespace Cordyceps.Core
         /// <summary>The document's own solver switch.</summary>
         public bool SolverOn { get; init; } = true;
 
+        /// <summary>Grasshopper's global solver switch.</summary>
+        public bool SolutionsOn { get; init; } = true;
+
         /// <summary>
         /// The document is solving right now. The UI thread can be asked for work then, because a
         /// dialog shown by a component keeps answering it, but an object must not be changed:
@@ -337,6 +385,7 @@ namespace Cordyceps.Core
     /// </summary>
     public interface ISweepHost
     {
+        /// <summary>The control as the latest <see cref="Look"/> found it, a value list's items included.</summary>
         IControl Control { get; }
 
         /// <summary>Run <paramref name="work"/> on the UI thread under the document lock, and wait for it.</summary>
@@ -346,10 +395,10 @@ namespace Cordyceps.Core
         void Post(Action work);
 
         /// <summary>
-        /// Run <paramref name="work"/> on the UI thread once the solve that is running has ended.
-        /// UI thread only, and only while <see cref="SweepView.Solving"/>.
+        /// Run <paramref name="work"/> on the UI thread the next time Rhino is idle, never before
+        /// this returns. UI thread only. A solve can still be running then.
         /// </summary>
-        void AfterSolve(Action work);
+        void WhenIdle(Action work);
 
         /// <summary>UI thread only.</summary>
         SweepView Look();
@@ -364,6 +413,9 @@ namespace Cordyceps.Core
         JArray Read();
 
         void Log(string message);
+
+        /// <summary>Record a failure where the human sees it too.</summary>
+        void LogError(string message);
     }
 
     /// <summary>Why a sweep ended before its last value.</summary>
@@ -526,6 +578,13 @@ namespace Cordyceps.Core
         // The newest undo record when the sweep was planned. The sweep adds none.
         private readonly Guid _lastEdit;
 
+        // Names this sweep in the log, where an earlier one can have left the same words.
+        private readonly string _token = Guid.NewGuid().ToString("N").Substring(0, 8);
+
+        // Taken at the start, when the original's indices still mean the original's items.
+        private readonly string _originalText;
+        private readonly IReadOnlyList<(string Name, string Value)> _originalItems;
+
         // The canvas shows _held, solved.
         private bool _solved;
 
@@ -554,10 +613,17 @@ namespace Cordyceps.Core
             _elapsed = elapsed;
             _held = original.Target;
             _lastEdit = lastEdit;
+            _originalText = SweepPlan.ValueText(host.Control, original.Target);
+            _originalItems = ItemsOf(host.Control);
         }
 
         private TimeSpan Remaining => _timeout - _elapsed();
-        private string OriginalText => SweepPlan.ValueText(_host.Control, _original.Target);
+
+        private static IReadOnlyList<(string Name, string Value)> ItemsOf(IControl control) =>
+            control.Kind == ControlKind.ValueList ? control.Items.ToList() : new List<(string Name, string Value)>();
+
+        // A state the sweep knows, as the control's items stand now; null when it no longer can be.
+        private ControlState Now(ControlState state) => SweepPlan.Follow(state, _originalItems, ItemsOf(_host.Control));
 
         public SweepResult Run()
         {
@@ -568,15 +634,15 @@ namespace Cordyceps.Core
             }
             catch (Exception ex) // prawduct:allow prawduct/broad-except -- the control must be put back whatever a step threw (a busy document, a component's own failure), and the caller must still get the rows that ran
             {
-                _host.Log($"Sweep step failed: {ex}");
+                _host.LogError($"Sweep step failed: {ex}");
                 stop = new SweepStop(SweepStop.Failed, $"a step failed: {ex.Message}");
             }
 
             var restore = Restore();
             stop = Explain(stop, restore.View);
             if (stop != null || restore.State != SweepRestoreState.Restored)
-                _host.Log($"Sweep ended after {_rows.Count} of {_steps.Count} values ({stop?.Reason ?? "all ran"}); control {SweepRestore.Name(restore.State)}, original value '{OriginalText}'");
-            return new SweepResult(OriginalText, _steps, _rows, stop, restore);
+                _host.Log($"Sweep ended after {_rows.Count} of {_steps.Count} values ({stop?.Reason ?? "all ran"}); control {SweepRestore.Name(restore.State)}, original value '{_originalText}'");
+            return new SweepResult(_originalText, _steps, _rows, stop, restore);
         }
 
         private SweepStop RunSteps()
@@ -593,7 +659,8 @@ namespace Cordyceps.Core
                 SweepSolve solve = null;
                 _host.OnUiThread(() =>
                 {
-                    blocked = Blocked(_host.Look());
+                    var now = _host.Look();
+                    blocked = Blocked(now) ?? SwitchedOff(now, step);
                     if (blocked != null) return;
                     _touched = true;
                     _solved = false;
@@ -649,6 +716,15 @@ namespace Cordyceps.Core
         // Grasshopper then times none.
         private static bool SolvedNothing(SweepRow row, SweepView view) => !view.SolverOn && row.Solve?.SolveMs == null;
 
+        // Before the control is touched, for the reason SweepPlan.SolverRefusal gives.
+        private static SweepStop SwitchedOff(SweepView view, SweepStep step)
+        {
+            var refusal = SolvePolicy.Refusal(view.SolverOn, view.SolutionsOn);
+            if (refusal == null) return null;
+            var name = SolvePolicy.Name(refusal.Value);
+            return new SweepStop(name, $"no solve could run any more ({name}), so '{step.Requested}' was not set. {SolvePolicy.Remedy(refusal.Value, view.SolverOn)}");
+        }
+
         /// <summary>Why the sweep may not go on with what it finds; null when it may. UI thread only.</summary>
         private SweepStop Blocked(SweepView view)
         {
@@ -656,8 +732,10 @@ namespace Cordyceps.Core
             if (gone != null) return gone;
             if (view.Solving) return new SweepStop(SweepStop.Busy, "Grasshopper is in the middle of another solve, probably behind a dialog a component is showing.");
             var now = _host.Control.Read();
-            if (!now.Equals(_held))
+            if (!now.Equals(Now(_held)))
                 return new SweepStop(SweepStop.ControlChanged, $"someone set the control to '{SweepPlan.ValueText(_host.Control, now)}' while the sweep was running.");
+            if (!ItemsOf(_host.Control).SequenceEqual(_originalItems))
+                return new SweepStop(SweepStop.CanvasChanged, "someone changed the value list's items while the sweep was running.");
             if (view.LastEdit != _lastEdit)
                 return new SweepStop(SweepStop.CanvasChanged, "someone edited the canvas while the sweep was running"
                     + (string.IsNullOrEmpty(view.LastEditName) ? "" : $" (the newest step in the undo list is now '{view.LastEditName}')")
@@ -734,21 +812,23 @@ namespace Cordyceps.Core
                 SweepRestore result;
                 try
                 {
-                    // Reached through a dialog in the middle of a solve: come back when it has ended.
+                    // Reached through a dialog in the middle of a solve: look again later. Asked
+                    // again rather than told by an event, because a document closed mid-solve
+                    // raises none, and the end of a solve nested in another is not the end.
                     if (_host.Look().Solving)
                     {
-                        _host.AfterSolve(Attempt);
+                        _host.WhenIdle(Attempt);
                         return;
                     }
                     result = PutBack();
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- runs from Rhino's message queue, where a throw would reach Rhino itself; the failure is logged and answered instead
                 {
-                    _host.Log($"Sweep restore failed: {ex}");
-                    result = NotRestored($"putting it back failed: {ex.Message}", holds: NodeRead.Try(() => _host.Control.Read(), _ => null));
+                    _host.LogError($"Sweep restore failed: {ex}");
+                    result = NotRestored($"putting it back failed: {ex.Message} {SetBack}", holds: NodeRead.Try(() => _host.Control.Read(), _ => null));
                 }
                 _settled();
-                _host.Log($"Sweep restore: {SweepRestore.Name(result.State)} ('{OriginalText}'){(result.Note == null ? "" : $", {result.Note}")}");
+                _host.Log($"Sweep restore {_token}: {SweepRestore.Name(result.State)} ('{_originalText}'){(result.Note == null ? "" : $", {result.Note}")}");
                 done.TrySetResult(result);
             }
 
@@ -758,15 +838,15 @@ namespace Cordyceps.Core
             }
             catch (Exception ex) // prawduct:allow prawduct/broad-except -- the queue refused the work (Rhino is closing), so nothing more can be done but say so
             {
-                _host.Log($"Sweep restore could not be queued: {ex}");
+                _host.LogError($"Sweep restore could not be queued: {ex}");
                 _settled();
-                return NotRestored($"Rhino did not accept the work of putting it back: {ex.Message}");
+                return NotRestored($"Rhino did not accept the work of putting it back: {ex.Message} {SetBack}");
             }
 
             var patience = Remaining > _patience ? Remaining : _patience;
             if (!done.Task.Wait(patience))
                 return new SweepRestore(SweepRestoreState.Pending,
-                    $"Rhino is still busy, usually with the solve, so the control has not been put back yet. That happens when Rhino is free, unless someone sets the control first. Do not change the control before then: poll gh_inspect(action='connection') until solving is false, then check that gh_canvas(action='get') reads '{OriginalText}'. gh_inspect(action='log') has a 'Sweep restore' line once it is done.");
+                    $"Rhino is still busy, usually with the solve, so the control has not been put back yet. That happens when Rhino is free, unless someone sets the control first. Do not change the control before then: poll gh_inspect(action='connection') until solving is false, then read the line 'Sweep restore {_token}' in gh_inspect(action='log'), which says what became of it. Until that line is there, it has not happened.");
 
             var restore = done.Task.Result;
             restore.Solve = WaitForOriginal(restore.Scheduled);
@@ -785,7 +865,7 @@ namespace Cordyceps.Core
             }
             catch (Exception ex) // prawduct:allow prawduct/broad-except -- the control is already back, so a failed wait must not lose the rows; the solve is reported as scheduled, which is all that is known
             {
-                _host.Log($"Sweep: waiting for the original value's solve failed: {ex}");
+                _host.LogError($"Sweep: waiting for the original value's solve failed: {ex}");
                 return new SolveOutcome(SolveState.Scheduled);
             }
         }
@@ -801,9 +881,13 @@ namespace Cordyceps.Core
 
             var control = _host.Control;
             var now = control.Read();
-            var away = !now.Equals(_original.Target);
-            if (away && _held != null && !now.Equals(_held))
+            var original = Now(_original.Target);
+            var away = !now.Equals(original);
+            if (away && _held != null && !now.Equals(Now(_held)))
                 return NotRestored($"someone set it to '{SweepPlan.ValueText(control, now)}' during the sweep, and that was kept.", view, now);
+
+            if (original == null)
+                return NotRestored($"someone changed the value list's items during the sweep, and what it held is not among them exactly once. '{SweepPlan.ValueText(control, now)}' is only what the sweep was trying. {SetBack}", view, now);
 
             // The last value was the original one and is solved: the canvas is as it was.
             if (!away && _solved)
@@ -811,11 +895,11 @@ namespace Cordyceps.Core
 
             // Compared with the original itself, not with what the control would make of it: a range
             // changed meanwhile clamps the original to another value, which is not "restored".
-            var held = _original.Apply(() => { });
-            var state = held.Equals(_original.Target) ? SweepRestoreState.Restored : SweepRestoreState.NotRestored;
+            var held = ControlChange.To(control, original).Apply(() => { });
+            var state = held.Equals(original) ? SweepRestoreState.Restored : SweepRestoreState.NotRestored;
             var note = state == SweepRestoreState.Restored
                 ? null
-                : $"The control held '{OriginalText}' before the sweep and now holds '{SweepPlan.ValueText(control, held)}', the nearest its settings allow.";
+                : $"The control held '{_originalText}' before the sweep and now holds '{SweepPlan.ValueText(control, held)}', the nearest its settings allow.";
 
             SweepSolve solve = null;
             try
@@ -828,7 +912,7 @@ namespace Cordyceps.Core
             }
             catch (Exception ex) // prawduct:allow prawduct/broad-except -- the control is back; a failure to start its solve is reported beside that, not instead of it
             {
-                _host.Log($"Sweep: the control is back, but its solve could not be started: {ex}");
+                _host.LogError($"Sweep: the control is back, but its solve could not be started: {ex}");
                 note = Join(note, $"Its solve could not be started ({ex.Message}); run gh_document(action='recompute').");
             }
             return new SweepRestore(state, note, solve, view)
@@ -839,8 +923,12 @@ namespace Cordyceps.Core
 
         private static string Join(string first, string second) => first == null ? second : $"{first} {second}";
 
+        private string SetBack => Now(_original.Target) is { } original && SweepPlan.CanSet(_host.Control, original, _originalText)
+            ? "To put it back, use gh_canvas(action='set') with original as the value."
+            : "gh_canvas(action='set') cannot put it back, so ask the human to.";
+
         private SweepRestore NotRestored(string why, SweepView view = null, ControlState holds = null) =>
-            new SweepRestore(SweepRestoreState.NotRestored, $"The control held '{OriginalText}' before the sweep and was not put back: {why}", view: view)
+            new SweepRestore(SweepRestoreState.NotRestored, $"The control held '{_originalText}' before the sweep and was not put back: {why}", view: view)
             {
                 Holds = holds == null ? null : SweepPlan.ValueText(_host.Control, holds)
             };

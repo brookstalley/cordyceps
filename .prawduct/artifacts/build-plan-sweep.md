@@ -105,9 +105,10 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
    control goes back when that solve ends. Why: waiting would break the timeout, and giving up would
    break Inference 4. It is safe to run late because it decides when it runs: it puts the value back
    only if this same document is open, holds this same control, and the control still holds the value
-   the sweep set last. If it is reached in the middle of a solve (a dialog keeps Rhino answering), it
-   waits for that solve's end. If the solve never ends the reply has already said `pending`, further
-   sweeps are refused with that reason, and the log gets a `Sweep restore` line only once it is done.
+   the sweep set last. In a value list whose items were edited meanwhile, the original item is found
+   again by name and value; if it is gone, the reply says so and asks for the human. If it is reached in the middle of a solve (a dialog keeps Rhino answering), it
+   looks again each time Rhino is idle until the solve has ended or the document is closed. If the solve never ends the reply has already said `pending`, further
+   sweeps are refused with that reason, and the log gets the line that the reply names only once it is done.
 10. (Delegate) If a person or another call changes the control during the sweep, the sweep stops and
     keeps their value, and the reply says so and what it is. Why: its later rows would be labelled
     with the wrong value, and putting ours back would undo their edit. (Integration) Any other canvas
@@ -129,6 +130,8 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
 15. (Delegate) A sweep is refused inside a cluster editor, as `snapshot` and `revert` are. Why: leaving
     the editor mid-sweep closes the edited document and hands its state to the cluster, so the
     control could not be put back.
+16. (Integration) A sweep is refused while either solver switch is off, before the control is set.
+    Why: setting it clears every result downstream, and no solve would bring them back.
 - **Tradeoff accepted:** the timeout bounds the waits for solves. A step's short UI call can still wait
   behind something else on Rhino's UI thread, as every other call does.
 
@@ -179,7 +182,8 @@ clusters and plugins are compiled but have never run.
    rest, `W` is back at 3.
 6. **Over budget:** `S` sleeping 10 s, `timeout=3`: the reply has `over_budget` and
    `restore.state: "pending"`. When the solve ends, `W` goes back to 3 by itself. A second sweep
-   sent before that is refused, and `gh_inspect(action='log')` then has a `Sweep restore` line.
+   sent before that is refused, and `gh_inspect(action='log')` then has the line that
+   `restore.note` names.
    Repeat, and set `W` to 7 by hand the moment the solve ends or send `gh_canvas(action='set')`
    during it: 7 stays.
 7. **Escape:** press Escape during a step: `stopped.reason` is `aborted` and `W` is back.
@@ -192,7 +196,8 @@ clusters and plugins are compiled but have never run.
     and `timeout=3`: the reply is `pending`, no "expired during a solution" dialog appears, and `W` is
     back at 3 after the box is closed and the solve ends.
 11. **Refusals:** a slider wired to the Cordyceps component's inputs is not found or is refused, a
-    sweep inside a cluster editor is refused, and a disabled slider is refused.
+    sweep inside a cluster editor is refused, and a disabled slider is refused. With the solver
+    off (`gh_document(action='solver', enabled=false)`), the sweep is refused and `M` keeps its value.
 
 ## Status
 

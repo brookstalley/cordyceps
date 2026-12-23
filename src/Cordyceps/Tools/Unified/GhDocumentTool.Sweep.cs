@@ -80,6 +80,11 @@ namespace Cordyceps.Tools.Unified
                 sideEffects = SweepEffects.Find(facts);
                 note = SweepPlan.UnfedNote(reads.Where(r => !solved.Contains(r.Object)).Select(r => r.Object.NickName).Distinct().ToList());
 
+                // The switches alone: the watcher is asked when the first solve is scheduled.
+                refusal = SweepPlan.SolverRefusal(SolvePolicy.Refusal(doc.Enabled, GH_Document.EnableSolutions), doc.Enabled);
+                if (refusal != null)
+                    return refusal;
+
                 // Last, so that a refusal above never has to give it back; and before the original is
                 // read, because an earlier sweep may still be about to put its own back.
                 if (!SweepGate.Shared.TryEnter(obj.NickName, out problem))
@@ -187,7 +192,7 @@ namespace Cordyceps.Tools.Unified
                 ControlType = obj.GetType().Name;
             }
 
-            public IControl Control { get; }
+            public IControl Control { get; private set; }
             public Guid ControlId { get; }
             public string ControlType { get; }
 
@@ -195,15 +200,15 @@ namespace Cordyceps.Tools.Unified
 
             public void Post(Action work) => RhinoApp.InvokeOnUiThread(work);
 
-            // Queued from the event rather than run in it: Grasshopper has not finished the solve yet.
-            public void AfterSolve(Action work)
+            // Not Post: on the UI thread InvokeOnUiThread runs the work at once.
+            public void WhenIdle(Action work)
             {
-                void Ended(object sender, GH_SolutionEventArgs e)
+                void Idle(object sender, EventArgs e)
                 {
-                    _doc.SolutionEnd -= Ended;
-                    Post(work);
+                    RhinoApp.Idle -= Idle;
+                    work();
                 }
-                _doc.SolutionEnd += Ended;
+                RhinoApp.Idle += Idle;
             }
 
             public SweepView Look()
@@ -213,13 +218,19 @@ namespace Cordyceps.Tools.Unified
                 if (open && ToolHelpers.TryGetActiveDocument(_tool._context, out var focused, out focusError) && !ReferenceEquals(focused, _doc))
                     focusError = $"'{focused.DisplayName}' is focused now; the sweep was working on '{_doc.DisplayName}'.";
                 var edit = open ? LastEdit(_doc) : default;
+                var hasControl = open && Holds(_object);
+                if (hasControl && GhControl.TryFor(_object, out var control, out _))
+                    Control = control;
                 return new SweepView
                 {
                     Open = open,
                     FocusError = focusError,
-                    HasControl = open && Holds(_object),
+                    HasControl = hasControl,
                     SolverOn = open && _doc.Enabled,
-                    Solving = open && _doc.SolutionState == GH_ProcessStep.Process,
+                    SolutionsOn = GH_Document.EnableSolutions,
+                    // Both: after a solve nested in another ends, the document's own state no longer
+                    // says that the outer one is running, and the record is lost if the watcher stops.
+                    Solving = open && (_doc.SolutionState == GH_ProcessStep.Process || SolverState.Shared.IsSolving(_doc.DocumentID)),
                     LastEdit = edit.Id,
                     LastEditName = edit.Name
                 };
@@ -243,6 +254,8 @@ namespace Cordyceps.Tools.Unified
             })));
 
             public void Log(string message) => DebugLog.WriteLine(message);
+
+            public void LogError(string message) => DebugLog.Error(message);
 
             private JObject ReadOne(SweepRead read)
             {

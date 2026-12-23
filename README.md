@@ -152,7 +152,7 @@ Cordyceps provides **7 tools with over 100 actions** — consolidated to minimiz
 | `gh_script` | Script component configuration |
 | `gh_inspect` | Connection/liveness probe, status, outputs, data-tree shape (paths and counts without the data), data tracing, debugging |
 
-Every call that changes the Grasshopper canvas is one Grasshopper undo step: press Ctrl+Z in Grasshopper to undo an agent's last call. A call that fails partway leaves the canvas as it was.
+Every call that changes the Grasshopper canvas is one Grasshopper undo step: press Ctrl+Z in Grasshopper to undo an agent's last call. The exceptions are a sweep, which puts its control back itself, and restoring a snapshot, which replaces the document. A call that fails partway leaves the canvas as it was.
 
 ### Rhino
 

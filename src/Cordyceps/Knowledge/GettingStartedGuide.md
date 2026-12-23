@@ -239,7 +239,7 @@ component stops serving when its tab loses focus.
 
 ## Undo and failed calls
 
-Every call that changes the canvas is one Grasshopper undo step: a human presses Ctrl+Z in
+Every call that changes the canvas, except `sweep`, `solver` and `revert`, is one Grasshopper undo step: a human presses Ctrl+Z in
 Grasshopper and gets the canvas back as it was before that call. The reply's `undo` field names the
 step (`"Cordyceps: gh_wire connect"`) and is absent when nothing changed. A call that fails partway
 rolls back: `success: false`, `rolledBack: true`, and the canvas is unchanged. You cannot call undo

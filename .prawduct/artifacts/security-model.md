@@ -64,7 +64,7 @@ authorization has nothing to separate. The OWASP API items reduce to:
 - **Excessive data exposure:** replies carry document content by design; the caller is the owner.
 
 The **human beside the agent** is the authorization layer that matters in practice: every
-Grasshopper edit is one undo step they can reverse, and actions that remove things refuse ambiguous
+Grasshopper edit is one undo step they can reverse (a `sweep` puts its control back itself), and actions that remove things refuse ambiguous
 names (default nicknames, the default group name) so an agent cannot delete "whichever Circle".
 That is a safety property against a confused agent, not a security control against an attacker.
 
