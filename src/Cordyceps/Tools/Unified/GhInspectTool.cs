@@ -58,7 +58,8 @@ namespace Cordyceps.Tools.Unified
                     Name = "outputs",
                     Description = "Get output values from a component",
                     Required = new[] { "id" },
-                    Example = "action='outputs', id='abc-123'"
+                    Example = "action='outputs', id='abc-123'",
+                    Tips = new[] { "count is every item on the output, nulls included; nulls says how many of them are null (absent when none are). preview shows the first 10 items that are not null, and truncated means count is over 10." }
                 },
                 ["trace"] = new ActionInfo
                 {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 
 namespace Cordyceps.Core.DataTrees
 {
@@ -27,6 +28,12 @@ namespace Cordyceps.Core.DataTrees
         /// touches only the ones it shows; read it within the UI-thread call that made it.
         /// </summary>
         public IEnumerable<object> Items { get; }
+
+        /// <summary>
+        /// The nulls <see cref="ItemCount"/> counts and <see cref="Items"/> leaves out. Walks every
+        /// item, so ask only for a reply that prints it.
+        /// </summary>
+        public int NullCount => ItemCount - Items.Count();
     }
 
     /// <summary>
@@ -50,16 +57,21 @@ namespace Cordyceps.Core.DataTrees
         /// </summary>
         public static bool IsTruncated(PortValues values) => values.ItemCount > Cap;
 
-        /// <summary>One port's entry in the <c>outputs</c> reply.</summary>
-        public static object OutputEntry(string name, string type, PortValues values) => new
+        /// <summary>
+        /// One port's entry in the <c>outputs</c> reply. <c>count</c> includes nulls and
+        /// <c>preview</c> cannot show them, so <c>nulls</c> says how many there are, and is there
+        /// only when there are some, as in <c>tree</c>.
+        /// </summary>
+        public static JObject OutputEntry(string name, string type, PortValues values)
         {
-            name,
-            type,
-            count = values.ItemCount,
-            branches = values.BranchCount,
-            preview = Texts(values),
-            truncated = IsTruncated(values)
-        };
+            var entry = new JObject { ["name"] = name, ["type"] = type, ["count"] = values.ItemCount };
+            int nulls = values.NullCount;
+            if (nulls > 0) entry["nulls"] = nulls;
+            entry["branches"] = values.BranchCount;
+            entry["preview"] = new JArray(Texts(values));
+            entry["truncated"] = IsTruncated(values);
+            return entry;
+        }
 
         /// <summary>
         /// One port's entry in the <c>geometry</c> reply, or null when no shown item could be
