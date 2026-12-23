@@ -131,5 +131,50 @@ namespace Cordyceps.Tests
             Assert.Null(WireListView.Reply(Listing(Wired().Append(Lone(NodePart.Name, NodePart.MessageLevel))))["unread"]);
             Assert.Contains($"{D}: Ports boom", (string)WireListView.Reply(Listing(Wired().Append(Lone(NodePart.Ports))), C)["unread"]);
         }
+
+        // ---- gh_wire list: a wire it cannot place -------------------------------------------------
+
+        private const string Unplaced =
+            "1 wire(s) could not be traced to an output on the canvas, so they are not listed: into {0}: 'A' source x has no attributes or owner";
+
+        [Fact]
+        public void Wires_OneWithNoOwner_IsCountedAndExplained_WhateverTheFilter()
+        {
+            var snap = Listing(Wired(), unplaced: new[] { new UnplacedWire(B, "'A' source x has no attributes or owner") });
+            var expected = string.Format(Unplaced, B);
+
+            var all = WireListView.Reply(snap);
+            Assert.Equal(expected, (string)all["unread"]);
+            Assert.Equal(4, (int)all["count"]);
+            Assert.True((bool)all["success"]);
+
+            // Its source is what is unknown, so it may be a wire of the object asked about.
+            Assert.Equal(expected, (string)WireListView.Reply(snap, C)["unread"]);
+        }
+
+        [Fact]
+        public void Wires_OneWithNoOwner_IsToldApartFromAnObjectThatThrew()
+        {
+            var snap = Listing(Wired(Threw(NodePart.Name)), unplaced: new[] { new UnplacedWire(B, "'A' source x has no attributes or owner") });
+
+            Assert.StartsWith(string.Format(Unplaced, B) + ". Also, 1 object(s) threw while being read", (string)WireListView.Reply(snap)["unread"]);
+        }
+
+        [Fact]
+        public void Wires_ManyWithNoOwner_AreCountedPastTheCap()
+        {
+            var many = Enumerable.Range(0, NodeRead.NamedCap + 2).Select(i => new UnplacedWire(B, $"w{i}")).ToList();
+            var text = (string)WireListView.Reply(Listing(Wired(), unplaced: many))["unread"];
+
+            Assert.StartsWith("12 wire(s)", text);
+            Assert.EndsWith("w9; +2 more", text);
+        }
+
+        [Fact]
+        public void TheSnapshot_CountsTheUnplacedWiresItIsGiven()
+        {
+            Assert.Equal(1, Listing(Wired(), unplaced: new[] { new UnplacedWire(B, "r") }).UnreadWires);
+            Assert.Empty(Listing(Wired()).UnplacedWires);
+        }
     }
 }

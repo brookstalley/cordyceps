@@ -46,9 +46,21 @@ namespace Cordyceps.Core.Canvas
                 // A name nobody asked to see is not missing from this reply.
                 if (ends.Contains(node.Id)) unread.AddParts(node.Id, node.Unread, NodePart.Name, NodePart.PortNames);
             }
-            var text = unread.Text("a wire to or from them may be missing here, or have a null name");
-            if (text != null) reply["unread"] = text;
+            var objects = unread.Text("a wire to or from them may be missing here, or have a null name");
+            var unplaced = UnplacedText(snapshot.UnplacedWires);
+            if (objects != null || unplaced != null)
+                reply["unread"] = objects != null && unplaced != null ? $"{unplaced}. Also, {objects}" : unplaced ?? objects;
             return reply;
+        }
+
+        // Every one, whatever the filter: where such a wire starts is what is not known, so it may be
+        // the object the caller asked about.
+        private static string UnplacedText(IReadOnlyList<UnplacedWire> wires)
+        {
+            if (wires.Count == 0) return null;
+            var named = wires.Take(NodeRead.NamedCap).Select(w => $"into {w.TargetId}: {w.Reason}").ToList();
+            if (wires.Count > NodeRead.NamedCap) named.Add($"+{wires.Count - NodeRead.NamedCap} more");
+            return $"{wires.Count} wire(s) could not be traced to an output on the canvas, so they are not listed: {string.Join("; ", named)}";
         }
 
         private static JObject End(CanvasNode node, CanvasPort port) => new JObject

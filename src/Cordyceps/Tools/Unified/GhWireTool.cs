@@ -48,7 +48,7 @@ namespace Cordyceps.Tools.Unified
                     Description = "List all connections on canvas",
                     Optional = new[] { "componentId" },
                     Example = "action='list' OR action='list', componentId='abc' (filter by component)",
-                    Tips = new[] { "unread appears only when some objects threw while being read, and names them: a wire to or from one may be missing or have a null name. Every other wire is listed." }
+                    Tips = new[] { "unread appears only when the list may be short. It names objects that threw while being read: a wire to or from one may be missing or have a null name. It also counts wires that could not be traced to an output on the canvas (the source has no owner, say, or is no longer an output of it), with the object each one goes into; these are not listed, and they appear whatever id you filter by. Every other wire is listed." }
                 },
                 ["clear"] = new ActionInfo
                 {
