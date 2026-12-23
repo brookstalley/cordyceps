@@ -112,49 +112,5 @@ passes.
 
 ## Held for the wave records commit
 
-The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.md` or
-`.prawduct/operator-verification.md`: several PRs appending to those two files at once collide at
-merge, so the coordinator applies every track's entries in one records commit after the wave merges.
-The entries below are this track's, to be copied as written.
-
-### CHANGELOG entries, under `[Unreleased]`
-
-**Added**
-
-- **`release.sh prerelease` cuts a tester build** - For maintainers: `./scripts/release.sh prerelease [VERSION] [--commit REF]` builds the `.gha` from any commit in a temporary worktree, tags `vX.Y.Z-rc.N` on it and publishes a GitHub pre-release with the plugin attached. It never pushes to Yak, touches `main`, edits a tracked file or becomes the "latest" release, so the README download link stays on the last stable version. The version may be left out (the next patch's next rc), given as `X.Y.Z`, or given in full; one that is already released is refused.
-
-**Fixed**
-
-- **`release.sh publish` refuses a version tag that names another commit** - It reused an existing local `vX.Y.Z` tag without checking it, so a leftover tag could have attached the new binary to a tag showing different source. It now checks the tag on origin and locally before building, and stops with both commits named. Re-running to finish a failed publish of the same commit still works.
-- **Re-running `release.sh publish` publishes a Release left as a draft** - GitHub's CLI holds a new Release as a draft until its asset is up, so a run interrupted there left one that a re-run marked latest but did not publish.
-- **`release.sh` refuses a second command and names an unknown option** - `prep publish` used to run `publish`. A mistyped option such as `--dryrun` was read as a version number and refused as a malformed one; the error now says the option is unknown.
-
-### Operator verification entry
-
-## VRF-NNN — release-script Chunk 02 — `release.sh prerelease` against real GitHub, and its build in Rhino
-
-**Status:** pending
-**Added:** 2026-12-22 (release-script, Chunk 02)
-**Where to verify:** a maintainer's machine with `gh` authenticated and push access, then a Rhino 8 install.
-
-**Why this needs a human:** the shell tests use stub `git`, `gh` and `dotnet`. A dry run against the
-real repo and the build step alone (from a detached worktree) were run; the tag push and the GitHub
-pre-release were not, because they publish. Loading the built plugin needs Rhino.
-
-**Verify:**
-
-1. `./scripts/release.sh prerelease X.Y.Z --dry-run` with the next release's version: it names the
-   rc number after the highest on origin and the commit you expect.
-2. The same without `--dry-run`: it ends with a release URL. On GitHub the release is marked
-   **Pre-release**, carries `Cordyceps.gha`, and its tag points at that commit.
-3. `curl -sS -I https://github.com/brookstalley/cordyceps/releases/latest/download/Cordyceps.gha`
-   still redirects to the last stable version's asset.
-4. `git worktree list` shows no `cordyceps-prerelease` entry, and `git status` is as it was.
-5. Re-run step 2 with the full `X.Y.Z-rc.N`: it replaces the asset and the release stays a
-   pre-release.
-6. Download the asset into Grasshopper's Libraries folder, restart Rhino, connect an MCP client:
-   the `initialize` response reports `X.Y.Z-rc.N+build…`.
-7. Optional, Windows (Git Bash): step 2 builds and uploads from the temporary worktree.
-8. At the next stable release, on `main` after the pull: `./scripts/release.sh publish X.Y.Z --dry-run`
-   reports that tag `vX.Y.Z` is free or already at the release commit, and the real `publish` puts
-   the tag on that commit (`git ls-remote --tags origin vX.Y.Z*`).
+Applied on 2026-12-22 in the records commit `records-sweep-1`: the bullets are in `CHANGELOG.md` under `[Unreleased]`,
+and the live check is VRF-033 in `.prawduct/operator-verification.md`. Do not apply it again.

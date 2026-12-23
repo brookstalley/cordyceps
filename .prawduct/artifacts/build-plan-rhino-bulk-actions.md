@@ -89,53 +89,5 @@ Done when: the pinned replies and the Release build pass, and the cumulative rev
 
 ## Held for the wave records commit
 
-Coordinator's decision of 2026-12-22: this branch does not edit `CHANGELOG.md` or
-`.prawduct/operator-verification.md`, because several pull requests appending to those two files at
-once collide at merge; the coordinator applies the entries below in one records commit after the
-wave merges, before any release.
-
-### CHANGELOG, under Changed
-
-- **Breaking: `rhino_render` `material_instantiate` and `material_create` refuse a color that does not parse** - `material_instantiate` ignored a `color` it could not read and created the material without it; `material_create` created the material and listed a bad `emission` in `notApplied`. Both now answer `Invalid color: X` (`Invalid color: X (emission)` for the emission) and create nothing, even when a material of that name already exists. Pass hex `#RRGGBB`, `R,G,B` or a color name, or leave the optional color out ([#116](https://github.com/brookstalley/cordyceps/issues/116)).
-
-### CHANGELOG, under Fixed
-
-- **`material_instantiate` says when a material type did not take the color** - A valid `color` that the built-in type accepts under none of the parameter names Cordyceps tries was dropped and the reply was a plain success. The reply now carries `notApplied: ["color"]` and a `note`; both are null when the color was applied or none was given. Use `material_create` for a material of that color.
-
-### Operator verification
-
-## VRF-NNN — rhino-bulk-actions Chunks 01–03 — bad material colors create nothing; the shared layer lookup and bulk replies
-
-**Status:** pending
-**Added:** 2026-12-22 (rhino-bulk-actions)
-**Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
-
-**Why this needs a human:** the color parser and the bulk replies are unit-tested host-free
-(`ParseHelpers`, `Core/BulkOutcome`), but that nothing reaches the material or layer table, and that
-each action feeds the reply the right counts, are facts of the running host.
-
-**Verify** (in an empty Rhino document):
-
-1. **instantiate refuses:** `rhino_render(action='material_instantiate', type='Metal', name='Bad', color='notacolor')`
-   answers `Invalid color: notacolor`; `material_list` has no `Bad`.
-2. **create refuses:** `material_create name='Bad2' color='#FF0000' emission='notacolor'` answers
-   `Invalid color: notacolor (emission)`; `material_list` has no `Bad2`.
-3. **Valid colors still apply:** `material_instantiate type='Plastic' name='Ok' color='#00FF00'` and
-   `material_create name='Glow' color='#000000' emission='#FF0000'` each create one material with
-   that color, with `notApplied: null`.
-4. **Ambiguous short layer name:** create layers `A::X` and `B::X`; `rhino_scene(action='set_layer',
-   ids='["<a box>"]', layer='X')` and `place_image … layer='X'` are refused listing `A::X, B::X`; no
-   layer is added and the box stays where it was.
-5. **Missing layer is still created:** `set_layer … layer='New::Sub'` creates both and moves the box;
-   `set_layer … layer='sub'` then reuses it.
-6. **Bulk replies:** with one box and one unused GUID, run `select`, `set_name`, `set_color`,
-   `hide`, `show`, `set_layer`, `delete`; each reports the unused GUID in `notFound` with
-   `success: true`. `hide` twice on the box reports `alreadyHidden: 1`. `delete` with only the
-   unused GUID answers `success: false`, "No objects were deleted: none of the given ids exist in
-   the document". `select` with the ids of a locked box reports it in `notSelectable`.
-7. **Lights:** add a point light; `light_set ids='["<light>"]' spotAngle=30` answers `success: false`
-   with the light in `failed`; `light_delete ids='["<unused GUID>"]'` answers `success: false`.
-8. **A type that takes no color:** run `material_instantiate type='<T>' name='C-<T>' color='#00FF00'`
-   for every type `material_library` lists. Each material either shows the green or answers
-   `notApplied: ["color"]` with a `note`. Record which types answer `notApplied`; those accept none of
-   the parameter names tried. A type that answers `notApplied: null` but is not green is a failure.
+Applied on 2026-12-22 in the records commit `records-sweep-1`: the bullets are in `CHANGELOG.md` under `[Unreleased]`,
+and the live check is VRF-032 in `.prawduct/operator-verification.md`. Do not apply it again.
