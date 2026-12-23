@@ -55,15 +55,18 @@ namespace Cordyceps.Tools.Unified
                     valueType = "expression";
                 }
 
-                return JsonConvert.SerializeObject(new
+                var reply = new Dictionary<string, object>
                 {
-                    success = true,
-                    id = component.InstanceGuid.ToString(),
-                    name = component.Name,
-                    nickname = component.NickName,
-                    valueType,
-                    value = currentValue
-                });
+                    ["success"] = true,
+                    ["id"] = component.InstanceGuid.ToString(),
+                    ["name"] = component.Name,
+                    ["nickname"] = component.NickName,
+                    ["valueType"] = valueType,
+                    ["value"] = currentValue
+                };
+                if (component is GH_NumberSlider withExpression)
+                    SliderConfig.AddExpression(reply, withExpression.Expression, withExpression.Slider.Value);
+                return JsonConvert.SerializeObject(reply);
             });
         }
 
@@ -104,20 +107,13 @@ namespace Cordyceps.Tools.Unified
                     // configure a slider identically. The plan refuses, before any change, whatever
                     // the slider cannot hold, checking the range against the bounds the call leaves
                     // as they are.
-                    if (!GhControl.TryFor(slider, out var control, out var controlError))
-                        return ToolHelpers.ErrorResponse(controlError);
                     var plan = SliderConfig.Plan(min, max, value, decimals,
                         slider.Slider.Minimum, slider.Slider.Maximum);
                     if (plan.Error != null)
                         return ToolHelpers.ErrorResponse(plan.Error);
 
-                    // A setting equal to the current one changes nothing, and nor does a value the
-                    // slider rounds to the one it holds; when none differs, the call records nothing
-                    // and pushes no undo step.
-                    bool changes = (plan.SetMinimum && plan.Minimum != slider.Slider.Minimum)
-                        || (plan.SetMaximum && plan.Maximum != slider.Slider.Maximum)
-                        || (plan.SetDecimals && plan.Decimals != slider.Slider.DecimalPlaces)
-                        || (plan.SetValue && ControlChange.Changes(control, ControlState.OfNumber(plan.Value)));
+                    // When the slider would end as it is, the call records nothing and pushes no undo step.
+                    bool changes = GhControl.WouldChange(slider, plan);
 
                     return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "config"), tx =>
                     {
@@ -139,6 +135,7 @@ namespace Cordyceps.Tools.Unified
                         };
                         // Compared with the slider's own value: CurrentValue is the result of the
                         // slider's expression when it has one, which is not an adjusted request.
+                        SliderConfig.AddExpression(reply, slider.Expression, slider.Slider.Value);
                         if (plan.SetValue)
                             SliderConfig.AddAdjustment(reply, value, slider.Slider.Value, GhControl.PrecisionOf(slider));
                         return JsonConvert.SerializeObject(reply);

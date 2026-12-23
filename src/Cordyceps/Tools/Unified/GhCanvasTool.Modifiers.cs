@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Cordyceps.Core;
 using Cordyceps.Core.Edits;
 using Grasshopper.Kernel;
-using Grasshopper.Kernel.Parameters;
 using Newtonsoft.Json;
 
 namespace Cordyceps.Tools.Unified
@@ -47,8 +46,8 @@ namespace Cordyceps.Tools.Unified
                 if (target == null)
                     return ToolHelpers.ErrorResponse(resolveError);
 
-                var withExpression = target as IGH_ExpressionParameter;
-                if (!DataModifiers.TryFit(requested, takesExpression: withExpression != null,
+                var ownExpression = ParamExpression.Of(target);
+                if (!DataModifiers.TryFit(requested, takesExpression: ownExpression != null,
                         () => DataModifiers.NoExpressionError(target.Name, target.GetType().Name, ExpressionComponent.Is(obj)),
                         out var plan, out var expressionError))
                     return ToolHelpers.ErrorResponse(expressionError);
@@ -81,7 +80,7 @@ namespace Cordyceps.Tools.Unified
                 if (plan.SetMapping && target.DataMapping != requestedMapping) changed.Add("mapping");
                 if (plan.SetSimplify && target.Simplify != plan.Simplify) changed.Add("simplify");
                 if (plan.SetReverse && target.Reverse != plan.Reverse) changed.Add("reverse");
-                bool expressionChanges = plan.SetExpression && (withExpression.Expression ?? string.Empty) != plan.Expression;
+                bool expressionChanges = plan.SetExpression && ownExpression.Text != plan.Expression;
                 if (expressionChanges) changed.Add("expression");
 
                 // Recording the modifiers expires the param's owning object, so downstream
@@ -98,8 +97,7 @@ namespace Cordyceps.Tools.Unified
                         if (changed.Contains("mapping")) target.DataMapping = requestedMapping;
                         if (changed.Contains("simplify")) target.Simplify = plan.Simplify;
                         if (changed.Contains("reverse")) target.Reverse = plan.Reverse;
-                        // Null is how Grasshopper's own menu clears it.
-                        if (expressionChanges) withExpression.Expression = plan.Expression.Length == 0 ? null : plan.Expression;
+                        if (expressionChanges) ownExpression.Text = plan.Expression;
                     }
 
                     response["mode"] = "write";

@@ -200,7 +200,7 @@ namespace Cordyceps.Tools.Unified
                     Tips = new[] {
                         "valueType is slider, panel, toggle, value_list or expression; it is unknown, with a null value, for anything else",
                         "For an Expression component, value is its formula, e.g. '-x*2'. One typed in Grasshopper's editor can hold display symbols such as ≤ for <=; set accepts them as they are",
-                        "For a slider that has its own expression, value is that expression's result, not the number set gives it"
+                        "For a slider that has its own expression, value is that expression's result, which is what it outputs; expression is the formula and sliderValue the number it is set to (its x, which set and config change). Read, set or clear the formula with action='modifier'"
                     }
                 },
                 ["set"] = new ActionInfo
@@ -228,8 +228,8 @@ namespace Cordyceps.Tools.Unified
                         "For value lists, items is required: items='[{\"name\":\"A\",\"value\":\"0\"}]'. It must be a non-empty array of objects with only the keys name and value (a missing one defaults to 'Item' / '0'); one bad item refuses the whole list before the list is touched",
                         "A value list keeps its selection by item name where that item still exists; otherwise item 0 is selected",
                         "Refused before anything is applied: a non-numeric 'value' or one outside the range the call leaves the slider with ('Value V out of range [min, max]', parity with action='set'), decimals outside 0-8, a min, max or value that is not finite or beyond ±7.92E+28, and min greater than max. A lone min or max is checked against the slider's current other bound, so pass both to move the range; min equal to max is allowed",
-                        "The reply reads min, max, value and decimals back from the slider, which fits them to each other: with decimals=0 a max of 9.6 becomes 10, and a value outside a new range moves to its nearest bound. When the slider holds a different number from the value you passed (it rounds to its decimals, or to a whole, even or odd number if that is its slider type), the reply adds requested and note",
-                        "Settings equal to the current ones record nothing; a call that changes nothing returns no undo"
+                        "The reply reads min, max, value and decimals back from the slider, which fits them to each other: with decimals=0 a max of 9.6 becomes 10, and a value outside a new range moves to its nearest bound. When the slider holds a different number from the value you passed (it rounds to its decimals, or to a whole, even or odd number if that is its slider type), the reply adds requested and note. For a slider that has its own expression, value is its result, and the reply adds expression and sliderValue, as get does",
+                        "Settings equal to the current ones, or that the slider rounds to them, record nothing; a call that changes nothing returns no undo"
                     }
                 },
                 ["preview"] = new ActionInfo
@@ -353,7 +353,7 @@ namespace Cordyceps.Tools.Unified
                         "Omit mapping/simplify/reverse/expression to READ the current state; each one you pass is applied, the rest are left unchanged",
                         "mapping: 'none', 'flatten', or 'graft' (Grasshopper's DataMapping)",
                         "simplify/reverse: true or false",
-                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only Number, Integer, Point, Vector and Complex params have one; on any other type a formula is refused and '' does nothing, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
+                        "expression: a formula of x applied to each value of the param, e.g. expression='x*2' (Grasshopper's right-click Expression). Unlike the other three, '' is not 'omitted': it clears the expression. Only a Number Slider and Number, Integer, Point, Vector and Complex params have one; on any other type a formula is refused and '' does nothing, and its reported modifiers have no expression field. It is parsed when solved: check gh_inspect(action='status')",
                         "An Expression component's own formula is not a modifier: read and set it with action='get' and action='set'",
                         "param: the port's exact name or nickname (case ignored only when that leaves one match), or its 0-based index; not needed for a free-floating parameter. Partial names are refused with suggestions.",
                         "side: 'input' or 'output' (default: 'input')",

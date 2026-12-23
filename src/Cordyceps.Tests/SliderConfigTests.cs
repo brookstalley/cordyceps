@@ -487,5 +487,103 @@ namespace Cordyceps.Tests
         }
 
         #endregion
+
+        #region Changes: does a config call record anything
+
+        private static bool Changes(SliderState held, SliderNumbers numbers = SliderNumbers.Decimal,
+            double min = NoMin, double max = NoMax, string value = NoValue, int decimals = NoDecimals)
+        {
+            var plan = SliderConfig.Plan(min, max, value, decimals, held.Minimum, held.Maximum);
+            Assert.Null(plan.Error);
+            // Grasshopper's own rounding, by type.
+            return SliderConfig.Changes(plan, held, numbers, (v, d) => numbers switch
+            {
+                SliderNumbers.Decimal => System.Math.Round(v, d, System.MidpointRounding.AwayFromZero),
+                SliderNumbers.Whole => System.Math.Round(v, System.MidpointRounding.AwayFromZero),
+                SliderNumbers.Even => 2m * System.Math.Round(v / 2m),
+                _ => 2m * System.Math.Floor(v / 2m) + 1m
+            });
+        }
+
+        private static readonly SliderState ZeroToTen = new SliderState(0m, 10m, 1, 5m);
+
+        [Fact]
+        public void Changes_IsFalse_WhenEveryNumberRoundsToTheOneHeld()
+        {
+            Assert.False(Changes(ZeroToTen, max: 10.04));
+            Assert.False(Changes(ZeroToTen, min: -0.04));
+            Assert.False(Changes(ZeroToTen, value: "5.04"));
+            Assert.False(Changes(ZeroToTen, min: 0.01, max: 9.96, value: "4.96", decimals: 1));
+            Assert.False(Changes(new SliderState(0m, 10m, 3, 5m), SliderNumbers.Whole, max: 10.4));
+        }
+
+        [Fact]
+        public void Changes_IsFalse_WhenEverySettingIsTheOneHeld()
+        {
+            Assert.False(Changes(ZeroToTen));
+            Assert.False(Changes(ZeroToTen, min: 0, max: 10, value: "5", decimals: 1));
+            // Bounds that its precision does not fit, as a person can leave them, are not this call's to change.
+            Assert.False(Changes(new SliderState(0.123m, 9.87m, 1, 5m), min: 0.123, decimals: 1));
+        }
+
+        [Fact]
+        public void Changes_IsTrue_ForEachSettingThatMoves()
+        {
+            Assert.True(Changes(ZeroToTen, max: 10.06));
+            Assert.True(Changes(ZeroToTen, min: 0.05));
+            Assert.True(Changes(ZeroToTen, value: "5.1"));
+            Assert.True(Changes(ZeroToTen, decimals: 2));
+            // The bound rounds to the one held only at the old precision.
+            Assert.True(Changes(ZeroToTen, max: 10.04, decimals: 2));
+            // The value is carried along by the new bound.
+            Assert.True(Changes(ZeroToTen, max: 4));
+        }
+
+        [Theory]
+        [InlineData(SliderNumbers.Whole, 3)]
+        [InlineData(SliderNumbers.Even, 4)]
+        public void Changes_KnowsThatTheMaximumStaysAboveTheMinimum(SliderNumbers numbers, int heldMaximum)
+        {
+            var held = new SliderState(2m, heldMaximum, 0, 2m);
+
+            // Grasshopper puts the maximum back where it was.
+            Assert.False(Changes(held, numbers, max: 2));
+            Assert.True(Changes(held, numbers, max: heldMaximum + 2));
+        }
+
+        [Fact]
+        public void Changes_AnInvertedRange_IsPutRightByANewValue()
+        {
+            Assert.True(Changes(new SliderState(10m, 0m, 1, 5m), value: "6"));
+        }
+
+        #endregion
+
+        #region A slider's own expression
+
+        [Fact]
+        public void AddExpression_TellsTheResultFromTheNumberSet()
+        {
+            var reply = new System.Collections.Generic.Dictionary<string, object> { ["value"] = 10.0 };
+
+            SliderConfig.AddExpression(reply, "x*2", 5m);
+
+            Assert.Equal("{\"value\":10.0,\"expression\":\"x*2\",\"sliderValue\":5.0}", Newtonsoft.Json.JsonConvert.SerializeObject(reply));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("  ")]
+        public void AddExpression_AddsNothing_WhenThereIsNone(string expression)
+        {
+            var reply = new System.Collections.Generic.Dictionary<string, object>();
+
+            SliderConfig.AddExpression(reply, expression, 5m);
+
+            Assert.Empty(reply);
+        }
+
+        #endregion
     }
 }

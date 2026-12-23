@@ -23,6 +23,9 @@ namespace Cordyceps.Core
     /// <summary>What decides how a slider rounds: its type, and its decimal places, which only <see cref="SliderNumbers.Decimal"/> uses.</summary>
     public readonly record struct SliderPrecision(SliderNumbers Numbers, int Decimals);
 
+    /// <summary>Everything <c>config</c> can change about a slider, as it holds it.</summary>
+    public readonly record struct SliderState(decimal Minimum, decimal Maximum, int Decimals, decimal Value);
+
     /// <summary>
     /// Pure, host-free policy for which Number Slider settings a caller's raw
     /// <c>min</c>/<c>max</c>/<c>value</c>/<c>decimals</c> arguments should apply, decoupled from the
@@ -127,6 +130,73 @@ namespace Cordyceps.Core
                 setMax, maximum,
                 setDecimals, setDecimals ? decimals : 0,
                 setValue, target);
+        }
+
+        /// <summary>
+        /// Whether applying <paramref name="plan"/> would leave the slider holding anything different.
+        /// False when every setting asked for is the one it has, and when the slider would round what
+        /// was asked for to what it has: such a call must record nothing.
+        /// </summary>
+        /// <param name="plan">The accepted plan.</param>
+        /// <param name="held">What the slider holds now.</param>
+        /// <param name="numbers">The slider's type, which a plan cannot change.</param>
+        /// <param name="round">How the slider rounds a number to that type and to some decimal places.</param>
+        public static bool Changes(SliderConfigPlan plan, SliderState held, SliderNumbers numbers, Func<decimal, int, decimal> round)
+        {
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
+            if (round == null) throw new ArgumentNullException(nameof(round));
+
+            // Asked first: a slider can hold bounds its precision does not fit until it next solves,
+            // and a call that asks for nothing new is not the one to change them.
+            bool asks = (plan.SetMinimum && plan.Minimum != held.Minimum)
+                || (plan.SetMaximum && plan.Maximum != held.Maximum)
+                || (plan.SetDecimals && plan.Decimals != held.Decimals)
+                || (plan.SetValue && plan.Value != held.Value);
+            return asks && Settled(plan, held, numbers, round) != held;
+        }
+
+        /// <summary>
+        /// What the slider holds once the plan is applied, by the rule of Grasshopper's
+        /// <c>GH_SliderBase.FixDomain</c> and <c>FixValue</c>: the bounds round first, then the maximum
+        /// is kept far enough above the minimum, then the value rounds and is kept within them.
+        /// </summary>
+        private static SliderState Settled(SliderConfigPlan plan, SliderState held, SliderNumbers numbers, Func<decimal, int, decimal> round)
+        {
+            int decimals = plan.SetDecimals ? plan.Decimals : held.Decimals;
+            decimal minimum = round(plan.SetMinimum ? plan.Minimum : held.Minimum, decimals);
+            decimal maximum = round(plan.SetMaximum ? plan.Maximum : held.Maximum, decimals);
+            switch (numbers)
+            {
+                case SliderNumbers.Whole:
+                    maximum = Math.Max(maximum, minimum + 1m);
+                    break;
+                case SliderNumbers.Even:
+                case SliderNumbers.Odd:
+                    maximum = Math.Max(maximum, minimum + 2m);
+                    break;
+                default:
+                    if (maximum < minimum) maximum = minimum + 0.000001m * (minimum - maximum);
+                    break;
+            }
+            decimal value = round(plan.SetValue ? plan.Value : held.Value, decimals);
+            return new SliderState(minimum, maximum, decimals, Math.Min(Math.Max(value, minimum), maximum));
+        }
+
+        /// <summary>
+        /// Add <c>expression</c> and <c>sliderValue</c> to a reply about a slider that has an expression
+        /// of its own; add nothing when it has none. Its <c>value</c> is then the expression's result,
+        /// and without these it looks like a slider that does not hold the number it was given. Shared by
+        /// <c>get</c> and <c>config</c>.
+        /// </summary>
+        /// <param name="reply">The reply to add to.</param>
+        /// <param name="expression">The slider's expression; blank or null when it has none.</param>
+        /// <param name="sliderValue">The number the slider is set to, which the expression calls x.</param>
+        public static void AddExpression(IDictionary<string, object> reply, string expression, decimal sliderValue)
+        {
+            if (reply == null) throw new ArgumentNullException(nameof(reply));
+            if (string.IsNullOrWhiteSpace(expression)) return;
+            reply["expression"] = expression;
+            reply["sliderValue"] = (double)sliderValue;
         }
 
         /// <summary>

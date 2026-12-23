@@ -223,7 +223,7 @@ namespace Cordyceps.Core
 
         /// <summary>The refusal for an <c>expression</c> on a parameter whose type cannot have one.</summary>
         /// <param name="name">The parameter's name.</param>
-        /// <param name="typeName">Its class name: a Number Slider's type name is 'Number', which is supported.</param>
+        /// <param name="typeName">Its class name, because types that cannot have one can share a type name with those that can.</param>
         /// <param name="onExpressionComponent">True for a port of an Expression component, where the formula is probably what was meant.</param>
         public static string NoExpressionError(string name, string typeName, bool onExpressionComponent) =>
             $"'{name}' ({typeName}) does not support an expression, so nothing was changed. " +

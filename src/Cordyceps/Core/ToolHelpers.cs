@@ -760,9 +760,8 @@ namespace Cordyceps.Core
         /// </remarks>
         public static object BuildModifierInfo(IGH_Param param)
         {
-            // Grasshopper stores a cleared expression as null; only a type without one reports none.
-            string expression = param is IGH_ExpressionParameter e ? e.Expression ?? string.Empty : null;
-            return DataModifiers.Describe(ToMappingChoice(param.DataMapping), param.Simplify, param.Reverse, expression);
+            // Null, and so no field, only for a type that cannot have one.
+            return DataModifiers.Describe(ToMappingChoice(param.DataMapping), param.Simplify, param.Reverse, ParamExpression.Of(param)?.Text);
         }
 
         /// <summary>

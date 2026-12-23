@@ -90,8 +90,9 @@ candidates, never a guess.
   or to a whole, even or odd number by its type),
   `gh_canvas` `set`, `config` and `add` reply `value` as stored, plus `requested` (the caller's
   text) and `note`. `success` stays true; both are absent when the slider holds the request.
-  On a slider with its own expression, `config`'s `value` is the expression's result, as `get`'s is;
-  `requested` and `note` still compare the request with the number the slider holds.
+  On a slider with its own expression, `config`'s `value` is the expression's result, as `get`'s is,
+  and both add `expression` and `sliderValue`, the number the slider holds; `requested` and `note`
+  compare the request with that number.
 - Per-id actions return per-id results, and `success:false` overall when any id failed.
 - There is no pagination. Long listings are capped where they are (`outline` problems at 10,
   `tree` at 50 ids per call); `status` is not capped.
