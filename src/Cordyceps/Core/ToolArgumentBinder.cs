@@ -38,7 +38,9 @@ namespace Cordyceps.Core
             {
                 var param = parameters[i];
                 if (arguments.ValueKind == JsonValueKind.Object &&
-                    arguments.TryGetProperty(param.Name, out var argVal))
+                    arguments.TryGetProperty(param.Name, out var argVal) &&
+                    // An explicit null is an argument left out, not the text "null".
+                    argVal.ValueKind != JsonValueKind.Null)
                 {
                     args[i] = JsonTypeConverter.ConvertJsonValue(argVal, param.ParameterType);
                 }

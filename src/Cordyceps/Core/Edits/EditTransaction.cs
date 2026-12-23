@@ -83,9 +83,10 @@ namespace Cordyceps.Core.Edits
 
         /// <summary>
         /// Before a change no dedicated event covers: a slider's range or value, a toggle, panel
-        /// text, value-list items, a group's members or colour, a component's ports or script
-        /// source. Archives the whole object, and first the wires of its inputs and of every input
-        /// its outputs feed, so a port the change removes gets its wires back on undo.
+        /// text, value-list items, a group's members or colour, a component's ports, formula or
+        /// script source, a param's expression. Archives the whole object, and first the wires of its
+        /// inputs and of every input its outputs feed, so a port the change removes gets its wires
+        /// back on undo.
         /// </summary>
         public void RecordGeneric(IGH_DocumentObject obj) => _journal.Record(EditKind.Generic, obj);
 

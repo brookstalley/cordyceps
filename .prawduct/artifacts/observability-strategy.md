@@ -29,6 +29,7 @@ traces, and nothing leaves the machine (`operational-spec.md` § Monitoring).
 |---|---|---|---|
 | Status block on every tool reply | Focused document, UI-thread state, `solving` / `solving_since`, the solving document when it differs, `modal_inferred` | `Core/StatusEnvelope.cs` (compact form) | The agent, on every call, failures included |
 | Health endpoint | Endpoint answered, tool count, command count, uptime, active document, full host status | `GET /health` (`McpServer.HandleHealthCheckAsync`); `gh_inspect(action='connection')` | Agents, scripts, a user with `curl` |
+| Document pin | The pinned document, whether the focused one matches, and what to do when it does not | `grasshopper.target` in `gh_inspect(action='connection')`, only while a pin is set; each change is logged | The agent finding out why calls are refused |
 | Debug log | Timestamped entries at INFO / WARN / ERROR / DEBUG | `Core/DebugLog.cs` → `Core/LogBuffer.cs`, a 500-entry in-memory ring buffer | The agent through `gh_inspect(action='log')`; the user in Rhino's command history |
 | Component outputs | `About` (version, build), `Status` (listening, port, command count, URL), `LastCommand` | `CordycepsComponent` | The user, on the canvas |
 | Component runtime messages | Start failures with the fix, e.g. a port conflict | `CordycepsComponent`, `McpServer.Start()` | The user |

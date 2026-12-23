@@ -39,8 +39,10 @@
     <Compile Include="..\Cordyceps\Core\BuildVersion.cs" Link="BuildVersion.cs" />
     <Compile Include="..\Cordyceps\Core\GhArchiveSave.cs" Link="GhArchiveSave.cs" />
     <Compile Include="..\Cordyceps\Core\SliderConfig.cs" Link="SliderConfig.cs" />
+    <Compile Include="..\Cordyceps\Core\ControlChange.cs" Link="ControlChange.cs" />
     <Compile Include="..\Cordyceps\Core\ValueListItems.cs" Link="ValueListItems.cs" />
     <Compile Include="..\Cordyceps\Core\DataModifiers.cs" Link="DataModifiers.cs" />
+    <Compile Include="..\Cordyceps\Core\ExpressionComponent.cs" Link="ExpressionComponent.cs" />
     <Compile Include="..\Cordyceps\Core\ParamSyncPlan.cs" Link="ParamSyncPlan.cs" />
     <Compile Include="..\Cordyceps\Core\InfrastructureIds.cs" Link="InfrastructureIds.cs" />
     <Compile Include="..\Cordyceps\Core\Canvas\CanvasSnapshot.cs" Link="Canvas\CanvasSnapshot.cs" />
@@ -57,6 +59,7 @@
     <Compile Include="..\Cordyceps\Core\McpResultFormatter.cs" Link="McpResultFormatter.cs" />
     <Compile Include="..\Cordyceps\Core\UnifiedToolHelpers.cs" Link="UnifiedToolHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\PlaceImageValidation.cs" Link="PlaceImageValidation.cs" />
+    <Compile Include="..\Cordyceps\Core\LayerInputs.cs" Link="LayerInputs.cs" />
     <Compile Include="..\Cordyceps\Core\ParseHelpers.cs" Link="ParseHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\IdBatch.cs" Link="IdBatch.cs" />
     <Compile Include="..\Cordyceps\Core\BulkEntries.cs" Link="BulkEntries.cs" />
@@ -72,6 +75,7 @@
     <Compile Include="..\Cordyceps\Core\JsonRpcRequest.cs" Link="JsonRpcRequest.cs" />
     <Compile Include="..\Cordyceps\Core\ServerState.cs" Link="ServerState.cs" />
     <Compile Include="..\Cordyceps\Core\SnapshotStore.cs" Link="SnapshotStore.cs" />
+    <Compile Include="..\Cordyceps\Core\DocumentPin.cs" Link="DocumentPin.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeSummary.cs" Link="DataTrees\TreeSummary.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeAlignment.cs" Link="DataTrees\TreeAlignment.cs" />
     <Compile Include="..\Cordyceps\Core\DataTrees\TreeStatusText.cs" Link="DataTrees\TreeStatusText.cs" />

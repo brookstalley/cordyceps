@@ -50,6 +50,24 @@ namespace Cordyceps.Tools.Unified
                         "solverEnabled is this document's own solver switch (gh_document(action='solver') sets it). solutionsLocked is Grasshopper's global switch: true when the solver is locked in Grasshopper (or Rhino is mid-command), which Cordyceps never changes. A solve runs only when solverEnabled is true and solutionsLocked is false."
                     }
                 },
+                ["target"] = new ActionInfo
+                {
+                    Name = "target",
+                    Description = "Pin your work to one Grasshopper document, so that a call made after the human switched tabs is refused instead of acting on another definition. Without id: show the pin, the focused document and every open document with its id",
+                    Optional = new[] { "id" },
+                    Example = "action='target' (list), then action='target', id='<document id>' (pin or move the pin), and action='target', id='none' when done (clear the pin you set)",
+                    Tips = new[]
+                    {
+                        "Tools always work on the focused document. The pin never sends a call to a document that is not focused; it refuses the call, with an error naming the pinned and the focused document and what to do.",
+                        "Reply: {pinned, focused, callsAllowed, documents: [{id, name, filePath, focused, pinned}], note}. callsAllowed is there while a pin is set; note is there while calls would be refused.",
+                        "id is a full document id from this list, or 'none'. You may pin a document that is not focused: calls are refused until the human focuses its tab, which no tool can do.",
+                        "Refused while pinned elsewhere, reads included: every action that uses the canvas or a canvas object, and capture_viewport, which shows the focused definition's preview. Still answered: target, snapshots, capture_views, undo/redo and help here; gh_inspect connection, log, categories and docs; gh_canvas search; every rhino_* tool, since those act on the Rhino document.",
+                        "The pin is shared by every client and every Cordyceps component in this Rhino. Move or clear only a pin you set; if you did not set it, ask the human first, because another client may be relying on it. It lasts until it is cleared or Rhino closes. It survives revert and a reconnect. Closing the document does not clear it: calls are refused until the file is opened again or the pin is moved or cleared.",
+                        "The pin is the document's id and, if it was saved when you pinned it, its file. If the human saves the pinned document under a new name, or opens a copy or a never-saved document with the same id in its place, calls are refused until you pin it again with the same id. Your own action='save' to another path writes a copy: the open document keeps its file, and the pin still fits.",
+                        "Two open documents can share an id (a Save As copy, or new documents made from a template file). An id that two open documents share cannot be pinned, and calls are refused while a copy of the pinned document is open.",
+                        "Limit: a pin set on a never-saved document has no file to compare, so another document with the same id (one made from the same template) would be accepted after the pinned one is closed. Have the human save the document in Grasshopper, then pin it, when that matters."
+                    }
+                },
                 ["save"] = new ActionInfo
                 {
                     Name = "save",
@@ -202,7 +220,7 @@ namespace Cordyceps.Tools.Unified
             _context = context;
         }
 
-        [McpServerTool, Description("Document operations. Actions: info|save|clear|solver|recompute|undo|redo|snapshot|revert|snapshots|snapshot_delete|capture_canvas|capture_viewport|capture_region|capture_views|help")]
+        [McpServerTool, Description("Document operations. Actions: info|target|save|clear|solver|recompute|undo|redo|snapshot|revert|snapshots|snapshot_delete|capture_canvas|capture_viewport|capture_region|capture_views|help")]
         public string GhDocument(
             [Description("Action to perform")] string action,
             [Description("File path for save/capture")] string path = null,
@@ -219,7 +237,8 @@ namespace Cordyceps.Tools.Unified
             [Description("Region yMin")] double yMin = double.NaN,
             [Description("Region xMax")] double xMax = double.NaN,
             [Description("Region yMax")] double yMax = double.NaN,
-            [Description("recompute, solver (enabled=true) and revert: seconds to wait for the solve, 1-300 (default 30)")] string timeout = null)
+            [Description("recompute, solver (enabled=true) and revert: seconds to wait for the solve, 1-300 (default 30)")] string timeout = null,
+            [Description("target only: full id of the open document to pin your work to, or 'none' to clear the pin (omit to list the open documents)")] string id = null)
         {
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
@@ -242,12 +261,17 @@ namespace Cordyceps.Tools.Unified
                 ("yMin", double.IsNaN(yMin) ? null : (object)yMin),
                 ("xMax", double.IsNaN(xMax) ? null : (object)xMax),
                 ("yMax", double.IsNaN(yMax) ? null : (object)yMax),
-                ("timeout", timeout)
+                ("timeout", timeout),
+                ("id", id)
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
             if (validationError != null)
                 return validationError;
+
+            var misplacedId = DocumentTarget.MisplacedId(action, id);
+            if (misplacedId != null)
+                return ToolHelpers.ErrorResponse(misplacedId);
 
             // Parse enabled strictly for solver ('enabled' is required for it): an unrecognized
             // string must be a validation error, not silently coerced to false.
@@ -270,6 +294,7 @@ namespace Cordyceps.Tools.Unified
             return action.ToLowerInvariant() switch
             {
                 "info" => ActionInfo(),
+                "target" => ActionTarget(id),
                 "save" => ActionSave(path),
                 "clear" => ActionClear(),
                 "solver" => ActionSolver(enabledBool, timeoutSeconds),
@@ -317,6 +342,31 @@ namespace Cordyceps.Tools.Unified
                     // This document's snapshots: the only ones revert can use here.
                     snapshotCount = _snapshots.NamesFor(doc.DocumentID).Count
                 });
+            });
+        }
+
+        /// <summary>
+        /// Read, set, move or clear the document pin (rules: <see cref="DocumentTarget"/>). The pin
+        /// never refuses this action: it is the way out of one.
+        /// </summary>
+        private string ActionTarget(string id)
+        {
+            return _context.ExecuteOnUiThread(() =>
+            {
+                var open = _context.OpenDocuments(out var focused);
+                var before = DocumentPin.Shared.Current;
+
+                var error = DocumentTarget.Apply(DocumentPin.Shared, id, open);
+                if (error != null)
+                    return ToolHelpers.ErrorResponse(error);
+
+                // Every client in this Rhino shares the pin, so a change is logged for whoever
+                // later wonders why calls are refused.
+                var pinned = DocumentPin.Shared.Current;
+                if (pinned?.Id != before?.Id || pinned?.FilePath != before?.FilePath)
+                    DebugLog.WriteLine($"Document pin: {before?.ToString() ?? "none"} {before?.FilePath} -> {pinned?.ToString() ?? "none"} {pinned?.FilePath}", "INFO", 0);
+
+                return DocumentTarget.Reply(pinned, focused, open);
             });
         }
 
@@ -593,8 +643,8 @@ namespace Cordyceps.Tools.Unified
 
                 // Without a canvas there is nothing to install the reverted document into —
                 // fail up front instead of deserializing and silently reporting success.
-                if (Instances.ActiveCanvas == null)
-                    return ToolHelpers.ErrorResponse("No active Grasshopper canvas");
+                if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
+                    return ToolHelpers.ErrorResponse(canvasError);
 
                 // Revert replaces the focused tab, so only a snapshot taken of that document may
                 // go into it; another document's snapshot would overwrite this one's work.
@@ -634,7 +684,6 @@ namespace Cordyceps.Tools.Unified
                 // is removed (removing the canvas's own document makes the canvas jump to another
                 // tab); its file path is set only after the old document is gone (the server
                 // refuses a second document with the same path).
-                var canvas = Instances.ActiveCanvas;
                 var filePath = current.FilePath;
                 var oldName = SnapshotDocumentName(current);
                 DebugLog.WriteLine($"Revert '{name}': replacing '{oldName}' ({current.DocumentID}) through the document server", "INFO", 1);
@@ -728,9 +777,8 @@ namespace Cordyceps.Tools.Unified
             // UI thread; with no document open every snapshot is listed as not focused.
             return _context.ExecuteOnUiThread(() =>
             {
-                Guid? focusedId = ToolHelpers.TryGetActiveDocument(_context, out var doc, out _)
-                    ? doc.DocumentID
-                    : (Guid?)null;
+                // The list spans documents and changes none, so a pin does not refuse it.
+                Guid? focusedId = _context.FocusedDocumentIgnoringPin()?.DocumentID;
 
                 var snapshots = _snapshots.ListFor(focusedId).Select(s => new
                 {

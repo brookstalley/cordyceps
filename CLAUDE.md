@@ -107,7 +107,7 @@ git checkout main && git pull
 # --dry-run previews any of them.
 ```
 
-Prerequisites, the post-release Prawduct bookkeeping (`prawduct-hook cut-change-log --release vX.Y.Z`,
+Prerequisites, the post-release Prawduct bookkeeping (`prawduct-hook cut-change-log --release vX.Y.Z --scope <scope>... --apply`,
 then `prawduct-hook plan-backfill --apply`) and the full flow are in [`docs/release-process.md`](docs/release-process.md).
 
 @AGENTS.md

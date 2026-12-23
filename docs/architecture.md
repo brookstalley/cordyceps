@@ -28,6 +28,9 @@ the solver switch (`gh_document solver`, a switch like Grasshopper's own Lock So
 `Document.Enabled` and restores it at commit, so a toggle made inside an edit would be silently
 undone) and document replacement (`revert`, which installs a new document whose undo stack starts
 empty).
+It is also the only way a tool gets the focused document or the canvas: `TryGetActiveDocument` and
+`TryGetActiveCanvas` first ask the document pin (`Core/DocumentPin.cs`, set by `gh_document target`),
+and `DocumentGateGuardTests` fails on a direct read.
 
 **Core/Edits/** - The edit layer: every Cordyceps call that changes a Grasshopper document's canvas
 content runs as one `EditTransaction`, so it is one Grasshopper undo step a human can Ctrl+Z, and a call that
@@ -41,6 +44,15 @@ add, one record per change and object, rollback past a failed step) live host-fr
 `EditJournal.cs`; joining a nested edit, refused versus unexpected rollback, and when a reply gains
 `undo`, `solve` or `warning` are decided host-free in `EditScope.cs`; the reply shapes are in
 `EditReplies.cs`. All three are linked into the tests.
+
+**Core/ControlChange.cs** + **Core/GhControl.cs** - How `set` changes a control (panel, slider,
+toggle, value list, Expression component). `add` and `config` set a slider together with its range,
+through `SliderConfig.Plan`, and `config` shares the rule for whether a value would change anything.
+`ControlChange` holds the rules host-free: read text as a
+value for the control, change nothing when it already holds it, read back what it holds after the
+write, and make a change back to the current state for a caller that must restore it. `GhControl` is
+the Grasshopper adapter and decides nothing. `ExpressionComponent.cs` reaches the Expression
+component by type name, because its assembly is not referenced.
 
 **Core/Naming/TypeNameRule.cs** + **Core/ComponentRegistry.cs** - The rule that turns a
 component-type name into one type (GUID, exact aliases such as "python", pinned built-ins, exact
@@ -95,10 +107,11 @@ operations.
 Grasshopper tools:
 - **GhCanvasTool** (`gh_canvas`) - Components, values, groups: add, delete, move, find, search,
   list, outline (compact read of the whole definition), bake, get/set values, group management,
-  zoomable parameter management, per-parameter data modifiers (flatten/graft/simplify/reverse)
+  zoomable parameter management, per-parameter data modifiers (flatten/graft/simplify/reverse) and
+  expressions, Expression component formulas
 - **GhWireTool** (`gh_wire`) - Connect/disconnect components, bulk wiring, validate connections
 - **GhDocumentTool** (`gh_document`) - Save, clear documents; snapshots; solver control; capture
-  canvas/viewport
+  canvas/viewport; pin work to one document (`target`)
 - **GhScriptTool** (`gh_script`) - Configure C#/Python script components
 - **GhInspectTool** (`gh_inspect`) - Non-blocking connection/liveness probe, component status,
   data-tree shape (`tree`), trace data flow, retrieve debug output

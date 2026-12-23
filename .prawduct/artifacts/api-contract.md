@@ -50,7 +50,7 @@ each tool's `[Description]`, and are not repeated here so they cannot drift:
 | `gh_canvas` | Components, values, groups, layout, ports, bake | Yes (one undo step per call); reads: `find`, `search`, `list`, `outline`, `info`, `bounds`, `validate`, `get` |
 | `gh_wire` | Wires | `connect`, `disconnect`, `clear`; reads: `list`, `validate` |
 | `gh_script` | C# and Python 3 script components | `set`, `configure` (rebuild and report); reads: `get`, `info` |
-| `gh_document` | Save, clear, solver, recompute, snapshots, captures | `clear`, `revert` (replaces the document), `save` (writes a file), `solver`; `undo`/`redo` are refused for agents |
+| `gh_document` | Save, clear, solver, recompute, snapshots, captures, document pin | `target` (sets or clears the pin, which makes other calls refuse; changes no document), `clear`, `revert` (replaces the document), `save` (writes a file), `solver`; `undo`/`redo` are refused for agents |
 | `gh_inspect` | Status, data flow, trees, log, liveness | Read-only. `connection` never touches the UI thread |
 | `rhino_scene` | Rhino objects, layers, images, command scripts | Yes (Rhino's own undo, not Cordyceps') |
 | `rhino_render` | Display, camera, views, lights, materials, environments | Yes |
@@ -85,6 +85,12 @@ candidates, never a guess.
 - `status` is added to **every** reply, failures included, by one choke point
   (`McpServer.WithStatus`): `document`, `ui`, `solving`, plus `solving_since`, `modal_inferred`,
   `solving_document`, `hint` when something is off.
+- When a slider keeps a different number from the one requested (it rounds to its decimal places,
+  or to a whole, even or odd number by its type),
+  `gh_canvas` `set`, `config` and `add` reply `value` as stored, plus `requested` (the caller's
+  text) and `note`. `success` stays true; both are absent when the slider holds the request.
+  On a slider with its own expression, `config`'s `value` is the expression's result, as `get`'s is;
+  `requested` and `note` still compare the request with the number the slider holds.
 - Per-id actions return per-id results, and `success:false` overall when any id failed.
 - There is no pagination. Long listings are capped where they are (`outline` problems at 10,
   `tree` at 50 ids per call); `status` is not capped.
@@ -104,7 +110,9 @@ Patterns). Exceptions become `{success:false, error: <message>}` with the messag
 trace goes to the debug log, never the reply.
 
 Structured failure fields that clients can rely on: `rolledBack` (boolean) and `rollbackFailures`
-(`[{step, kind, id, error}]`) on a failed edit; `notFound` (array) on bulk Rhino id actions;
+(`[{step, kind, id, error}]`) on a failed edit; `notFound` and `failed` (`notSelectable` for
+`select`) arrays on bulk Rhino actions given ids; `notSelectable` or `skipped`, with a `note` and
+`success: true`, on those given a filter or a class (at most 50 ids listed);
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
 that id is no longer on the canvas; `notOnCanvas` (array of ids) on a `group_remove` that dropped a
@@ -176,7 +184,8 @@ Not a public contract: the text of `error` messages, the exact wording of `hint`
 - Ids are Grasshopper GUIDs (or 8+ hex prefixes, or unique nicknames), opaque to the caller.
 - Canvas coordinates are Grasshopper canvas pixels; geometry uses Rhino model units.
 - Timeouts are seconds (`timeout`); reported durations are milliseconds (`elapsedMs`, `solveMs`).
-- An omitted optional parameter takes its declared default; a missing required one is refused
+- An omitted optional parameter takes its declared default, and an argument sent as JSON `null`
+  counts as omitted; a missing required one is refused
   (`Missing required parameter: <name>`). On output, optional fields are omitted when they do not
   apply.
 

@@ -23,6 +23,9 @@
 #   ./scripts/release.sh prep --dry-run      # preview any command without making changes
 #   ./scripts/release.sh --help
 #
+# prep and publish fetch first and refuse to run unless HEAD is the head of origin's develop
+# (prep) or main (publish).
+#
 # Full walk-through: docs/release-process.md. Don't run the yak/gh commands by hand — this
 # script keeps the csproj version, manifest version, GitHub tag, and yak package in lockstep.
 #
@@ -44,6 +47,7 @@ CHANGELOG="$PROJECT_ROOT/CHANGELOG.md"
 README="$PROJECT_ROOT/README.md"
 RELEASES_DIR="$PROJECT_ROOT/releases"
 DIST_DIR="$PROJECT_ROOT/dist"
+RUNBOOK=".prawduct/runbooks/ship-a-release.md"   # named in messages, relative to the repo root
 
 # gitflow branches
 INTEGRATION_BRANCH="develop"   # where prep runs and the release PR is opened from
@@ -250,6 +254,41 @@ require_clean_tree() {
         exit 1
     fi
     log_success "Working tree clean"
+}
+
+# Stop unless commit $2 is the head of origin's branch $1, fetched now. A checkout behind origin
+# lacks what was merged, and one with commits of its own holds what was never on origin.
+require_origin_head() {
+    local branch="$1" commit="$2"
+    local tracking="refs/remotes/origin/$branch" head
+
+    # The refspec is spelled out so the tracking ref moves even in a single-branch clone.
+    if ! git -C "$PROJECT_ROOT" fetch --quiet --no-tags origin "+refs/heads/$branch:$tracking"; then
+        log_error "Could not fetch $branch from origin."
+        exit 1
+    fi
+    head=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "$tracking^{commit}")
+    if [[ "$commit" == "$head" ]]; then
+        log_success "$branch is at origin/$branch ($commit)"
+        return 0
+    fi
+
+    log_error "Local $branch is at $commit, but origin/$branch is at $head."
+    if git -C "$PROJECT_ROOT" merge-base --is-ancestor "$commit" "$head"; then
+        log_error "This checkout is behind origin/$branch. Run: git pull"
+        if [[ "$branch" == "$RELEASE_BRANCH" ]]; then
+            log_error "If you are retrying a publish that stopped partway, $branch has moved past that version:"
+            log_error "after the pull, publish the version $branch now holds. Details: $RUNBOOK, 'If this doesn't work'."
+        fi
+    else
+        log_error "This checkout has commits that origin/$branch does not:"
+        git -C "$PROJECT_ROOT" --no-pager log --oneline "$tracking..$commit"
+        log_error "Look at them before anything else: they may be work that exists nowhere else."
+        log_error "To keep them, put them on a branch of their own: git branch <name>"
+        log_error "Only once they are kept, or you know they are not needed, move $branch back to origin:"
+        log_error "  git reset --keep origin/$branch   (it takes those commits off $branch)"
+    fi
+    exit 1
 }
 
 # Read <Version> from a csproj file, or stdin (portable across BSD/GNU sed)
@@ -675,6 +714,10 @@ do_prep() {
     ensure_dotnet
     ensure_gh   # opens the PR
 
+    local commit
+    commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "HEAD^{commit}")
+    require_origin_head "$INTEGRATION_BRANCH" "$commit"
+
     CURRENT_VERSION=$(get_current_version)
     log_info "Current version: $CURRENT_VERSION"
 
@@ -751,6 +794,10 @@ do_publish() {
 
     require_branch "$RELEASE_BRANCH"
     require_clean_tree
+    # The commit is fixed here, so the tag names the commit the build started from.
+    local commit
+    commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "HEAD^{commit}")
+    require_origin_head "$RELEASE_BRANCH" "$commit"
     ensure_dotnet   # publish builds the .gha it ships
     ensure_gh
     ensure_yak_login
@@ -764,7 +811,8 @@ do_publish() {
         validate_version "$NEW_VERSION"
         if [[ "$NEW_VERSION" != "$CURRENT_VERSION" ]]; then
             log_error "Requested $NEW_VERSION but $RELEASE_BRANCH csproj is at $CURRENT_VERSION."
-            log_error "Did the prep PR ($INTEGRATION_BRANCH -> $RELEASE_BRANCH) merge and did you 'git pull'?"
+            log_error "If $NEW_VERSION is the newer one, its release PR ($INTEGRATION_BRANCH -> $RELEASE_BRANCH) has not merged."
+            log_error "If $CURRENT_VERSION is the newer one, $RELEASE_BRANCH has moved past $NEW_VERSION: publish $CURRENT_VERSION instead."
             exit 1
         fi
     fi
@@ -773,10 +821,8 @@ do_publish() {
     log_info "Running pre-flight checks..."
     check_changelog "$NEW_VERSION"
 
-    # The commit is fixed here, so the tag names the commit the build started from. The tag may
-    # exist from an earlier run on this same commit, never for another one.
-    local commit tags remote_commit local_commit
-    commit=$(git -C "$PROJECT_ROOT" rev-parse --verify --quiet "HEAD^{commit}")
+    # The tag may exist from an earlier run on this same commit, never for another one.
+    local tags remote_commit local_commit
     tags=$(read_origin_tags)
     remote_commit=$(remote_tag_commit "$tags" "v$NEW_VERSION")
     local_commit=$(local_tag_commit "v$NEW_VERSION")
