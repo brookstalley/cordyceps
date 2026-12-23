@@ -120,7 +120,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     Name = "reports",
                     Description = "Get debug reports from script components",
-                    Example = "action='reports'"
+                    Example = "action='reports'",
+                    Tips = new[] { "Reads each script component's first output whose name contains 'Report' or is 'out'. A script wired to the Cordyceps component is left out, as in every other listing." }
                 },
                 ["categories"] = new ActionInfo
                 {
@@ -376,11 +377,13 @@ namespace Cordyceps.Tools.Unified
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ToolHelpers.ErrorResponse(error);
 
+                var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
                 var reports = new List<object>();
 
                 foreach (var obj in doc.Objects)
                 {
                     if (!(obj is IGH_Component comp)) continue;
+                    if (ToolHelpers.IsCordycepsInfrastructure(comp, infraIds)) continue;
                     if (!comp.GetType().Name.Contains("Script") && !comp.GetType().Name.Contains("Python")) continue;
 
                     var reportParam = comp.Params.Output.FirstOrDefault(p =>
