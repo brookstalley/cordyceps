@@ -960,7 +960,11 @@ Resources: gh://docs/getting-started, gh://docs/canvas-outline, gh://docs/data-t
         }
 
         /// <summary>
-        /// Record that a command was executed
+        /// Record that a command was executed. Runs on the request thread before the tool does, so
+        /// it must not wait for the UI thread: the counters are lock-free, and the component's
+        /// repaint is only requested (<see cref="CordycepsComponent.RefreshComponent"/> returns at
+        /// once, and a repaint may be merged with another or dropped). Anything here that waited
+        /// would hold every call, the connection probe included, until a running solve ends.
         /// </summary>
         public void RecordCommand(string commandType)
         {
