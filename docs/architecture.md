@@ -55,7 +55,7 @@ add, one record per change and object, rollback past a failed step) live host-fr
 
 **Core/ControlChange.cs** + **Core/GhControl.cs** - How `set` changes a control (panel, slider,
 toggle, value list, Expression component). `add` and `config` set a slider together with its range,
-through `SliderConfig.Plan`, and `config` shares the rule for whether a value would change anything.
+through `SliderConfig.Plan`; `SliderConfig.Changes` says whether a `config` would change anything.
 `ControlChange` holds the rules host-free: read text as a
 value for the control, change nothing when it already holds it, read back what it holds after the
 write, and make a change back to the current state for a caller that must restore it. `GhControl` is
