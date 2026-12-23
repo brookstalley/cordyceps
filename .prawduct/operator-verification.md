@@ -238,31 +238,41 @@ drain/teardown bullets of VRF-002 (the lifecycle otherwise unchanged).
   changes participate in document undo is unverified). If Rhino does NOT record them, soften
   the RenderingGuide "Undo Behavior" section and the rhino_render tool note accordingly.
 
-## VRF-006 — gitflow-release-refactor — `release.sh prep`/`publish` end-to-end
+## VRF-006 — gitflow-release-refactor — `release.sh prep`/`publish` against the real services
 
 **Status:** pending
-**Added:** 2026-06-24 (gitflow-release-refactor, Chunk 02)
-**Where to verify:** a real (or throwaway-version) release after this lands on `develop` + `main`, with main strict-protected.
+**Added:** 2026-06-24 (gitflow-release-refactor, Chunk 02); corrected 2026-12-22 (release-followups)
+**Where to verify:** the next release, from a maintainer's machine with `gh` authenticated, push
+access, Rhino 8 and a Yak login.
 
-**Why this needs a human:** `scripts/release.sh` is a bash orchestration script — not unit-testable in
-the xUnit project. Its guards, arg parsing, and dispatch were statically checked (syntax + branch-guard
-failure cases), but the mutating prep/publish flows (build, commit, push, `gh pr create`, tag push, GH
-Release, yak push) are dry-run-guarded and only run for real at a release. shellcheck was unavailable on
-the build host, so the logic was review-verified, not linted.
+**What `scripts/test-release.sh` covers, and needs no release:** it runs a copy of the script with
+stubbed `git`, `gh`, `dotnet` and `yak`, locally and in CI.
+- `prep`: the version bump in csproj and manifest and the CHANGELOG rename; fetch, commit, push of
+  `develop`, then PR, in that order; no commit after a failed build and no PR after a failed push;
+  refusal when `HEAD` is not `origin/develop`'s head; a dry run changes nothing.
+- `publish`: build, yak package, tag, tag push, GitHub Release, Yak push, in that order, pushing
+  only the tag; refusal off `main`, on a dirty tree, when `HEAD` is not `origin/main`'s head, on a
+  version mismatch, a missing tool or login, or a tag naming another commit; every stop before the
+  tag; a failed tag push, Release or asset step; re-running a partial publish; a dry run builds,
+  tags and publishes nothing.
 
-**Verify (at the next release, e.g. v1.4.13):**
-- **Dry-runs first:** on `develop`, `./scripts/release.sh prep --dry-run`; on `main`,
-  `./scripts/release.sh publish --dry-run`. Each should print its full step list and make **no** changes.
-- **prep (on develop):** `./scripts/release.sh prep 1.4.13` bumps csproj+manifest, renames CHANGELOG
-  `[Unreleased]`→`[1.4.13]`, builds the `.gha`, commits `Release v1.4.13`, pushes develop, and opens a
-  develop→main PR. Confirm the PR exists with CHANGELOG notes and `build-test` runs on it.
-- **Merge under protection:** the develop→main PR merges only after `build-test` passes (no direct push) —
-  confirms strict protection + the release path coexist.
-- **publish (on main, after merge + `git pull`):** `./scripts/release.sh publish 1.4.13` builds the yak
-  package, **pushes only the `v1.4.13` tag** (not the branch — confirm the branch push is never attempted),
-  publishes the GitHub Release with the `.gha`, and pushes to yak.
-- **Alignment:** after publish, `develop` and `main` have identical trees (no back-merge needed); the next
-  `prep` starts clean.
+**Why this still needs a human:** the stubs do not show that the real `gh` and `yak` accept the
+arguments they are given, or that GitHub and Yak do what the script assumes. The head check was
+also run with real `git`, but only between local repositories. Windows (Git Bash) is not covered:
+CI runs the tests on Linux.
+
+**Verify (at the next release, `X.Y.Z`):**
+1. On `develop`, `./scripts/release.sh prep --dry-run`; on `main`,
+   `./scripts/release.sh publish --dry-run`. Each reports its branch is at origin's head and
+   changes no tracked file.
+2. `prep X.Y.Z` opens the `develop` → `main` PR with the CHANGELOG notes, `build-test` runs on it,
+   and it merges only after that passes.
+3. On `main` after the pull, `publish X.Y.Z` pushes the `vX.Y.Z` tag on that commit
+   (`git ls-remote --tags origin vX.Y.Z 'vX.Y.Z^{}'`; the `^{}` line names the commit), creates the GitHub Release with `Cordyceps.gha`, and
+   pushes to Yak.
+4. `/releases/latest/download/Cordyceps.gha` serves the new asset, and `yak search cordyceps`
+   reports `X.Y.Z`.
+5. `develop` and `main` have identical trees, so the next `prep` needs no back-merge.
 
 ## VRF-011 — issues-2026-08-21 Chunk 04 — `gh_canvas(action='modifier')` data modifiers
 
@@ -479,13 +489,11 @@ match the installed built-ins, and that nothing lands on the canvas after a refu
 4. `type='Kangaroo2/Goals-Pt/Anchor'` without Kangaroo returns `code: unknown_category`. A random
    GUID returns `guid_not_installed`; a real component GUID creates it.
 5. The pinned names create the pinned GUIDs: `Panel` (59e0b89a-…), `Number Slider` (57da07bd-…),
-   `C# Script` (b6ba1144-…), and `Python 3 Script`, which creates the unified **Script** component
-   (c9b2d725-…, named "Script"), not the dedicated Python 3 Script (719467e6-… in this install) —
-   unchanged from before this branch; `Maths/Python 3 Script` creates the dedicated one. A pin whose
-   GUID is not installed falls back to the ordinary rule silently, and a pin whose GUID is installed
-   as a differently named type creates that type silently, so check the created object's type and
-   GUID, not only that something was created. `Stream Filter`'s pinned GUID (fb97f83d-…) is not
-   installed in this install, so it resolves by the ordinary rule to eeafc956-… (Sets/Tree).
+   `C# Script` (b6ba1144-…), `Python 3 Script` (719467e6-…, the dedicated component) and
+   `Stream Filter` (eeafc956-…, Sets/Tree). `Maths/Script` creates the unified **Script** component
+   (c9b2d725-…). A pin whose GUID is not installed falls back to the ordinary rule silently, and a
+   pin whose GUID is installed as a differently named type creates that type silently, so check the
+   created object's type and GUID, not only that something was created.
 6. `gh_wire(action='connect')` from a slider to a Circle: `targetParam='R'`, `'radius'` and `'1'`
    connect; `'Rad'` is refused with `Did you mean 'R' …` and **no wire is created**.
 7. On Cull Pattern, `targetParam='Pattern'` is refused with the suggestion `'P'`.
@@ -499,7 +507,7 @@ match the installed built-ins, and that nothing lands on the canvas after a refu
 10. Adding a type whose only match is deprecated returns `deprecated: true` and a `warning`.
 11. Every shorthand alias creates the type listed (check the created object's type and category,
     not only success): `c#`, `csharp`, `csharp script` → C# Script; `python`, `python script`,
-    `ghpython` → unified Script (see item 5); `plane`, `xyplane`, `xy` → XY Plane; `xzplane`, `xz`
+    `ghpython` → Python 3 Script (see item 5); `plane`, `xyplane`, `xy` → XY Plane; `xzplane`, `xz`
     → XZ Plane; `yzplane`, `yz` → YZ Plane (all Vector/Plane); `cube` → Box (Params/Geometry);
     `rect` → Params/Rectangle; `circ` → Params/Circle; `ln` → Params/Line; `cyl` → Cylinder
     (Surface/Primitive); `pt` → Point, `crv` → Curve (Params/Geometry); `num` → Number, `int` →
@@ -1052,3 +1060,393 @@ default and blank nicknames is not exercised.
    components' ids, including one that `labels` did not list.
 4. **Absent when empty:** on a canvas with only default nicknames and unique, printable ones,
    `labels` is absent.
+
+## VRF-027 — canvas-bad-input Chunks 01–03 — slider refusal, partial group_move, one per-entry loop
+
+**Status:** pending
+**Added:** 2026-12-22 (canvas-bad-input)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on an empty definition
+holding only the Cordyceps component.
+
+**Why this needs a human:** the rules are unit-tested host-free (`Core/SliderConfig`,
+`Core/GroupMove`, `Core/IdBatch`), but applying a plan to a `GH_NumberSlider`, moving a `GH_Group`'s
+members and the four actions' calls into the shared loop are host code that has only been compiled.
+
+**Verify:**
+
+1. **Refused `add` leaves nothing:** `gh_canvas(action='add', type='slider', x=100, y=100, value='50')`
+   answers `Value 50 out of range [0, 1]`; no slider appears and Cmd+Z has nothing new to undo.
+2. **Accepted `add`:** the same with `min=0, max=100, value='50', decimals=2` shows a slider at 50.00
+   on 0 to 100, identical to adding a plain slider and calling `config` with those four.
+3. **Refused `config` leaves the slider:** on that slider, `config value='150'` and
+   `set value='150'` both answer `Value 150 out of range [0, 100]`, and it still reads 50.
+   `config max=200, value='150'` is accepted.
+4. **An absent member:** group three sliders with `group_create` and `delete` one. `group_move` by
+   `dx=100` replies `success:true`, `movedCount:2`, `notMoved` naming the deleted slider's id as no
+   longer on the canvas, no `failedCount` or `error`, and an `undo` field; both sliders moved, and
+   one Cmd+Z puts them back. A second Cmd+Z restores the third slider, still in the group, and
+   `group_move` then replies without `notMoved`. Repeat with a slider deleted by hand.
+5. **Zero offset and clean group:** with a member absent, `group_move dx=0, dy=0` lists the same
+   `notMoved` with no `undo`. On a group with none absent the reply has no `notMoved`.
+6. **Record, not pass or fail:** `group_move` a group whose member is another group: do the inner
+   group's components move? (`movedCount` counts the inner group today.)
+7. **Per-entry replies:** `preview` and `enable` with `ids` holding a panel (no preview), the same
+   panel again and a slider: per-id results, the repeat's error ending `which failed`,
+   `changedCount` counting objects once. `delete ids=[x, x]` reports `succeeded:2` with one
+   `deletedIds` entry. `move id=x x=10 y=10` replies `{success, id, x, y}`.
+8. **An inverted range and a long bound:** from a C# script component set a slider's
+   `Slider.Minimum` to 10 and `Slider.Maximum` to 1. `config value='3'` succeeds and its reply's
+   `value` is 1, the number the slider shows. On a slider whose maximum is 123456789.12345678,
+   `config value='123456789.12345678'` is accepted.
+9. **Record, not pass or fail:** `add` a slider with `min=0, max=10, decimals=0, value='2.5'`: which
+   number does it hold? The reply carries no value today.
+
+## VRF-028 — wire-ports Chunks 01–03 — connect refuses wires that cannot work, and every port spec is checked
+
+**Status:** pending
+**Added:** 2026-12-22 (wire-ports, #83, #81, #115)
+**Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
+
+**Why this needs a human:** the port rule (`Core/ParamSpecLookup`) and the loop walk
+(`Core/Canvas/WireRules`) are unit-tested host-free. What is not is the glue: that
+`Attributes.HasInputGrip`/`HasOutputGrip` answer as the decompiled SDK says for real objects, that the
+walk reads every wire of a live document, and that a refused call leaves the canvas and the Undo list
+untouched.
+
+**Setup:** a Number Slider named `R`, a Panel named `P`, a Circle named `C1`, an Addition named `SUM`,
+a second Addition named `SUM2`, a Quick Graph named `QG`, and a Point parameter named `PT`. Nothing wired.
+
+**Verify:**
+
+1. **Slider as target:** `gh_wire(action='connect', sourceId='C1', sourceParam='C', targetId='R')`.
+   Expect `success: false`, `Target: 'R' is a Number Slider, which takes no input wire…`,
+   `availableInputs: []`, no `undo`, no wire, and no new Undo entry. The same with a Boolean Toggle, a
+   Value List and a Button.
+2. **Panel as target:** `connect` `C1` output `C` into `P` succeeds and the wire is visible.
+3. **Source with no output:** `connect` `QG` into `P` is refused with `Source: 'QG' is a Quick Graph,
+   which gives no output wire…`.
+4. **Into itself:** `connect` `SUM` output `R` into `SUM` input `A` is refused with `This wire would
+   feed SUM (Addition) its own output…`. The same for `PT` into `PT`.
+5. **Longer loop:** `connect` `SUM` `R` → `SUM2` `A` succeeds. `connect` `SUM2` `R` → `SUM` `A` is
+   refused with `This wire closes a loop: SUM (Addition) → SUM2 (Addition) → SUM (Addition)…`.
+6. **Bulk loop:** disconnect the wire from step 5. Send both wires of step 5 as one `connections`
+   array. Expect `success: false`, `succeeded: 1`, `failed: 1`. Entry 0 is wired; entry 1 is refused
+   and says part of the loop is wired by earlier entries of this call; `results` is in the order sent. One Cmd+Z removes the one wire.
+7. **validate agrees:** first `connect` `SUM` `R` → `SUM2` `A` again (step 6 undid it), so the loop in
+   step 5 can form. Run `validate` with the refused arguments of steps 1, 3, 4 and 5: the same `error`
+   text each time, and nothing changes. On a wire that `connect` accepts it answers `valid: true`.
+8. **An existing impossible wire can be removed:** in a C# script component, or with a build older than
+   this change, make a wire into `R` (`slider.AddSource(...)`). `gh_wire(action='clear', id='R')`
+   removes it; make it again and `disconnect` (`targetParam='0'`) removes it.
+9. **Specs on a free-floating param:** `connect` `R` → `C1` `R` with `sourceParam` `'0'`, `'R'`,
+   `'Number Slider'`, and omitted: each succeeds. With `'7'` and `'NoSuchPort'`: each is refused and
+   lists `Available: 0, 'Number Slider', 'R'`.
+   `gh_canvas(action='modifier', id='PT', param='NoSuchPort', mapping='graft')` is refused and the
+   modifier is unchanged; without `param` it works.
+10. **Clusters:** in the parent definition, a wire into a cluster's input port succeeds. Inside the
+    cluster editor, a wire **from** the input hook succeeds and a wire **into** the input hook is
+    refused (the hook has no input grip; on the canvas nothing can be dropped on it either).
+11. **Lost connections still restore:** rename an input in a `gh_script(action='set')`, then pass the
+    reply's `lostConnections`, with the new name, to `connect`. A slider source reconnects.
+
+## VRF-029 — script-correctness Chunks 01–05 — names give the component they mean; a script that runs nothing says so
+
+**Status:** pending
+**Added:** 2026-12-22 (script-correctness)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on macOS and, for steps 1–2, on
+Windows too (the GUIDs were read from the macOS 8.38 install and the NuGet package; no Windows install was read).
+
+**Why this needs a human:** the name rule, the port plan and the `RunScript` check are unit-tested
+host-free. That the pinned GUIDs create working components, that Rhino runs a plain body in the
+dedicated Python component, and that it never calls a class-less `RunScript` were read from Rhino's
+assemblies, not run. The execution of the port plan is host glue no test reaches.
+
+**Verify:**
+
+1. **Stream Filter:** `gh_canvas(action='add', type='filter')`; `gh_canvas(action='info')` on it gives
+   component GUID `eeafc956-268e-461d-8e73-ee05c6f72c01`.
+2. **Python:** `add` with `type='python'`, `'ghpython'` and `'Python 3 Script'`: each creates component GUID
+   `719467e6-7cf5-4848-99b0-c5dd57e5442c`, with outputs `out`, `a`. `add` with `type='Maths/Script'` creates
+   `c9b2d725-6f87-4b07-af90-bd9aefef68eb`.
+3. **A plain Python body runs:** on the component from `type='python'`, `gh_script(action='set', code='a = 1 + 2')`
+   with no `#!` line. No `languageWarning`, `rebuilt: true`; after `gh_document(action='recompute')`
+   output `a` is 3. Then `configure` with `inputs='[{"name":"n","type":"int"}]'`,
+   `outputs='[{"name":"r"}]'`, `code='r = n'`: `out` is still output 0 and `r` is output 1.
+4. **The trap warns (C#):** on a fresh `type='c#'` component, `set` with
+   `code='private void RunScript(object x, object y, ref object a) { a = 1; }'`. The reply has
+   `success: true` and `runScriptWarning`; after a recompute `a` is empty and the component shows no
+   message. If `a` is 1, the check's premise is wrong for this Rhino version: record the version.
+5. **Correct scripts do not warn (C#):** no `runScriptWarning` for the source of a fresh C# Script (`get`,
+   then `set` it back), for the component menu's Script Instance conversion of it (`get`, then `set` it
+   back), or for `code='a = 1;'`. Each runs after a recompute.
+6. **Both routes keep the built-in output and the wires:** wire a slider into `x` of a C# Script and its
+   `a` into a panel. `set` a top-level script, then `configure` with `inputs='[{"name":"x"},{"name":"z"}]'`:
+   the slider wire stays, `y` is replaced by `z`, `out` is still output 0. `set` a `Script_Instance`
+   class whose `RunScript(object x, ref object b)` drops `z` and renames `a`: the slider wire stays,
+   `out` is still output 0, and `lostConnections` names the panel wire. Cmd+Z restores each call whole.
+   No call answers "ports changed while the call was running".
+7. **Removal still refused by default nickname:** with one C# Script on the canvas, repeat a port-dropping
+   `set` and a port-dropping `configure` with `id='C#'`: both are refused and nothing changes.
+8. **info:** graft input `x` with `gh_canvas(action='modifier')`; `gh_script(action='info')` reports
+   `modifiers.mapping: "graft"` and `optional` on `x`, and still `access`.
+
+## VRF-030 — server-lifecycle Chunk 02 — with two bridges on two ports, each server reports itself
+
+**Status:** pending
+**Added:** 2026-12-22 (server-lifecycle)
+**Where to verify:** Rhino 8 + Grasshopper, one definition holding **two Cordyceps components in the
+same document**: one on 26929, one on 26930 (a second document would not do: a tab switch stops the
+bridge in the tab you leave). Use `curl` or two MCP clients, one per port.
+
+**Why this needs a human:** the per-server rule is unit-tested, and the real `McpServer.cs` was driven
+over HTTP with stubbed host types. Neither covers the component starting and stopping servers inside
+Rhino, or the request's server surviving a real `RhinoApp.InvokeAndWait`.
+
+**Verify:**
+
+1. **Both up:** `gh_inspect(action='connection')` on each port. Each reply has
+   `cordyceps.listening: true` and its own `cordyceps.port`. Make three more calls on 26929 only: its
+   `command_count` rises and 26930's does not.
+2. **Remove the second:** delete the 26930 component by hand. At once, and again after 5 s,
+   `connection` on 26929 still says `listening: true`, `port: 26929`, with its own `command_count`.
+   A call to 26930 is refused.
+3. **Remove the first instead:** put the second back, then delete the 26929 component. `connection`
+   on 26930 says `listening: true`, `port: 26930`.
+4. **Port change:** set the remaining component's port to another free port. `connection` there reports
+   the new port; the old port refuses.
+5. **Busy reply:** with both up, start a solve of 10 s or more, then call
+   `gh_document(action='recompute')` on each port. Each busy reply's `cordyceps.port` is the port asked.
+6. **After UI work:** `gh_canvas(action='outline')` on each port succeeds, and `GET /health` on each
+   port reports that port under `host.cordyceps`.
+
+## VRF-031 — inspect-readers Chunks 01–02 — the gh_inspect read actions through the shared readers
+
+**Status:** pending
+**Added:** 2026-12-22 (inspect-readers)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. To compare replies, have
+two builds and run steps 1 to 4 on the same saved definition with each: "old" is a Release build of
+`develop` at 50c13e9, the commit before this work, and "new" is the build under test. Do not use
+v1.5.0 as "old": its `status` lists components only, so correct replies would look wrong.
+
+**Why this needs a human:** what each reply says is unit-tested host-free (`ValuePreview`,
+`StatusView`, `TraceView`), but the Grasshopper side that feeds them (`DataTreeReader.ReadValues`,
+`CanvasReader`'s categories, wires, slider inputs and unreadable objects) was checked by reading only.
+
+**Verify:**
+
+1. **`outputs` on a grafted tree:** a Series of 12 numbers into a Number parameter with Graft on.
+   `gh_inspect(action='outputs')` on the parameter matches the old reply exactly: `count: 12`,
+   `branches: 12`, ten preview values in order, `truncated: true`. Repeat on a component whose output
+   holds a null: the null is in `count` and not in `preview`.
+2. **`geometry` and `reports`:** `geometry` on a mesh, a curve and a point component, and `reports`
+   with a Python script that prints several lines, match the old replies exactly.
+3. **`status`:** on a definition with an error, a warning, an unwired required input, a slider, a
+   panel, a group and a scribble, the reply matches the old one exactly. Then `category='Curve'`,
+   `category='params'` and a third-party plugin's tab each return the same objects as before.
+4. **`trace` across a diamond:** one slider into two components that both feed a third. `trace` on
+   the third (upstream) and on the slider (downstream) list each object once, `count` agrees, and
+   the first row for each object is the old reply's first row for it.
+5. **`trace` after a reload:** wire one output to three components in an order different from the
+   order they were placed. Downstream siblings come in the order the components sit in the document,
+   and the reply is the same after saving and reopening.
+6. **Infrastructure:** `trace` through an object wired to the Cordyceps component never lists it.
+7. **A wire into a slider:** in a definition where code has fed a slider (a C# script calling
+   `AddSource` on it), `trace` upstream from the slider and `gh_canvas(action='outline', id=…)` both
+   show the wire.
+8. **Large definition:** on 500+ objects, `status` and `trace` answer about as fast as `outline`.
+   Record the times.
+9. **An object that throws (only if one is at hand):** a plugin component that throws from a member
+   Grasshopper itself does not call while drawing. `status` lists it as `UNREADABLE` with its error
+   and reports every other object; `trace` from an object it feeds lists it with `error`, and
+   `unread` names it; `outline` fails, naming it. A script component cannot stand in for this: its
+   exceptions become ordinary runtime errors. `gh_inspect(action='log')` has the exception with its
+   stack at ERROR. If there is no such component, record the step as not run.
+10. **`trace` by name:** `trace` with a nickname, an 8-digit GUID prefix and a full GUID of one object
+   gives the same reply; a group's GUID is refused as a group.
+
+## VRF-032 — rhino-bulk-actions Chunks 01–03 — bad material colors create nothing; the shared layer lookup and bulk replies
+
+**Status:** pending
+**Added:** 2026-12-22 (rhino-bulk-actions)
+**Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
+
+**Why this needs a human:** the color parser and the bulk replies are unit-tested host-free
+(`ParseHelpers`, `Core/BulkOutcome`), but that nothing reaches the material or layer table, and that
+each action feeds the reply the right counts, are facts of the running host.
+
+**Verify** (in an empty Rhino document):
+
+1. **instantiate refuses:** `rhino_render(action='material_instantiate', type='Metal', name='Bad', color='notacolor')`
+   answers `Invalid color: notacolor`; `material_list` has no `Bad`.
+2. **create refuses:** `material_create name='Bad2' color='#FF0000' emission='notacolor'` answers
+   `Invalid color: notacolor (emission)`; `material_list` has no `Bad2`.
+3. **Valid colors still apply:** `material_instantiate type='Plastic' name='Ok' color='#00FF00'` and
+   `material_create name='Glow' color='#000000' emission='#FF0000'` each create one material with
+   that color, with `notApplied: null`.
+4. **Ambiguous short layer name:** create layers `A::X` and `B::X`; `rhino_scene(action='set_layer',
+   ids='["<a box>"]', layer='X')` and `place_image … layer='X'` are refused listing `A::X, B::X`; no
+   layer is added and the box stays where it was.
+5. **Missing layer is still created:** `set_layer … layer='New::Sub'` creates both and moves the box;
+   `set_layer … layer='sub'` then reuses it.
+6. **Bulk replies:** with one box and one unused GUID, run `select`, `set_name`, `set_color`,
+   `hide`, `show`, `set_layer`, `delete`; each changes the box,
+   reports the unused GUID in `notFound` and answers `success: false`. `hide` twice on the box reports `alreadyHidden: 1`. `delete` with only the
+   unused GUID answers `success: false`, "No objects were deleted: none of the given ids exist in
+   the document". `select` with the ids of a locked box reports it in `notSelectable`.
+7. **Lights:** add a point light; `light_set ids='["<light>"]' spotAngle=30` answers `success: false`
+   with the light in `failed`; `light_delete ids='["<unused GUID>"]'` answers `success: false`.
+8. **A type that takes no color:** run `material_instantiate type='<T>' name='C-<T>' color='#00FF00'`
+   for every type `material_library` lists. Each material either shows the green or answers
+   `notApplied: ["color"]` with a `note`. Record which types answer `notApplied`; those accept none of
+   the parameter names tried. A type that answers `notApplied: null` but is not green is a failure.
+
+## VRF-033 — release-script Chunk 02 — `release.sh prerelease` against real GitHub, and its build in Rhino
+
+**Status:** pending
+**Added:** 2026-12-22 (release-script, Chunk 02)
+**Where to verify:** a maintainer's machine with `gh` authenticated and push access, then a Rhino 8 install.
+
+**Why this needs a human:** the shell tests use stub `git`, `gh` and `dotnet`. A dry run against the
+real repo and the build step alone (from a detached worktree) were run; the tag push and the GitHub
+pre-release were not, because they publish. Loading the built plugin needs Rhino.
+
+**Verify:**
+
+1. `./scripts/release.sh prerelease X.Y.Z --dry-run` with the next release's version: it names the
+   rc number after the highest on origin and the commit you expect.
+2. The same without `--dry-run`: it ends with a release URL. On GitHub the release is marked
+   **Pre-release**, carries `Cordyceps.gha`, and its tag points at that commit.
+3. `curl -sS -I https://github.com/brookstalley/cordyceps/releases/latest/download/Cordyceps.gha`
+   still redirects to the last stable version's asset.
+4. `git worktree list` shows no `cordyceps-prerelease` entry, and `git status` is as it was.
+5. Re-run step 2 with the full `X.Y.Z-rc.N`: it replaces the asset and the release stays a
+   pre-release.
+6. Download the asset into Grasshopper's Libraries folder, restart Rhino, connect an MCP client:
+   the `initialize` response reports `X.Y.Z-rc.N+build…`.
+7. Optional, Windows (Git Bash): step 2 builds and uploads from the temporary worktree.
+8. At the next stable release, on `main` after the pull: `./scripts/release.sh publish X.Y.Z --dry-run`
+   reports that tag `vX.Y.Z` is free or already at the release commit, and the real `publish` puts
+   the tag on that commit (`git ls-remote --tags origin vX.Y.Z*`).
+
+## VRF-034 — smoke-harness Chunks 01–03 — the first live run of the smoke harness
+
+**Status:** pending
+**Added:** 2026-12-22 (smoke-harness, #37)
+**Where to verify:** Rhino 8 + Grasshopper with an empty model, a new unsaved definition holding only the Cordyceps component, and no other MCP client.
+
+**Why this needs a human:** the harness was proven only against an in-process fake whose replies were
+written from the tool code. Whether its checks read a real host's replies correctly, whether its
+cleanup leaves the canvas and model as they were, and what the two probes see need a running Rhino.
+
+**Verify:**
+
+1. `python3 scripts/smoke/run.py --auto-only` runs to the end. For each `fail`, decide whether the
+   harness or the product is wrong before filing anything: this is the first time the assumed reply
+   shapes meet a real host.
+2. Afterwards the canvas holds only the Cordyceps component, the model has no objects, layers,
+   lights or materials named `SMK_…` (show hidden objects first), the current layer is what it was, and the solver is on.
+3. Put a slider on the canvas and run it again: it exits 2, says the canvas is not empty, and changes
+   nothing.
+4. `python3 scripts/smoke/run.py` with a person: the questions make sense, each key press is
+   noticed within a second or two, and the paste text fits the queue.
+5. During a run, switch to another definition: the run stops and that definition is unchanged. (A tab
+   switch also stops the bridge, so a lost connection is an acceptable way to stop.) The result says
+   where it stopped, and later checks read `not run`, not failed.
+6. In a new, unsaved definition run `--only undo-clear` with a person, and as soon as its objects appear add a
+   slider by hand: either the check ends `inconclusive` naming your slider and `clear` is not sent, or
+   (if the slider came too late) one undo brings everything back.
+7. Copy the output of `probe-diagnostics` into #52 and of `probe-revert` into #121.
+
+## VRF-035 — rhino-validate-first Chunks 01–03 — layer refusals change nothing; refused objects are listed
+
+**Status:** pending
+**Added:** 2026-12-22 (rhino-validate-first)
+**Where to verify:** Rhino 8 + Grasshopper with the Cordyceps component placed and an MCP client connected.
+
+**Why this needs a human:** the parsing, the order of the layer checks and the bulk replies are
+unit-tested host-free (`Core/LayerInputs`, `Core/BulkOutcome`), but which objects Rhino refuses, that
+a refused call leaves the layer table unchanged, and that the tools feed the helpers correctly are
+facts of the running host.
+
+**Verify** (in an empty Rhino document with a few boxes):
+
+1. **layer_set refuses whole:** `layer_create name='L' color='#000000'`, then `rhino_scene(action='layer_set',
+   name='L', color='#FF0000', visible='maybe')` answers `Invalid visible: maybe`; `layers` shows `L`
+   still black. Same with `locked='maybe'`. Then `layer_set visible='false'` on the current layer:
+   record whether `modified` lists `visible` although `layers` still shows it visible.
+2. **Bad path creates nothing:** `set_layer ids='["<box>"]' layer='New::'` and `place_image … layer='New::'`
+   answer `Invalid layer path 'New::': empty segment`; `layers` has no `New`. `layer='New::(bad'` answers that `(bad` is not a valid layer name, and
+   creates nothing; record whether Rhino's own Layers panel refuses the same name.
+3. **Stale ids create nothing:** `set_layer ids='["<unused GUID>"]' layer='Ghost'` answers
+   `success: false` with the id in `notFound`; `layers` has no `Ghost`. `set_layer ids='["<box>"]'
+   layer='Real::Sub'` still creates both and moves the box.
+4. **Locked object:** lock one box (Rhino `Lock`). With its id and a free box's id, run `set_name`,
+   `set_color`, `set_layer`, `hide`, `delete` in turn (undo `delete`). Record for each whether Rhino
+   refused the locked box: a refusal answers `success: false`, the free box changed, and the locked
+   id in `failed`. A `success: true` must mean the locked box really changed.
+   Then run `set_name`, `set_color` and `set_layer` twice on a free box with the same value: record
+   whether the second call, which changes nothing, still answers `success: true`.
+5. **Locked layer:** repeat step 4 with an unlocked box on a locked layer, and run `select
+   type='all'`: it answers `success: true` with that box in `notSelectable`, the others selected, and
+   a `note` counting it. Hide another box and repeat: it is counted too. `select ids='["<locked>"]'`
+   answers `success: false`. If Rhino refused `set_layer` in step 4, run it with only the locked id
+   and `layer='Fresh'`: `layers` has no `Fresh`.
+6. **show:** hide a box, lock its layer, `show ids='["<box>"]'`; then `show all=true` with one other
+   hidden box. `show all` counts the box it showed in `shownCount`; record whether a refusal appears in
+   `failed` for the ids call, and in `skipped` with `success: true` and a `note` for `all=true`.
+7. **Deleted and repeated ids:** `delete ids='["<box>","<box>"]'` answers `deletedCount: 1`,
+   `success: true`. `set_name` with a deleted id and a live one answers `success: false`, renames the
+   live one and lists the other in `notFound`. Running the `delete` again answers `success: false` with the id in `notFound`, not `failed`.
+8. **Lights:** add a point light and a spot light. `light_set ids='["<point>"]' spotAngle=30` answers
+   `success: false`, "none of the requested properties apply", and does not mention the light table.
+   With both ids it answers `success: false`, `modifiedCount: 1`, `modified: ["spotAngle"]`.
+   `light_delete` with both ids and a repeat answers `deletedCount: 2`.
+
+## VRF-036 — document-target Chunks 01–02 — a pinned agent is refused on another definition
+
+**Status:** pending
+**Added:** 2026-12-22 (document-target)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected. Use two definitions saved to
+disk, A.gh and B.gh, each with a slider, a component with a visible preview, and **its own Cordyceps
+component on the default port**. The client reconnects on its next call after a tab switch.
+
+**Why this needs a human:** the rule, the replies and the source guard are tested without Rhino. That a
+tab switch hands the port to the other definition's bridge, that `DocumentID` survives a revert and a
+reopen, that a "Save As" copy shares it, and that `save` leaves the open document's path alone, were read from decompiled Grasshopper and not run.
+
+**Verify:**
+
+1. **The hazard, unpinned:** focus A, call `gh_document(action='info')`; focus B, call it again. The
+   second succeeds and names B. If it fails to connect instead, record that: the silent case this pin
+   is for did not occur.
+2. **Pin:** focus A. `gh_document(action='target')` lists A and B with different ids, A `focused: true`,
+   `pinned: null`. Then `target` with A's id: `callsAllowed: true`. `gh_canvas(action='outline')` works.
+3. **Refused:** focus B. Each of these is refused with an error naming A and B, and B is unchanged:
+   `gh_canvas` `outline`, `add`, `zoom`, `view`; `gh_wire` `list`; `gh_script` `get`; `gh_inspect`
+   `status`; `gh_document` `info`, `save`, `clear`, `recompute`, `snapshot`, `capture_canvas`,
+   `capture_region`, `capture_viewport`. No file is written by `save` or the captures.
+4. **Still answered with B focused:** `gh_inspect(action='connection')` has `grasshopper.target` with
+   `focused_matches: false` and a hint (allow a second after the switch); `gh_document(action='snapshots')`,
+   `gh_canvas(action='search')` and `rhino_scene(action='layers')` succeed.
+5. **Back to A:** focus A. The same calls work again without touching the pin, and
+   `focused_matches: true`.
+6. **Revert keeps the pin:** in A, `snapshot`, move the slider, `revert`. The next call is not refused.
+   (The revert's own reply may be lost: #121.)
+7. **Close and reopen:** close A. A call is refused with "which is not open". Open A.gh again: calls
+   work with the pin untouched.
+8. **A copy:** duplicate A.gh in the file manager and open the copy beside A. Calls are refused with
+   "2 open documents have that id", whichever of the two is focused, and `target` with that id is
+   refused, listing both names. Close the copy: calls work.
+   Then close both and open only the copy: calls are refused, naming both files and the call that pins it
+   again; `connection` shows `focused_matches: false`. Make that call: calls work on the copy.
+   **The agent's own save:** close the copy, open and pin A, then `gh_document(action='save')` to a new
+   path, then any call: it is not refused, and `info` still shows A's own `filePath`.
+   **Save As:** still pinned to A, and Save As to A2.gh in Grasshopper: the next call is refused the same way, and
+   `target` with the same id clears it.
+   **Template:** if a Grasshopper template file is set, save and pin a document made from it, close it and
+   make a new one: a call is refused with "was never saved".
+9. **Cluster editor:** with A pinned, open a cluster in A for editing. If a bridge still answers, calls are
+   refused and name the cluster's document. Record whether the connection drops instead.
+10. **Move and clear:** `target` with B's id while A is focused answers `callsAllowed: false` with a
+    `note`; focus B and calls work. `target` with `id='none'`: `pinned: null`, and calls follow the tab
+    again. `gh_inspect(action='log')` shows a `Document pin:` line for each change.
