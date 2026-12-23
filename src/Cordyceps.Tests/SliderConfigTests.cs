@@ -409,6 +409,12 @@ namespace Cordyceps.Tests
         [InlineData("1,000", "1000")]
         [InlineData("0.1", "0.1")]
         [InlineData("123456789.12345678", "123456789.12345678")]
+        [InlineData("0", "0")]
+        // What a double computation leaves: 0.1 + 0.2, 1.1 * 3, 0.1 added ten times, 3 * -0.1.
+        [InlineData("0.30000000000000004", "0.3")]
+        [InlineData("3.3000000000000003", "3.3")]
+        [InlineData("0.9999999999999999", "1")]
+        [InlineData("-0.30000000000000004", "-0.3")]
         public void AddAdjustment_WhenTheSliderHoldsTheRequest_AddsNothing(string requested, string stored)
         {
             var reply = new System.Collections.Generic.Dictionary<string, object>();
@@ -428,6 +434,19 @@ namespace Cordyceps.Tests
             Assert.Equal("0.126", reply["requested"]);
             Assert.StartsWith("Requested 0.126, but the slider holds 0.13:", (string)reply["note"]);
             Assert.Equal(2, reply.Count);
+        }
+
+        [Theory]
+        [InlineData("0.30000001", "0.3")]
+        [InlineData("0.0000000001", "0")]
+        [InlineData("12345678901234567", "12345678901234600")]
+        public void AddAdjustment_ReportsASmallDifferenceThatIsNotRoundingError(string requested, string stored)
+        {
+            var reply = new System.Collections.Generic.Dictionary<string, object>();
+
+            SliderConfig.AddAdjustment(reply, requested, decimal.Parse(stored, CultureInfo.InvariantCulture));
+
+            Assert.Equal(requested, reply["requested"]);
         }
 
         [Theory]

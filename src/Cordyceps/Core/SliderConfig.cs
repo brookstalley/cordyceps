@@ -155,7 +155,9 @@ namespace Cordyceps.Core
 
         /// <summary>
         /// Add <c>requested</c> and <c>note</c> to a reply when a slider stored a different number from
-        /// the one asked for; add nothing when it stored that number. Shared by <c>set</c>, <c>add</c>
+        /// the one asked for; add nothing when it stored that number, or one so close that the
+        /// difference is a computed double's rounding error (0.1 + 0.2 sent as 0.30000000000000004 and
+        /// stored as 0.3). Shared by <c>set</c>, <c>add</c>
         /// and <c>config</c>, whose <c>value</c> is what the slider holds, so that an adjusted request
         /// never reads as done as asked.
         /// </summary>
@@ -169,13 +171,20 @@ namespace Cordyceps.Core
             // than the decimal made from it.
             if (double.TryParse(requested, NumberStyles.Float | NumberStyles.AllowThousands,
                     CultureInfo.InvariantCulture, out double number)
-                && number == (double)stored)
+                && Math.Abs(number - (double)stored) <= RoundingError * Math.Abs(number))
                 return;
 
             reply["requested"] = requested;
             reply["note"] = $"Requested {requested}, but the slider holds {NumberText(stored)}: a slider keeps only what its " +
                             "range and precision allow. Change those with action='config' (min, max, decimals).";
         }
+
+        /// <summary>
+        /// The largest relative difference that counts as rounding error in <see cref="AddAdjustment"/>:
+        /// a few units in a double's last place, and far below anything a slider's own rounding does to
+        /// a number people write.
+        /// </summary>
+        private const double RoundingError = 1e-15;
 
         /// <summary>A slider's number as text: invariant, never in exponent form, with no trailing zeros.</summary>
         public static string NumberText(decimal number) =>

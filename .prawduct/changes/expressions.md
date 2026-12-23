@@ -33,7 +33,10 @@ new undo kind: the generic record archives the port, its expression and its wire
 #85 proposed; a param type without expressions is refused, naming those that have them; a formula
 that does not parse is not reported by the write. The delegate's own inferences: `requested` and
 `note` as the shape for an adjusted value; `set` keeps `value` as text; `expression` works on outputs
-too, because Grasshopper evaluates and offers it there; text of only spaces is refused.
+too, because Grasshopper evaluates and offers it there; an `expression` of only spaces is refused; a
+slider value that rounds to the one already held records no undo step, so the reply has no `undo`, as
+for any other call that changes nothing; a difference within a double's rounding error
+(0.30000000000000004 stored as 0.3) gets no `requested` or `note`.
 
 **Verification:** the rules and every reply shape are unit-tested. The Grasshopper halves need a
 running Rhino; their live checks are in the build plan's "Held for the wave records commit".

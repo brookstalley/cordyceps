@@ -115,7 +115,9 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
      and `config`. Settled by the rule that `undo` means the canvas changed. The reply never uses
      this prediction; it reads the slider.
   2. A request is compared with the stored number as doubles, the rule the range check already uses,
-     so a long bound passed back is not reported as adjusted.
+     so a long bound passed back is not reported as adjusted. A difference within a double's rounding
+     error (1e-15 of the number) is not reported either: a client that computes 0.1 + 0.2 sends
+     0.30000000000000004, and a slider holding 0.3 has done what it asked.
   3. A modifier call that changes the expression records the port's archive alone, even when it also
      changes the mapping, simplify or reverse: the archive holds all four, so one record restores them.
   4. The refusal gives the param's class name, not its type name: a Number Slider's type name is
@@ -193,7 +195,7 @@ merges.
 
 Added:
 
-- **`gh_canvas` reads and writes expressions** - `get` and `set` now work on an Expression component: `value` is its formula (`-x*2`), and `get` answers `valueType: "expression"` where it used to answer `unknown`. `modifier` takes `expression`, a formula of `x` applied to each value of a port or free-floating param, as in Grasshopper's right-click Expression; `expression=''` clears it, unlike the other modifier arguments, where an empty string means "not given". `modifiers` in `info`, `modifier` and `gh_script` `info` gains `expression` (`""` when there is none) on Number, Integer, Point, Vector and Complex params. Any other type has no such field and refuses the argument, naming the types that work. A formula is stored as given and parsed when solved, so check `gh_inspect(action='status')` after writing one. Each write is one undo step.
+- **`gh_canvas` reads and writes expressions** - `get` and `set` now work on an Expression component: `value` is its formula (`-x*2`), and `get` answers `valueType: "expression"` where it used to answer `unknown`. `modifier` takes `expression`, a formula of `x` applied to each value of a port or free-floating param, as in Grasshopper's right-click Expression; `expression=''` clears it, unlike the other modifier arguments, where an empty string means "not given". `modifiers` in `info` and `modifier` gains `expression` (`""` when there is none) on Number, Integer, Point, Vector and Complex params. Any other type has no such field and refuses the argument, naming the types that work. A formula is stored as given and parsed when solved, so check `gh_inspect(action='status')` after writing one. Each write is one undo step.
 - **A slider `add` with a `value` replies `value`** - It is the number the slider holds.
 
 Changed:
