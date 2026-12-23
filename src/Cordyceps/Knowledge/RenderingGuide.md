@@ -140,15 +140,28 @@ All Point3d as comma-separated: `"x,y,z"` (e.g., `"100.5,50.25,30.0"`)
 
 ## Bulk Replies
 
-`select`, `set_layer`, `set_name`, `set_color`, `hide`, `show`, `delete`, `light_set` and
-`light_delete` report ids that name nothing in `notFound`, and objects that exist and were not
-changed in `failed` (`notSelectable` for `select`). An id in
+`select`, `set_layer`, `set_name`, `set_color`, `hide`, `show`, `delete`, `bbox`, `zoom` with `ids`, `light_set`,
+`light_delete` and `material_apply` report ids that name nothing in `notFound` (for the light actions,
+an object that is not a light too), and objects that exist and were not
+changed in `failed` (`notSelectable` for `select`; for `bbox` and `zoom`, objects with no box to measure). An id in
 either list makes the reply `success:false` with an `error`, and the other objects
 stay changed: read the counts and the list before retrying. A repeated id is acted on once.
 
 When you name no ids (`select` by `type` or `layer`, `hide selected=true`, `show all=true`), objects
 Rhino refuses are skipped, not failed: `success` is true, `note` says how many were skipped and why,
 and up to 50 of their ids are in `notSelectable` (`select`) or `skipped` (`hide`, `show`).
+`place_image replace=true` does the same with old pictures it could not delete: they are in
+`notReplaced`, and still in the scene beside the new one.
+
+`layer_set` reads the layer back: `modified` is what changed, `alreadySet` what already had the
+value, and `notApplied` what Rhino ignored, which makes the reply `success:false`. Under a hidden or
+locked parent, `note` says what the layer will be once the parent is shown or unlocked.
+
+`layer_delete` succeeds when the layer went. Empty layers below it go too (`childLayersDeleted`); a layer
+below it with objects on it refuses the call, and the `error` names that layer. With `deleteObjects=true`, one object Rhino would keep
+(locked, hidden, or on a locked or hidden layer) refuses the call before anything changes, and `failed`
+says which and why. An object Rhino refuses while the call runs is in `skipped` with where it is now,
+and `note` counts them (both lists hold up to 50).
 
 ## Undo Behavior
 

@@ -68,9 +68,12 @@ with its reason. A malformed request is logged at ERROR and answered with HTTP 4
 server is logged at ERROR, its stack at level 1, and answered with HTTP 500. A JSON-RPC error reply
 (an unknown method, say) is logged at WARN, level 1.
 
+Every WARN and ERROR written while a request is accepted or handled in `McpServer.cs` names the
+server's port, because the log is shared by all bridges in the process.
+
 ## Correlation
 
-**None today.** Log entries carry a timestamp and level only. A JSON-RPC request has an `id`, but
+**None today.** Log entries carry a timestamp and level, and request warnings and errors their port. A JSON-RPC request has an `id`, but
 the log lines for that request do not carry it, and a tool's ERROR entry names the tool, not the
 call. With one user and calls serialized on one UI thread, timestamps usually suffice. They stop
 sufficing when two MCP clients are connected at once, which is a supported setup.

@@ -463,12 +463,12 @@ namespace Cordyceps.Tools.Unified
                         return ToolHelpers.ErrorResponse($"Material '{material}' not found");
                 }
 
-                int succeeded = 0, failed = 0;
-
-                foreach (var guid in guids)
+                var outcome = new BulkOutcome(BulkAction.MaterialApply);
+                outcome.Apply(guids, guid =>
                 {
-                    var obj = rhinoDoc.Objects.FindId(guid);
-                    if (obj == null) { failed++; continue; }
+                    var obj = RhinoSceneTool.FindLive(rhinoDoc, guid);
+                    if (obj == null)
+                        return BulkStep.Missing;
 
                     var attrs = obj.Attributes.Duplicate();
                     attrs.MaterialSource = ObjectMaterialSource.MaterialFromObject;
@@ -478,22 +478,12 @@ namespace Cordyceps.Tools.Unified
                     else
                         attrs.MaterialIndex = materialIndex;
 
-                    if (rhinoDoc.Objects.ModifyAttributes(obj, attrs, true))
-                        succeeded++;
-                    else
-                        failed++;
-                }
+                    return BulkOutcome.Changed(rhinoDoc.Objects.ModifyAttributes(obj, attrs, true));
+                });
 
                 rhinoDoc.Views.Redraw();
 
-                return JsonConvert.SerializeObject(new
-                {
-                    success = failed == 0,
-                    total = guids.Count,
-                    succeeded,
-                    failed,
-                    material = renderMaterial?.Name ?? material
-                });
+                return outcome.Reply(renderMaterial?.Name ?? material);
             }));
         }
 
