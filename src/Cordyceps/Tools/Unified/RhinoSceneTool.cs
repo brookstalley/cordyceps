@@ -97,7 +97,8 @@ namespace Cordyceps.Tools.Unified
                     Example = "action='layer_set', name='MyLayer', visible='false'",
                     Tips = new[] {
                         "name accepts a full path 'Parent::Child'; a bare short name matching multiple layers is an error listing the candidate full paths",
-                        "A color, visible or locked value that does not parse refuses the call and changes nothing"
+                        "A color, visible or locked value that does not parse refuses the call and changes nothing",
+                        "The reply reads the layer back: modified lists what changed, alreadySet what had that value before, notApplied what Rhino ignored (e.g. hiding or locking the current layer). notApplied makes success:false; what is in modified stays changed"
                     }
                 },
                 ["layer_delete"] = new ActionInfo

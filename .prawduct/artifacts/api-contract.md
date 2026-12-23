@@ -114,7 +114,8 @@ Structured failure fields that clients can rely on: `rolledBack` (boolean) and `
 `select`) arrays on bulk Rhino actions given ids, `bbox` and `material_apply` included; `notSelectable` or `skipped`, with a `note` and
 `success: true`, on those given a filter or a class (at most 50 ids listed); `notReplaced`, with a
 `note` and `success: true`, on `place_image replace=true`; `failed` (at most 50 ids) with
-`success: false` on a `layer_delete` that left objects behind;
+`success: false` on a `layer_delete` that left objects behind; `notApplied` (names of settings) with
+`success: false` on a `layer_set` Rhino ignored part of;
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
 that id is no longer on the canvas; `notOnCanvas` (array of ids) on a `group_remove` that dropped a

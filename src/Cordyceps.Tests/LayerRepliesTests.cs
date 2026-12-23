@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.Linq;
 using Cordyceps.Core;
 using Newtonsoft.Json.Linq;
@@ -89,5 +90,71 @@ public class LayerRepliesTests
             "Failed. 51 of 51 objects on it were not moved: Rhino refused the change (the first 50 are listed in failed)",
             (string)reply["error"]);
         Assert.Equal(JTokenType.Null, reply["movedToLayer"].Type);
+    }
+
+    // ---- layer_set ----
+
+    private static LayerSettings Settings(string color, string visible, string locked)
+    {
+        Assert.True(LayerSettings.TryParse(color, visible, locked, out var settings, out var error), error);
+        return settings;
+    }
+
+    private static LayerState Layer(int argb = 0, bool visible = true, bool locked = false, bool current = false,
+        bool parentHidden = false, bool parentLocked = false) => new()
+    {
+        Name = "L",
+        FullPath = "P::L",
+        Color = Color.FromArgb(argb),
+        Visible = visible,
+        Locked = locked,
+        IsCurrent = current,
+        ParentHidden = parentHidden,
+        ParentLocked = parentLocked
+    };
+
+    [Fact]
+    public void Set_NamesWhatChangedApartFromWhatWasAlreadySo()
+    {
+        Assert.Equal(
+            "{\"success\":true,\"error\":null,\"index\":3,\"name\":\"L\",\"fullPath\":\"P::L\",\"color\":\"#FF0000\",\"visible\":true,\"locked\":true,"
+                + "\"modified\":[\"color\",\"locked\"],\"alreadySet\":[\"visible\"],\"notApplied\":null}",
+            LayerReplies.Set(3, Settings("#FF0000", "true", "true"), Layer(), Layer(unchecked((int)0xFFFF0000), locked: true)));
+    }
+
+    [Fact]
+    public void Set_AnIgnoredSetting_FailsAndReportsWhatTheLayerReallyIs()
+    {
+        Assert.Equal(
+            "{\"success\":false,\"error\":\"Rhino did not apply visible, locked to layer 'L': it is the current layer, which Rhino does not hide or lock. Make another layer current first\","
+                + "\"index\":0,\"name\":\"L\",\"fullPath\":\"P::L\",\"color\":\"#FF0000\",\"visible\":true,\"locked\":false,"
+                + "\"modified\":[\"color\"],\"alreadySet\":null,\"notApplied\":[\"visible\",\"locked\"]}",
+            LayerReplies.Set(0, Settings("#FF0000", "false", "true"), Layer(current: true), Layer(0xFF0000, current: true)));
+    }
+
+    [Fact]
+    public void Set_AParentHoldsTheSetting_SaysWhichParentState()
+    {
+        string Error(LayerSettings settings, LayerState layer) =>
+            (string)JObject.Parse(LayerReplies.Set(0, settings, layer, layer))["error"];
+
+        Assert.Equal("Rhino did not apply visible to layer 'L': its parent layer is hidden. Show the parent first",
+            Error(Settings(null, "true", null), Layer(visible: false, parentHidden: true)));
+        Assert.Equal("Rhino did not apply locked to layer 'L': its parent layer is locked. Unlock the parent first",
+            Error(Settings(null, null, "false"), Layer(locked: true, parentLocked: true)));
+        Assert.Equal("Rhino did not apply locked to layer 'L'",
+            Error(Settings(null, null, "true"), Layer()));
+        // Being current, or having a hidden parent, explains nothing about the other settings.
+        Assert.Equal("Rhino did not apply color to layer 'L'",
+            Error(Settings("#FF0000", null, null), Layer(current: true, parentHidden: true, parentLocked: true)));
+    }
+
+    [Fact]
+    public void Set_NothingAsked_ListsNothing()
+    {
+        var reply = JObject.Parse(LayerReplies.Set(0, Settings(null, null, null), Layer(), Layer()));
+        Assert.True((bool)reply["success"]);
+        Assert.Empty(reply["modified"]);
+        Assert.Equal(JTokenType.Null, reply["alreadySet"].Type);
     }
 }

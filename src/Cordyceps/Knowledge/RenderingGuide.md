@@ -153,6 +153,9 @@ and up to 50 of their ids are in `notSelectable` (`select`) or `skipped` (`hide`
 `place_image replace=true` does the same with old pictures it could not delete: they are in
 `notReplaced`, and still in the scene beside the new one.
 
+`layer_set` reads the layer back: `modified` is what changed, `alreadySet` what already had the
+value, and `notApplied` what Rhino ignored, which makes the reply `success:false`.
+
 `layer_delete` deletes or moves every object on the layer first. If Rhino refuses any, the reply is
 `success:false` with up to 50 of them in `failed`; `layerDeleted` says whether the layer went.
 

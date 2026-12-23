@@ -156,41 +156,39 @@ namespace Cordyceps.Tools.Unified
                 if (!LayerSettings.TryParse(color, visible, locked, out var settings, out var valueError))
                     return ToolHelpers.ErrorResponse(valueError);
 
-                var targetLayer = doc.Layers[layerIndex];
-                var modified = new List<string>();
+                var before = ReadLayer(doc, layerIndex);
 
+                // A Layer keeps a value Rhino refused: it would read back as applied, and be sent
+                // again with the next setting. So each setting is made on a layer fresh from the table.
                 if (settings.Color.HasValue)
-                {
-                    targetLayer.Color = settings.Color.Value;
-                    modified.Add("color");
-                }
-
+                    doc.Layers[layerIndex].Color = settings.Color.Value;
                 if (settings.Visible.HasValue)
-                {
-                    targetLayer.IsVisible = settings.Visible.Value;
-                    modified.Add("visible");
-                }
-
+                    doc.Layers[layerIndex].IsVisible = settings.Visible.Value;
                 if (settings.Locked.HasValue)
-                {
-                    targetLayer.IsLocked = settings.Locked.Value;
-                    modified.Add("locked");
-                }
+                    doc.Layers[layerIndex].IsLocked = settings.Locked.Value;
 
                 doc.Views.Redraw();
 
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    index = layerIndex,
-                    name = targetLayer.Name,
-                    fullPath = targetLayer.FullPath,
-                    color = ToolHelpers.ColorToHex(targetLayer.Color),
-                    visible = targetLayer.IsVisible,
-                    locked = targetLayer.IsLocked,
-                    modified
-                });
+                return LayerReplies.Set(layerIndex, settings, before, ReadLayer(doc, layerIndex));
             }));
+        }
+
+        /// <summary>The layer as the document's table holds it now.</summary>
+        private static LayerState ReadLayer(RhinoDoc doc, int index)
+        {
+            var layer = doc.Layers[index];
+            var parent = layer.ParentLayerId == Guid.Empty ? null : doc.Layers.FindId(layer.ParentLayerId);
+            return new LayerState
+            {
+                Name = layer.Name,
+                FullPath = layer.FullPath,
+                Color = layer.Color,
+                Visible = layer.IsVisible,
+                Locked = layer.IsLocked,
+                IsCurrent = doc.Layers.CurrentLayerIndex == index,
+                ParentHidden = parent != null && !parent.IsVisible,
+                ParentLocked = parent != null && parent.IsLocked
+            };
         }
 
         private string ActionLayerDelete(string name, bool deleteObjects)
