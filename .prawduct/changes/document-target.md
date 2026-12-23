@@ -30,10 +30,18 @@ The `target` action, the `id` parameter, and `grasshopper.target` in `gh_inspect
 
 Inferred by the coordinator under the owner's 2026-12-22 ruling, and **a fork the owner will be shown**:
 whether the bridge should follow tabs or stay with one definition is not decided here. A pin that only
-refuses forecloses neither.
+refuses forecloses neither. The question is put to the owner in the PR's description.
 
 Inferred while building, under the same ruling:
 - Reads are refused as well as edits.
+- The pin is the document's id and its file (coordinator, 2026-12-22, replacing "id alone"). A copy opened
+  in place of the pinned document has the same id and would have matched silently. The price is that a
+  human's Save As is refused until the agent pins the id again. The test
+  `PinnedDocument_IsMatchedByIdAlone_SoARenameOrARevertKeepsIt` held the old contract and is replaced by
+  tests of this one: a revert keeps the pin, the same id in another file is refused with the call that
+  pins it again. The agent's own `save` leaves the document's path alone, so it needs no pin change.
+- **Known hole:** a pin set on a never-saved document has no file to compare, so another document with
+  its id (made from the same template) would match once the pinned one is closed.
 - Closing the pinned document keeps the pin, so the next call does not land on the tab Grasshopper
   moved to. The error says to reopen the file, or to move or clear the pin.
 - Two open documents that share the pinned id refuse every call. Copies made with "Save As", and new
@@ -52,7 +60,8 @@ check is held in the build plan for the wave's records commit.
 Additive, not breaking. `gh_document` gains the action `target` and the parameter `id`, which only
 `target` takes. Its reply is `{success, pinned, focused, callsAllowed, documents, note}`: agents read
 `documents` for the ids and `callsAllowed` for whether their calls would run.
-`gh_inspect(action='connection')` gains `grasshopper.target` (`{name, id, focused_matches, hint}`) only while a pin
+`gh_inspect(action='connection')` gains `grasshopper.target` (`{name, id, file_path, focused_matches, hint}`; `focused_matches` is null while the UI thread is blocked) only while a pin
 is set. While a pin is set, any call that uses a Grasshopper document can answer `success: false` with
 "This call was not run. Cordyceps is pinned to …". The pin is shared by every client in that Rhino, so a
-client that never set one can meet this. It should tell the human, not clear another client's pin on its own.
+client that never set one can meet this. The refusal, the probe's hint, the help and the guides tell it to ask
+the human before moving or clearing a pin it did not set.

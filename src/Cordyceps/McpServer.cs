@@ -657,6 +657,7 @@ solving_since / modal_inferred / solving_document / hint when something is off. 
 .gh file the call acted on; check it, because tools follow whichever canvas tab the human focused.
 To be refused instead of following, pin the document: gh_document(action='target') lists the open
 ones, id='<document id>' pins one, id='none' clears. A refusal says how to proceed.
+Every client shares the pin: if you did not set it, ask the human before moving or clearing it.
 ""solving_document"" appears only when a DIFFERENT open definition is the one holding the solver.
 
 BUSY IS NOT DEAD. If a call is slow or silent, call gh_inspect(action='connection') — it answers from

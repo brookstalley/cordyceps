@@ -65,6 +65,21 @@ namespace Cordyceps.Core
     public static class DocumentPinRule
     {
         /// <summary>
+        /// Whether a document with this id and file is the pinned one. A copy of a definition keeps
+        /// its id, so where both have a file, the file must be the same too: landing on a copy is
+        /// the accident the pin is for, while a document the human saved under a new name costs the
+        /// agent one call to pin again. A never-saved document has no file to compare, so there the
+        /// id alone decides. Case is ignored because both hosts' file systems normally ignore it.
+        /// </summary>
+        public static bool IsPinned(DocumentRef pinned, Guid? id, string filePath) =>
+            id == pinned.Id
+            && (pinned.FilePath == null || string.IsNullOrEmpty(filePath)
+                || string.Equals(pinned.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+
+        internal static bool IsPinned(DocumentRef pinned, DocumentRef document) =>
+            IsPinned(pinned, document.Id, document.FilePath);
+
+        /// <summary>
         /// Null when the call may go ahead; otherwise the error to answer with.
         /// </summary>
         /// <param name="pinned">The pin, or null when none is set, which allows everything.</param>
@@ -82,19 +97,28 @@ namespace Cordyceps.Core
                 ? "no Grasshopper document is focused"
                 : $"the focused Grasshopper document is {focused}";
 
-            // A "Save As" copy keeps the id, and so does every document made from a template file,
-            // so an id match alone does not prove a document is the one that was pinned. Said
-            // whatever is focused: focusing the pinned tab would not help while a copy is open.
+            // Refused even when one of them has the pinned file: only an id can be given to
+            // 'target', so the agent could not move the pin between them. Said whatever is focused,
+            // because focusing the pinned tab would not help while a copy is open.
             if (sharing > 1)
-                return $"This call was not run. Cordyceps is pinned to {pinned}, but {sharing} open documents have that id "
-                    + $"(a copy of a definition keeps its id), so the pin cannot tell which one is meant; {focus}. "
-                    + "Ask the human to close the others, or move the pin to a different document "
-                    + $"(gh_document(action='target') lists them), or {ClearHint}.";
+                return $"This call was not run. Cordyceps is pinned to {pinned}, but {sharing} open documents have that id: "
+                    + $"{string.Join(", ", openDocuments.Where(d => d.Id == pinned.Id).Select(WithFile))}. A copy of a definition keeps its id, so which one is meant is not certain; {focus}. "
+                    + "Ask the human which one you should work on and to close the others, or move the pin to a different document "
+                    + $"(gh_document(action='target') lists them), or {ClearHint}. {SharedHint}";
 
-            if (focused != null && focused.Id == pinned.Id) return null;
+            if (focused != null && IsPinned(pinned, focused)) return null;
+
+            var sameId = openDocuments.FirstOrDefault(d => d.Id == pinned.Id);
+            if (sameId != null && !IsPinned(pinned, sameId))
+                return $"This call was not run. Cordyceps is pinned to {pinned}, file {pinned.FilePath}, and {focus}. "
+                    + $"The open document '{sameId.Name}' has the pinned id but is another file, {sameId.FilePath}: "
+                    + "it may be the same document saved under a new name, or a separate copy. "
+                    + $"If it is the one to work on, pin it again with gh_document(action='target', id='{sameId.Id}')"
+                    + (focused != null && focused.Id == sameId.Id ? "" : " and ask the human to focus its tab")
+                    + $"; or ask the human to close it and open {pinned.FilePath}; or {ClearHint}. {SharedHint}";
 
             // The open document's name is current; the pin's is the one from when it was set.
-            var name = openDocuments.FirstOrDefault(d => d.Id == pinned.Id) ?? pinned;
+            var name = sameId ?? pinned;
             var recover = sharing > 0
                 ? $"Ask the human to focus the '{name.Name}' tab in Grasshopper"
                 : "Ask the human to open it again (a saved definition keeps its id, so the pin still fits)";
@@ -104,10 +128,20 @@ namespace Cordyceps.Core
                 : $"if you mean to work on '{focused.Name}', move the pin with gh_document(action='target', id='{focused.Id}')";
 
             return $"This call was not run. Cordyceps is pinned to {name}{state}, and {focus}. "
-                + $"{recover}; or {move}; or {ClearHint}.";
+                + $"{recover}; or {move}; or {ClearHint}. {SharedHint}";
         }
 
+        // Copies share an id and can share a name, so what tells them apart is the file.
+        private static string WithFile(DocumentRef d) => $"'{d.Name}' ({d.FilePath ?? "never saved"})";
+
         internal const string ClearHint = "clear the pin with gh_document(action='target', id='none')";
+
+        /// <summary>
+        /// Goes with every offer to move or clear the pin. The client that is refused need not be
+        /// the one that pinned, and lifting another client's pin sends that client's next call to
+        /// whatever is focused.
+        /// </summary>
+        internal const string SharedHint = "If you did not set this pin, another client may be relying on it: ask the human before moving or clearing it.";
     }
 
     /// <summary>
@@ -165,7 +199,7 @@ namespace Cordyceps.Core
             var reply = new JObject
             {
                 ["success"] = true,
-                ["pinned"] = pinned == null ? JValue.CreateNull() : Identity(pinned),
+                ["pinned"] = pinned == null ? JValue.CreateNull() : WithFile(Identity(pinned), pinned),
                 ["focused"] = focused == null ? JValue.CreateNull() : Identity(focused),
             };
 
@@ -175,11 +209,10 @@ namespace Cordyceps.Core
 
             reply["documents"] = new JArray(open.Select(d =>
             {
-                var entry = Identity(d);
-                if (d.FilePath != null) entry["filePath"] = d.FilePath;
+                var entry = WithFile(Identity(d), d);
                 // By reference: copies share an id, and only one of them is on the canvas.
                 entry["focused"] = ReferenceEquals(d, focused);
-                entry["pinned"] = pinned != null && d.Id == pinned.Id;
+                entry["pinned"] = pinned != null && DocumentPinRule.IsPinned(pinned, d);
                 return entry;
             }));
 
@@ -201,23 +234,33 @@ namespace Cordyceps.Core
 
         /// <summary>
         /// What the liveness probe says about the pin; null when nothing is pinned. Reads the cached
-        /// status only, so it answers while the UI thread is stuck, and is up to a heartbeat old.
+        /// status only, so it answers while the UI thread is stuck. The focus is known only as of the
+        /// last heartbeat, so while the UI thread does not answer, <c>focused_matches</c> is null:
+        /// the human may have switched to a definition whose solve is what holds the thread.
         /// </summary>
         public static JObject ProbeField(DocumentRef pinned, HostStatus status)
         {
             if (pinned == null || status == null) return null;
 
-            // Before the first heartbeat nothing is known about the focus, which is not a mismatch.
-            bool? matches = status.LastHeartbeatUtc == null ? (bool?)null : status.DocumentId == pinned.Id;
+            bool? matches = status.Ui == UiLiveness.Responsive
+                ? DocumentPinRule.IsPinned(pinned, status.DocumentId, status.DocumentPath)
+                : (bool?)null;
             var field = new JObject
             {
                 ["name"] = pinned.Name,
                 ["id"] = pinned.Id.ToString(),
-                ["focused_matches"] = matches,
             };
-            if (matches == false)
+            if (pinned.FilePath != null) field["file_path"] = pinned.FilePath;
+            field["focused_matches"] = matches;
+            if (matches == false && status.DocumentId == pinned.Id)
+                field["hint"] = $"Calls that use a Grasshopper document are refused: the focused document has the pinned id but is another file, {status.DocumentPath}. "
+                    + "It may be the same document saved under a new name, or a separate copy. If it is the one to work on, "
+                    + $"pin it again with gh_document(action='target', id='{pinned.Id}'); or {DocumentPinRule.ClearHint}. {DocumentPinRule.SharedHint}";
+            else if (matches == false)
                 field["hint"] = "Calls that use a Grasshopper document are refused: the pinned document is not the focused one. "
-                    + "gh_document(action='target') lists the open documents; focus the pinned one, move the pin, or " + DocumentPinRule.ClearHint + ".";
+                    + "gh_document(action='target') lists the open documents; focus the pinned one, move the pin, or " + DocumentPinRule.ClearHint + ". " + DocumentPinRule.SharedHint;
+            else if (status.Ui == UiLiveness.Blocked)
+                field["hint"] = "Whether the pinned document is focused is not known until the Rhino UI thread answers again.";
             return field;
         }
 
@@ -226,6 +269,12 @@ namespace Cordyceps.Core
             ["id"] = document.Id.ToString(),
             ["name"] = document.Name,
         };
+
+        private static JObject WithFile(JObject entry, DocumentRef document)
+        {
+            if (document.FilePath != null) entry["filePath"] = document.FilePath;
+            return entry;
+        }
 
         private static string OpenList(IReadOnlyList<DocumentRef> open) =>
             open.Count == 0 ? "No Grasshopper document is open." : $"Open documents: {string.Join(", ", open)}.";

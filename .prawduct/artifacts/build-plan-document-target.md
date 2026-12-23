@@ -28,10 +28,14 @@ Critic mode: one `cumulative` review at the end (a two-chunk plan; Chunk 02 is `
   chosen. This plan builds the smallest change that forecloses neither: an opt-in pin that only
   *refuses*. Without a pin, every tool behaves as it did. Tab-following stays the default, and
   anchoring to the bridge's own document (option (b) in the issue) can still be added on top.
+  **Where the owner is shown it:** in the PR's description, under "Open for the owner", with what
+  each answer would change; the coordinator also puts it in the report on the wave. Merging does not
+  settle it. If the owner chooses to follow the tab, nothing changes. If the owner chooses to stay
+  with one definition, a bridge would pin its own document by default, using the rule built here.
 - **Out of scope:** redirecting a call to a document that is not focused (fact 2 below says why it
   could not work); the server's stop and handover on a tab switch (#121, held for its live check),
-  so `src/Cordyceps/CordycepsComponent.cs` and the lifecycle code in `src/Cordyceps/McpServer.cs`
-  are untouched; a per-call document argument (option (c)).
+  so the lifecycle code in `src/Cordyceps/CordycepsComponent.cs` and `src/Cordyceps/McpServer.cs`
+  is untouched (the component's heartbeat also caches the focused document's file, for Decision 2); a per-call document argument (option (c)).
 - **Level:** Medium. The rule is host-free and tested. What a tab switch does in a running Rhino is
   read from decompiled code and is held as a live check.
 
@@ -67,9 +71,23 @@ Each is inferred by the coordinator or, where marked *builder*, by the delegate,
    sets or moves the pin. With `id='none'` it clears it. *Builder:* there is no "pin whatever is
    focused" form, because the focus can change between the agent's last read and that call, which is
    the accident the pin exists to stop.
-2. **The pin is process-wide and keyed by document id.** It survives a bridge restart, a `revert`
-   and a disconnect, and applies to every client and every bridge in this Rhino. It ends when it is
-   cleared or Rhino closes.
+2. **The pin is process-wide, and it is the document's id and file.** (Inferred by the coordinator on
+   2026-12-22 under the owner's ruling of that date. It replaces "keyed by document id": with the id
+   alone, a copy opened after the pinned document was closed matched silently, which is the failure #46
+   is about.) The focused document matches when its id is the pinned one and, where both have a file
+   path, the paths are equal too. Otherwise the call is refused with both files named, and `target`
+   with the same id pins the new file. The rule errs towards a refusal the agent can clear in one call.
+   - *Revert* keeps the pin: it gives the new document the old one's path.
+   - *A Save As by the human* is refused until the agent pins again. The error says so.
+   - *The agent's own `save`* keeps the pin with no change to it. `GH_Archive.WriteToFile` writes the
+     file and remembers the path on the archive only (read in the decompiled GH_IO), so the open document
+     keeps its path. Moving the pin to the saved path would refuse every later call.
+   - **Known hole:** a pin set on a never-saved document has no path to compare, so another document
+     with that id (one made from the same template) would match once the pinned one is closed. The help
+     says so.
+
+   It survives a bridge restart, a `revert` and a disconnect, and applies to every client and every
+   bridge in this Rhino. It ends when it is cleared or Rhino closes.
 3. **A document may be pinned while another is focused.** The reply says calls are refused until it
    is focused. *Builder:* refusing here would stop an agent from saying which definition it means
    at the moment it finds the wrong one focused.
@@ -77,8 +95,8 @@ Each is inferred by the coordinator or, where marked *builder*, by the delegate,
    whatever Grasshopper focused instead. The refusal says the document is not open, and offers
    reopening the file (same id), moving the pin, or clearing it.
    `target` itself is never refused, so the agent is never stranded.
-5. ***Builder:* two open documents with the pinned id refuse every call.** The pin cannot say which
-   one is meant (fact 4), and guessing is the failure this plan removes. The error says to close one
+5. ***Builder:* two open documents with the pinned id refuse every call.** `target` takes an id,
+   which cannot say which one is meant (fact 4), and guessing is the failure this plan removes. The error says to close one
    or to move or clear the pin. Setting a pin to such an id is refused too.
 6. **Reads are refused as well as edits.** An agent that reads the wrong definition plans edits from it.
 7. ***Builder:* `id` on any other `gh_document` action is refused.** Before this plan `id` was an
@@ -179,7 +197,7 @@ wave merges.
 
 **Added**
 
-- **`gh_document(action='target')`: pin an agent's work to one definition** - Tools work on whichever canvas tab is focused, so after a tab switch an agent's next call could edit another definition, with only `status.document` to show it. `target` lists the open documents with their ids; `id='<document id>'` pins one, `id='none'` clears it. While another document is focused, every call that reads or changes a Grasshopper document is refused, and the error names both documents and says what to do. The pin never sends a call to an unfocused tab, which Grasshopper would not solve. It is shared by every client in that Rhino, survives `revert` and a reconnect, and stays set when the document is closed. The `rhino_*` tools are not affected. `gh_inspect(action='connection')` shows the pin as `grasshopper.target`. Nothing changes until a pin is set ([#46](https://github.com/brookstalley/cordyceps/issues/46)).
+- **`gh_document(action='target')`: pin an agent's work to one definition** - Tools work on whichever canvas tab is focused, so after a tab switch an agent's next call could edit another definition, with only `status.document` to show it. `target` lists the open documents with their ids; `id='<document id>'` pins one, `id='none'` clears it. While another document is focused, every call that reads or changes a Grasshopper document is refused, and the error names both documents and says what to do. The pin never sends a call to an unfocused tab, which Grasshopper would not solve. It is shared by every client in that Rhino, so a client that did not set it is told to ask before moving or clearing it. It survives `revert` and a reconnect, and stays set when the document is closed. A copy of the pinned definition is refused too, although it has the same id: the pin compares the file as well, so after a human's Save As the agent pins the document again. A document pinned before it was ever saved has no file to compare. The `rhino_*` tools are not affected. `gh_inspect(action='connection')` shows the pin as `grasshopper.target`. Nothing changes until a pin is set ([#46](https://github.com/brookstalley/cordyceps/issues/46)).
 
 ### `.prawduct/operator-verification.md`
 
@@ -193,7 +211,7 @@ component on the default port**. The client reconnects on its next call after a 
 
 **Why this needs a human:** the rule, the replies and the source guard are tested without Rhino. That a
 tab switch hands the port to the other definition's bridge, that `DocumentID` survives a revert and a
-reopen, and that a "Save As" copy shares it, were read from decompiled Grasshopper and not run.
+reopen, and that a "Save As" copy shares it, and that `save` leaves the open document's path alone, were read from decompiled Grasshopper and not run.
 
 **Verify:**
 
@@ -217,7 +235,12 @@ reopen, and that a "Save As" copy shares it, were read from decompiled Grasshopp
    work with the pin untouched.
 8. **A copy:** duplicate A.gh in the file manager and open the copy beside A. Calls are refused with
    "2 open documents have that id", whichever of the two is focused, and `target` with that id is
-   refused. Close the copy: calls work.
+   refused, listing both files. Close the copy: calls work.
+   Then close A and open only the copy: calls are refused, naming both files and the call that pins it
+   again; `connection` shows `focused_matches: false`. Make that call: calls work on the copy.
+   **Save As:** pin A, and Save As to A2.gh in Grasshopper: the next call is refused the same way, and
+   `target` with the same id clears it. **The agent's own save:** `gh_document(action='save')` to a new
+   path, then any call: it is not refused, and `info` still shows A's own `filePath`.
 9. **Cluster editor:** with A pinned, open a cluster in A for editing. If a bridge still answers, calls are
    refused and name the cluster's document. Record whether the connection drops instead.
 10. **Move and clear:** `target` with B's id while A is focused answers `callsAllowed: false` with a

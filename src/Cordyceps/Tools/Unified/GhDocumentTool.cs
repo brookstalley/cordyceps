@@ -55,15 +55,17 @@ namespace Cordyceps.Tools.Unified
                     Name = "target",
                     Description = "Pin your work to one Grasshopper document, so that a call made after the human switched tabs is refused instead of acting on another definition. Without id: show the pin, the focused document and every open document with its id",
                     Optional = new[] { "id" },
-                    Example = "action='target' (list), then action='target', id='<document id>' (pin or move the pin), and action='target', id='none' when done (clear)",
+                    Example = "action='target' (list), then action='target', id='<document id>' (pin or move the pin), and action='target', id='none' when done (clear the pin you set)",
                     Tips = new[]
                     {
                         "Tools always work on the focused document. The pin never sends a call to a document that is not focused; it refuses the call, with an error naming the pinned and the focused document and what to do.",
                         "Reply: {pinned, focused, callsAllowed, documents: [{id, name, filePath, focused, pinned}], note}. callsAllowed is there while a pin is set; note is there while calls would be refused.",
                         "id is a full document id from this list, or 'none'. You may pin a document that is not focused: calls are refused until the human focuses its tab, which no tool can do.",
                         "Refused while pinned elsewhere, reads included: every action that uses the canvas or a canvas object, and capture_viewport, which shows the focused definition's preview. Still answered: target, snapshots, capture_views, undo/redo and help here; gh_inspect connection, log, categories and docs; gh_canvas search; every rhino_* tool, since those act on the Rhino document.",
-                        "The pin is shared by every client and every Cordyceps component in this Rhino, and lasts until it is cleared or Rhino closes. It survives revert and a reconnect. Closing the document does not clear it: calls are refused until the file is opened again or the pin is moved or cleared.",
-                        "Two open documents can share an id (a Save As copy, or new documents made from a template file). An id that two open documents share cannot be pinned, and calls are refused while a copy of the pinned document is open."
+                        "The pin is shared by every client and every Cordyceps component in this Rhino. Move or clear only a pin you set; if you did not set it, ask the human first, because another client may be relying on it. It lasts until it is cleared or Rhino closes. It survives revert and a reconnect. Closing the document does not clear it: calls are refused until the file is opened again or the pin is moved or cleared.",
+                        "The pin is the document's id and, once it is saved, its file. If the human saves the pinned document under a new name, or opens a copy in its place, calls are refused until you pin it again with the same id. Your own action='save' to another path writes a copy: the open document keeps its file, and the pin still fits.",
+                        "Two open documents can share an id (a Save As copy, or new documents made from a template file). An id that two open documents share cannot be pinned, and calls are refused while a copy of the pinned document is open.",
+                        "Limit: a pin set on a never-saved document has no file to compare, so another document with the same id (one made from the same template) would be accepted after the pinned one is closed. Have the human save the document in Grasshopper, then pin it, when that matters."
                     }
                 },
                 ["save"] = new ActionInfo
@@ -361,8 +363,8 @@ namespace Cordyceps.Tools.Unified
                 // Every client in this Rhino shares the pin, so a change is logged for whoever
                 // later wonders why calls are refused.
                 var pinned = DocumentPin.Shared.Current;
-                if (pinned?.Id != before?.Id)
-                    DebugLog.WriteLine($"Document pin: {before?.ToString() ?? "none"} -> {pinned?.ToString() ?? "none"}", "INFO", 0);
+                if (pinned?.Id != before?.Id || pinned?.FilePath != before?.FilePath)
+                    DebugLog.WriteLine($"Document pin: {before?.ToString() ?? "none"} {before?.FilePath} -> {pinned?.ToString() ?? "none"} {pinned?.FilePath}", "INFO", 0);
 
                 return DocumentTarget.Reply(pinned, focused, open);
             });

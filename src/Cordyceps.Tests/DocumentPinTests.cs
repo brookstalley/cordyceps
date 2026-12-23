@@ -36,11 +36,68 @@ namespace Cordyceps.Tests
             Assert.Null(Refusal(Wall, Wall, Wall, Roof));
         }
 
+        private static readonly DocumentRef WallElsewhere = new DocumentRef(Wall.Id, "wall-study-v2", "/work/wall-study-v2.gh");
+
         [Fact]
-        public void PinnedDocument_IsMatchedByIdAlone_SoARenameOrARevertKeepsIt()
+        public void ARevertedDocument_HasThePinnedIdAndFile_AndIsAllowed()
         {
-            var renamed = new DocumentRef(Wall.Id, "wall-study-v2", "/work/wall-study-v2.gh");
-            Assert.Null(Refusal(Wall, renamed, renamed, Roof));
+            // revert installs a new document, then gives it the file of the one it replaced.
+            var reverted = new DocumentRef(Wall.Id, "wall-study*", Wall.FilePath);
+            Assert.Null(Refusal(Wall, reverted, reverted, Roof));
+        }
+
+        [Fact]
+        public void TheSameFileWrittenWithOtherCase_IsAllowed()
+        {
+            var sameFile = new DocumentRef(Wall.Id, "wall-study", Wall.FilePath.ToUpperInvariant());
+            Assert.Null(Refusal(Wall, sameFile, sameFile));
+        }
+
+        // The rule cannot tell a "Save As" from a copy opened in place of the original, nor from a
+        // copy the agent itself wrote with action='save', so the one refusal has to serve them all.
+        [Fact]
+        public void ThePinnedIdInAnotherFile_IsRefused_NamingBothFilesAndTheRepinCall()
+        {
+            var error = Refusal(Wall, WallElsewhere, WallElsewhere, Roof);
+
+            Assert.Contains("/work/wall-study.gh", error);
+            Assert.Contains("/work/wall-study-v2.gh", error);
+            Assert.Contains("the same document saved under a new name, or a separate copy", error);
+            Assert.Contains($"pin it again with gh_document(action='target', id='{Wall.Id}')", error);
+            Assert.DoesNotContain("focus its tab", error);
+        }
+
+        [Fact]
+        public void ThePinnedIdInAnotherFile_BehindAThirdTab_IsNotCalledThePinnedDocument()
+        {
+            var error = Refusal(Wall, Roof, WallElsewhere, Roof);
+
+            Assert.Contains(Roof.ToString(), error);
+            Assert.Contains("/work/wall-study-v2.gh", error);
+            Assert.Contains("focus its tab", error);
+            Assert.DoesNotContain("focus the 'wall-study-v2' tab", error);
+        }
+
+        [Fact]
+        public void PinningTheSameIdAgain_TakesTheNewFile_AndCallsRun()
+        {
+            var pin = PinnedTo(Wall);
+            var open = new[] { WallElsewhere, Roof };
+
+            Assert.Null(DocumentTarget.Apply(pin, Wall.Id.ToString(), open));
+
+            Assert.Equal(WallElsewhere.FilePath, pin.Current.FilePath);
+            Assert.Null(Refusal(pin.Current, WallElsewhere, open));
+        }
+
+        [Fact]
+        public void WithoutAFileOnEitherSide_TheIdAloneDecides()
+        {
+            // The known limit: there is nothing else to compare.
+            var unsaved = new DocumentRef(Wall.Id, "unnamed");
+            Assert.Null(Refusal(unsaved, Wall, Wall));
+            Assert.Null(Refusal(Wall, unsaved, unsaved));
+            Assert.Null(Refusal(unsaved, new DocumentRef(Wall.Id, "unnamed"), unsaved));
         }
 
         [Fact]
@@ -54,6 +111,24 @@ namespace Cordyceps.Tests
             Assert.Contains($"gh_document(action='target', id='{Roof.Id}')", error);
             Assert.Contains("gh_document(action='target', id='none')", error);
             Assert.DoesNotContain("not open", error);
+        }
+
+        [Fact]
+        public void EveryOfferToMoveOrClearThePin_SaysItMayBeAnotherClients()
+        {
+            var copy = new DocumentRef(Wall.Id, "wall-study-copy");
+            var offers = new[]
+            {
+                Refusal(Wall, Roof, Wall, Roof),
+                Refusal(Wall, Roof, Roof),
+                Refusal(Wall, null, Wall),
+                Refusal(Wall, Wall, Wall, copy),
+                Refusal(Wall, WallElsewhere, WallElsewhere),
+                (string)ProbeTarget(Wall, Focus(WallElsewhere))["hint"],
+                (string)ProbeTarget(Wall, Focus(Roof))["hint"],
+            };
+
+            Assert.All(offers, text => Assert.Contains("If you did not set this pin", text));
         }
 
         [Fact]
@@ -71,7 +146,7 @@ namespace Cordyceps.Tests
         [Fact]
         public void ARenamedPinnedDocument_IsCalledByTheNameItsTabShowsNow()
         {
-            var renamed = new DocumentRef(Wall.Id, "wall-study-v2*");
+            var renamed = new DocumentRef(Wall.Id, "wall-study-v2*", Wall.FilePath);
             Assert.Contains("focus the 'wall-study-v2' tab", Refusal(Wall, Roof, renamed, Roof));
         }
 
@@ -105,6 +180,7 @@ namespace Cordyceps.Tests
             var error = Refusal(Wall, copy, Wall, copy, Roof);
 
             Assert.Contains("2 open documents have that id", error);
+            Assert.Contains("'wall-study' (/work/wall-study.gh), 'wall-study-copy' (/work/wall-study-copy.gh)", error);
             Assert.Contains("close the others", error);
             Assert.Contains("id='none'", error);
         }
@@ -279,7 +355,9 @@ namespace Cordyceps.Tests
         {
             DocumentId = document?.Id,
             DocumentName = document?.Name,
+            DocumentPath = document?.FilePath,
             LastHeartbeatUtc = heartbeat ? DateTime.UtcNow : (DateTime?)null,
+            Ui = heartbeat ? UiLiveness.Responsive : UiLiveness.Unknown,
         };
 
         private static JToken ProbeTarget(DocumentRef pinned, HostStatus status) =>
@@ -307,6 +385,42 @@ namespace Cordyceps.Tests
             Assert.Contains("id='none'", (string)mismatch["hint"]);
 
             Assert.False((bool)ProbeTarget(Wall, Focus(null))["focused_matches"]);
+        }
+
+        [Fact]
+        public void Probe_ThePinnedIdInAnotherFile_IsAMismatch_WithTheRepinCall()
+        {
+            var target = ProbeTarget(Wall, Focus(WallElsewhere));
+
+            Assert.False((bool)target["focused_matches"]);
+            Assert.Equal(Wall.FilePath, (string)target["file_path"]);
+            Assert.Contains(WallElsewhere.FilePath, (string)target["hint"]);
+            Assert.Contains($"pin it again with gh_document(action='target', id='{Wall.Id}')", (string)target["hint"]);
+        }
+
+        [Fact]
+        public void TargetReply_DoesNotMarkACopyInAnotherFileAsPinned()
+        {
+            var reply = JObject.Parse(DocumentTarget.Reply(Wall, WallElsewhere, new[] { WallElsewhere }));
+
+            Assert.False((bool)reply["documents"][0]["pinned"]);
+            Assert.False((bool)reply["callsAllowed"]);
+            Assert.Equal(Wall.FilePath, (string)reply["pinned"]["filePath"]);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Probe_WhileTheUiThreadIsBlocked_DoesNotClaimToKnowTheFocus(bool lastSeenOnThePinned)
+        {
+            var status = Focus(lastSeenOnThePinned ? Wall : Roof);
+            status.Ui = UiLiveness.Blocked;
+
+            var target = ProbeTarget(Wall, status);
+
+            Assert.Equal(Wall.Id.ToString(), (string)target["id"]);
+            Assert.Equal(JTokenType.Null, target["focused_matches"].Type);
+            Assert.Contains("not known", (string)target["hint"]);
         }
 
         [Fact]

@@ -183,11 +183,15 @@ or you will work unattended, pin yours first:
 2. `gh_document(action='target', id='<document id>')` pins one. While another document is focused,
    every call that would read or change a Grasshopper document is refused, and the error names both
    documents and says what to do.
-3. `gh_document(action='target', id='none')` clears the pin. Do this when you finish: every client in
-   this Rhino shares it.
+3. `gh_document(action='target', id='none')` clears the pin. Do this when you finish, if you set it.
+
+Every client in this Rhino shares the one pin. If you did not set it, another client may be relying on it:
+ask the human before you move or clear it.
 
 The pin refuses; it never sends a call to a tab that is not focused, because Grasshopper does not solve
-those. It survives `revert` and a reconnect, and closing the document does not clear it. The `rhino_*`
+those. It survives `revert` and a reconnect, and closing the document does not clear it. It is the
+document's id and file: after a human's Save As, or with a copy opened in its place, calls are refused
+until you pin the same id again. A document pinned before it was ever saved has no file to compare. The `rhino_*`
 tools are not refused, since they act on the Rhino document; a Rhino picture still shows the preview of
 whichever definition is focused. `gh_inspect(action='connection')` always answers, and shows the pin as
 `grasshopper.target`.
