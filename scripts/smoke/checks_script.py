@@ -50,16 +50,16 @@ def wired_script(ctx, type_="C# Script", inputs=("x", "y"), name=None):
 
 
 def runs_with(ctx, id_, name):
-    """The running program's RunScript signature carries the port. get shows that program only when
-    it differs from the stored text; otherwise the stored text is what runs."""
-    got = ctx.ok(ctx.script("get", id=id_), "gh_script get")
-    program = got.get("runningSource") or got["source"]
-    signature = re.search(r"RunScript\s*\(([^)]*)\)", program)
-    if signature:
-        ctx.expect(re.search(rf"\b{re.escape(name)}\b", signature.group(1)), f"the running signature lacks {name}: {signature.group(0)}")
-    else:
-        ctx.look(f"gh_script get shows no RunScript signature, so whether the running program has the port {name} is not "
-                 f"shown: {program[:200]!r}")
+    """The running program has the port: body-only C# has no RunScript signature to read, so the port is
+    used. Code naming a variable the program lacks fails with "The name 'z' does not exist". The code
+    the check had written is put back afterwards."""
+    kept = ctx.ok(ctx.script("get", id=id_), "gh_script get")["source"]
+    ctx.ok(ctx.script("set", id=id_, code=f"a = {name};"), f"set code that uses {name}")
+    ctx.solve()
+    health = ctx.health_of(id_)
+    ctx.expect(f"The name '{name}' does not exist" not in (health.get("message") or ""),
+               f"the running program has no port {name}: {health['status']} {health.get('message')}")
+    ctx.ok(ctx.script("set", id=id_, code=kept), "put the code back")
 
 
 def log_entries(ctx):
@@ -306,10 +306,30 @@ def solve_completed(ctx):
         ctx.note(f"{what} took {1000 * (time.monotonic() - start):.0f} ms")
 
 
+# The timed solve's length. Reads (outline, tree, status) are refused as busy only once the UI thread
+# has been held longer than the heartbeat's stale-after time, 5 s; before that they wait for the solve.
+# The steps before outline take about 4 s (recompute's timeout=3 and a few calls), and the heartbeat's
+# last tick can come up to 1 s before the solve starts, so the UI reads as blocked by about 6 s. 15 s
+# leaves about 9 s for the wait and the busy outline, so this is not a race.
+BUSY_SOLVE = 15
+
+
+def ui_blocked_before(ctx, deadline):
+    """Poll the probe until the UI reads as blocked, or the solve's time is up; whether it did."""
+    while time.monotonic() < deadline:
+        probe = ctx.inspect("connection")
+        if not probe["grasshopper"]["solving"]:
+            return False
+        if probe["rhino"]["ui"] == "blocked":
+            return True
+        time.sleep(ctx.run.poll * ctx.run.pace)
+    return False
+
+
 @check("solve-busy", "the probe answers during a solve, and a second recompute is refused",
        ["012.probe", "012.busy", "012.recovers", "023.3", "023.4", "023.5a", "021.15"])
 def solve_busy(ctx):
-    slow_chain(ctx, 10)
+    slow_chain(ctx, BUSY_SOLVE)
     ctx.ok(ctx.doc("solver", enabled="true", timeout=60), "solver on")
 
     def timed(call):
@@ -319,8 +339,9 @@ def solve_busy(ctx):
         ctx.expect(seconds < 2, f"the reply took {seconds:.1f}s during a solve")
         return reply
     ctx.at("023.3", more=True)
+    began = time.monotonic()
     late = ctx.doc("recompute", timeout=3)
-    ctx.need(late["solve"]["state"] == "over_budget", f"timeout=3 of a 10 s solve: {late['solve']}")
+    ctx.need(late["solve"]["state"] == "over_budget", f"timeout=3 of a {BUSY_SOLVE} s solve: {late['solve']}")
     ctx.expect("cannot cancel" in late["solve"].get("remedy", "") and not {"errors", "warnings"} & set(late["solve"]),
                f"over budget: {late['solve']}")
     ctx.at("023.5a", "023.3", more=True)
@@ -329,15 +350,46 @@ def solve_busy(ctx):
     ctx.expect(probe["grasshopper"]["solving"], f"over_budget, and the probe says nothing is solving: {probe.raw[:300]}")
     ctx.at("012.probe")
     ctx.expect(probe["grasshopper"]["solving"] and probe["grasshopper"]["solving_since"], f"the probe: {probe.raw[:300]}")
+    # What follows needs a solve that is still running. A probe that says none is means either that
+    # the probe was held until the solve ended or that it misreads it; either way the steps below
+    # were not tried, and a second recompute would start a solve of its own rather than meet one.
+    running = bool(probe["grasshopper"]["solving"])
+    held = "the probe reported no solve running, so this was not tried"
     ctx.at("023.3", more=True)
-    ctx.expect(probe["grasshopper"]["solving"] and not probe["rhino"]["modal_inferred"], "a solve reads as a modal dialog")
+    if running:
+        ctx.expect(not probe["rhino"]["modal_inferred"], f"the probe infers a modal dialog while a solve runs: {probe.raw[:300]}")
+    else:
+        ctx.unsure(f"{held}: whether a running solve reads as a modal dialog")
     ctx.at("012.busy", more=True)
-    second = timed(lambda: ctx.doc("recompute"))
-    ctx.refused(second, what="recompute during a solve")
-    ctx.expect(second.get("solving") is True, f"the busy refusal: {second.raw[:200]}")
+    if running:
+        second = timed(lambda: ctx.doc("recompute"))
+        ctx.refused(second, what="recompute during a solve")
+        ctx.expect(second.get("solving") is True, f"the busy refusal: {second.raw[:200]}")
+    else:
+        ctx.unsure(f"{held}: a second recompute during a solve")
     ctx.at("021.15")
-    outline = timed(lambda: ctx.client.call("gh_canvas", "outline"))
-    ctx.expect(outline.get("success") is False and outline.get("solving"), f"outline during a solve: {outline.raw[:200]}")
+    if running:
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            # An outline sent while the UI still reads as responsive waits for the solve on the UI
+            # thread. Recorded, not judged: whether such a read should wait out a long solve is open.
+            early, sent = None, time.monotonic()
+            if ctx.inspect("connection")["rhino"]["ui"] == "responsive":
+                def outline_timed():
+                    start = time.monotonic()
+                    return ctx.client.call("gh_canvas", "outline"), time.monotonic() - start
+                early = pool.submit(outline_timed)
+            if ui_blocked_before(ctx, began + BUSY_SOLVE * ctx.run.pace):
+                outline = timed(lambda: ctx.client.call("gh_canvas", "outline"))
+                ctx.expect(outline.get("success") is False and outline.get("solving"),
+                           f"outline once the UI reads as blocked: {outline.raw[:200]}")
+            else:
+                ctx.unsure("the solve ended before the UI thread read as blocked, so outline's busy reply was not tried")
+            if early is not None:
+                reply, took = early.result()
+                ctx.note(f"an outline sent {(sent - began) / ctx.run.pace:.1f}s into the solve, while the UI read as responsive, "
+                         f"answered after {took / ctx.run.pace:.1f}s with success={reply.get('success')}")
+    else:
+        ctx.unsure(f"{held}: outline during a solve")
 
     ctx.at("012.recovers")
     ctx.need(ctx.run.wait_idle(), "the solve did not end")

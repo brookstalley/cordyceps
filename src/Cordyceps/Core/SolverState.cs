@@ -654,7 +654,7 @@ namespace Cordyceps.Core
                 CommandCount = inputs.CommandCount,
             };
 
-            status.Hint = BuildHint(status);
+            status.Hint = BuildHint(status, _staleAfter);
             return status;
         }
 
@@ -662,7 +662,7 @@ namespace Cordyceps.Core
         /// The actionable sentence for each cell of the liveness truth table. Kept here rather than
         /// in the caller so every surface (tool result, probe, health endpoint) says the same thing.
         /// </summary>
-        internal static string BuildHint(HostStatus status)
+        internal static string BuildHint(HostStatus status, TimeSpan? staleAfter = null)
         {
             // Name the SOLVING document in solve hints — with several definitions open it is not
             // necessarily the one the caller is working in, and that is the point worth saying.
@@ -703,8 +703,15 @@ namespace Cordyceps.Core
                          + "A modal dialog is almost certainly open and needs a human to dismiss it — "
                          + "document-touching calls will block until it is cleared. Do not keep retrying.";
 
+                // The first seconds of every solve read like this: the heartbeat is not stale yet.
+                // An agent refused as busy here must not be told the refusal is a tool error.
                 case UiLiveness.Responsive when status.Solving:
-                    return $"Grasshopper is solving {solvingDoc}; the host is responsive.";
+                    return $"Grasshopper is solving {solvingDoc}. The host is fine but busy: a recompute or sweep "
+                         + "refused as busy now is expected, not a tool error. Poll gh_inspect(action='connection') "
+                         + "until solving is false, then call again. A read that needs the UI thread (outline, tree, "
+                         + "status) waits for the solve until the UI thread has been held for "
+                         + $"{FormatAge((int)(staleAfter ?? DefaultHeartbeatStaleAfter).TotalMilliseconds)}, "
+                         + "and is refused as busy after that.";
 
                 default:
                     return "Healthy: the Rhino UI thread is responsive and no solution is running.";

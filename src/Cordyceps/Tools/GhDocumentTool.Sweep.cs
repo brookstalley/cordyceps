@@ -232,6 +232,18 @@ namespace Cordyceps.Tools
             private readonly List<(IGH_ActiveObject Object, IGH_DocumentObject.SolutionExpiredEventHandler Handler)> _watched =
                 new List<(IGH_ActiveObject, IGH_DocumentObject.SolutionExpiredEventHandler)>();
 
+            // RhinoApp.InvokeOnUiThread does not return on macOS until the main thread has run the
+            // work, so calling it from the request thread or a retry timer would wait out the solve
+            // that Post is promised not to wait for. These make the wait on one background thread
+            // each, and fold repeats asked for meanwhile into one post: the restore attempt and the
+            // unwatch are both safe to run again and both look at the canvas when they run.
+            private readonly CoalescingPoster _posts = new CoalescingPoster(
+                work => RhinoApp.InvokeOnUiThread(work),
+                ex => DebugLog.Error($"sweep: work queued for the UI thread failed: {ex}"));
+            private readonly CoalescingPoster _unwatch = new CoalescingPoster(
+                work => RhinoApp.InvokeOnUiThread(work),
+                ex => DebugLog.Warn($"sweep: could not stop watching the canvas: {ex.Message}"));
+
             public SweepHost(GhDocumentTool tool, GH_Document doc, IGH_ActiveObject obj, IControl control, IReadOnlyList<SweepRead> reads)
             {
                 _tool = tool;
@@ -268,19 +280,21 @@ namespace Cordyceps.Tools
             }
 
             /// <summary>
-            /// From any thread: a sweep that set nothing ends on the request's own. A handler left on
-            /// because Rhino dropped the work only writes to a <see cref="Watch"/> nobody reads any more.
+            /// From any thread, without waiting: a sweep that set nothing ends on the request's own,
+            /// and its reply must not wait for a solve. On the UI thread the handlers come off at once;
+            /// elsewhere that is queued. A handler left on because Rhino dropped the work only writes
+            /// to a <see cref="Watch"/> nobody reads any more.
             /// </summary>
             public void StopWatching()
             {
+                if (RhinoApp.InvokeRequired)
+                {
+                    _unwatch.Request(Unwatch);
+                    return;
+                }
                 try
                 {
-                    RhinoApp.InvokeOnUiThread(new Action(() =>
-                    {
-                        foreach (var (obj, handler) in _watched)
-                            obj.SolutionExpired -= handler;
-                        _watched.Clear();
-                    }));
+                    Unwatch();
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- runs as the sweep settles, on some paths because Rhino has just refused other work; a throw here would lose the reply with the rows and the original value
                 {
@@ -288,13 +302,22 @@ namespace Cordyceps.Tools
                 }
             }
 
+            // UI thread only.
+            private void Unwatch()
+            {
+                foreach (var (obj, handler) in _watched)
+                    obj.SolutionExpired -= handler;
+                _watched.Clear();
+            }
+
             public void OnUiThread(Action work) => _tool._context.ExecuteOnUiThread(work);
 
-            public void Post(Action work) => RhinoApp.InvokeOnUiThread(work);
+            public void Post(Action work, Action<Exception> refused) => _posts.Request(work, refused);
 
             public void After(TimeSpan delay, Action work) => Task.Delay(delay).ContinueWith(_ => work(), TaskScheduler.Default);
 
-            // Not Post: on the UI thread InvokeOnUiThread runs the work at once.
+            // The Idle event, not Post: posted work runs whenever Grasshopper next pumps messages,
+            // which it does in the middle of a solve, so it could come straight back here.
             public void WhenIdle(Action work)
             {
                 void Idle(object sender, EventArgs e)

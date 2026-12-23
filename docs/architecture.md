@@ -17,7 +17,12 @@ Discovers tools via reflection using `[McpServerToolType]` and `[McpServerTool]`
 
 **CordycepsComponent.cs** - The Grasshopper component that users drop on the canvas. Manages the
 MCP server lifecycle - starts the server when placed, stops when removed. Outputs server status and
-last command received.
+last command received. Every tool call asks for those outputs to be repainted before the tool runs,
+so the request goes through `Core/CoalescingPoster.cs` and returns at once: on macOS
+`RhinoApp.InvokeOnUiThread` does not return until the main thread has run the work, and a call made
+during a solve would otherwise wait for the solve to end, the connection probe included. Repaints
+asked for while one is queued are folded into one. Nothing on a tool call's path before the tool
+itself waits for the UI thread (`.prawduct/artifacts/api-notes-rhinocommon.md`).
 
 **Core/GrasshopperContext.cs** - Thread-safe wrapper for Grasshopper document access. All
 Grasshopper operations must run on the UI thread; this class provides `ExecuteOnUiThread()` methods

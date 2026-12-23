@@ -59,8 +59,9 @@ and on and recompute it, and the undo list gains the run's steps.
 Each check has a status, and each queue step it covers has its own, decided only by the expectations
 about that step. One failure does not mark the check's other steps as failed.
 
-- `failed`: an answer was not what the check expects. The replies were worked out from the tool code,
-  not recorded, so on a first run check whether the harness or the product is wrong.
+- `failed`: an answer was not what the check expects. Most expected replies were worked out from the
+  tool code, and only some have been checked against a live run, so check whether the harness or the
+  product is wrong.
 - `not run`: never tried, because the check or the run ended first. Not a failure.
 - `undetermined` (a check: `inconclusive`): tried, but the evidence does not decide it, for example
   because the connection broke, or the failure belongs to several steps at once. Not a failure.
@@ -85,5 +86,8 @@ A check is a function with `@check(name, title, [steps it covers])` in a `checks
 covers several steps, `ctx.at("NNN.step")` says which one the next expectations decide. The steps are
 in `vrf_map.py`; what a check does not do must be named there as left for a person. A new queue entry needs a line there, or the self-test fails and
 prints the line to add.
-`fake_server.py` parses the tools' argument names and actions from the C# source, so a check that
-sends an argument no tool has fails without Rhino. The rest of the fake is written by hand.
+`fake_server.py` parses the tools' argument names and actions from the C# source, and each action's
+required and optional arguments from its `ActionInfo`, so a check that sends an argument no tool has,
+or one its action does not take, fails without Rhino. The rest of the fake is written by hand: where a
+live run shows the product or Grasshopper answering otherwise, change the fake with the check, or the
+self-test keeps passing on an expectation the product does not meet.
