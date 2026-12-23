@@ -828,13 +828,16 @@ namespace Cordyceps.Core.Canvas
                 var shown = new HashSet<Guid>(inputs.Concat(ends).Select(n => n.Id));
                 var named = nodes.Where(n => !shown.Contains(n.Id) && IsNamed(n)).ToList();
                 if (inputs.Count > 0) parts.Add("inputs: " + Join(inputs.Select(InputRef), MaxNames));
-                if (named.Count > 0) parts.Add("named: " + Join(named.Select(n => Name(n.Id)), MaxNames));
+                if (named.Count > 0) parts.Add("named: " + Join(named.Select(n => Ref(n.Id)), MaxNames));
                 if (ends.Count > 0) parts.Add("ends: " + Join(ends.Select(EndRef), MaxNames));
                 return string.Join(OutlineGrammar.Field, parts);
             }
 
-            /// <summary>The user gave it a nickname, and that nickname is what prints.</summary>
-            private bool IsNamed(CanvasNode n) => !n.IsDefaultNickName && Name(n.Id) == n.NickName;
+            /// <summary>
+            /// The user gave it a nickname. One that cannot print still counts: the object is listed
+            /// by its handle, which is the only place <c>labels</c> can take the nickname from.
+            /// </summary>
+            private static bool IsNamed(CanvasNode n) => !n.IsDefaultNickName && !string.IsNullOrWhiteSpace(n.NickName);
 
             private List<List<Guid>> Components(List<Guid> ids)
             {

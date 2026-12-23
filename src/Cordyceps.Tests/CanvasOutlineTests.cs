@@ -305,6 +305,34 @@ namespace Cordyceps.Tests
             Assert.DoesNotContain("group=", (string)o["next"]);
         }
 
+        [Fact]
+        public void Overview_WithoutGroups_ListsANamedObjectByItsHandle_WhenItsNicknameCannotPrint()
+        {
+            var c = new Canvas();
+            var start = c.Slider("START", "1", "0", "2", x: 0);
+            var unprintable = c.Comp("Addition", "Sum (m)", x: 100).In("A").Out("Result", "R");
+            var shared = c.Comp("Series", "TWIN", x: 200).In("Start", "S").Out("Series", "S");
+            var untouched = c.Comp("Circle", x: 300).In("Radius", "R").Out("Circle", "C");
+            var blank = c.Comp("Number", "  ", x: 400).In("N").Out("N");
+            var end = c.Comp("Series", "TWIN", x: 500).In("Start", "S").Out("Series", "S");
+            c.Wire(start, 0, unprintable, 0);
+            c.Wire(unprintable, 0, shared, 0);
+            c.Wire(shared, 0, untouched, 0);
+            c.Wire(untouched, 0, blank, 0);
+            c.Wire(blank, 0, end, 0);
+
+            var o = OutlineView.Overview(c.Build());
+
+            // The default and the blank nickname are only counted: nobody chose a name to look for.
+            Assert.Equal(
+                $"network · 6 objects · inputs: START = 1 (0..2) · named: {Short(unprintable)} Addition, {Short(shared)} Series · ends: {Short(end)} Series (0)",
+                Lines(o["networks"]).Single());
+            Assert.Equal(new Dictionary<string, string>
+            {
+                [Short(unprintable)] = "Sum (m)", [Short(shared)] = "TWIN", [Short(end)] = "TWIN"
+            }, Labels(o));
+        }
+
         // ---- ported from Hyperceps: group detail ---------------------------------------------------
 
         [Fact]
