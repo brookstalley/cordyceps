@@ -202,7 +202,7 @@ namespace Cordyceps.Core
 
         /// <summary>
         /// Get the set of GUIDs for the Cordyceps component, all components directly connected to it,
-        /// and any groups containing those components.
+        /// and any groups that list those components (see <see cref="InfrastructureIds"/>).
         /// These are internal infrastructure components that should be filtered from user-facing results.
         /// <para>Every component is asked its name here, so one that throws must not end the scan: it
         /// would fail each action that filters by these ids, whatever object that action is about.</para>
