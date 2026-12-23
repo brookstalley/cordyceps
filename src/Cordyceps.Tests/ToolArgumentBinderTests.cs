@@ -49,6 +49,13 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void ANullArgument_IsLeftOut_NotTheTextNull()
+        {
+            Assert.Equal("go//red/1", Call("{\"action\":\"go\",\"sourceId\":null,\"color\":null,\"count\":null}"));
+            Assert.Contains("Missing required parameter: action", Err("{\"action\":null}"));
+        }
+
+        [Fact]
         public void UnknownArgument_Rejected_AndMethodNotInvoked()
         {
             var msg = Err("{\"action\":\"go\",\"bogus\":1}");
