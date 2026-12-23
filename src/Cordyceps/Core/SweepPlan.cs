@@ -216,6 +216,12 @@ namespace Cordyceps.Core
             ? null
             : $"Not downstream of the control by wires, so the sweep is not expected to change it: {string.Join(", ", names)}.";
 
+        /// <summary>
+        /// Whether <paramref name="status"/> shows the UI thread held: by a call's own work, or by
+        /// something that let two of its one-second heartbeats pass.
+        /// </summary>
+        public static bool UiHeld(HostStatus status) => status.UiWorkInProgress || status.HeartbeatAgeMs > 2000;
+
         internal static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
     }
 
@@ -453,6 +459,12 @@ namespace Cordyceps.Core
         /// this returns. UI thread only. A solve can still be running then.
         /// </summary>
         void WhenIdle(Action work);
+
+        /// <summary>
+        /// Something other than a solve keeps Rhino's UI thread from its queue now, so a scheduled solve
+        /// cannot begin. Any thread.
+        /// </summary>
+        bool UiHeld { get; }
 
         /// <summary>UI thread only.</summary>
         SweepView Look();
@@ -773,6 +785,13 @@ namespace Cordyceps.Core
                 var row = new SweepRow(step, _held);
                 _rows.Add(row);
                 row.Solve = solve.Refused ?? solve.Wait(Remaining);
+                if (row.Solve.State == SolveState.NotStarted && _host.UiHeld)
+                {
+                    row.Solve = null;
+                    row.Unread = "The results were not read: Rhino was busy with other work, so the solve had not begun when the time was used up.";
+                    return new SweepStop(SweepStop.OutOfTime, $"Rhino was busy with other work until the time was used up, so the solve for '{step.Requested}' had not begun. "
+                        + "Call again when Rhino is free (gh_inspect(action='connection')), or pass a larger timeout.");
+                }
                 if (row.Solve.State != SolveState.Completed)
                     return SolveStop(row);
 
@@ -844,6 +863,16 @@ namespace Cordyceps.Core
                 + "A row can then hold a passing result, the last one with results included, so do not rely on these rows. Read something that does not depend on it, or have it switched off first.")
             : null;
 
+        // Null too when a person's edit accounts for it: an edit, the removal of the control and a value
+        // set on it all expire what follows. The two cannot be told apart, and the edit is the likelier.
+        // A closed document has no edit to ask about, and closing it expires nothing.
+        private SweepStop Unsettled(SweepView view)
+        {
+            var edited = view.Open && (view.LastEdit != _lastEdit || !view.HasControl
+                || (_held != null && !_host.Control.Read().Equals(Now(_held))));
+            return edited ? null : Unsettled();
+        }
+
         /// <summary>
         /// The stop, once something that recomputed after results were read is counted in. It
         /// makes the rows themselves doubtful, so it is said instead of "out of time", which invites the
@@ -863,6 +892,7 @@ namespace Cordyceps.Core
                 case SweepStop.Recomputed:
                 case SweepStop.CanvasChanged:
                 case SweepStop.ControlChanged:
+                case SweepStop.ControlRemoved:
                     return stop;
                 default:
                     return new SweepStop(stop.Reason, $"{stop.Message} Also, {unsettled.Message}");
@@ -1036,6 +1066,8 @@ namespace Cordyceps.Core
         private SweepRestore PutBack()
         {
             var view = _host.Look();
+            // Before anything returns, and before the control is set.
+            if (AnyRead) _unsettled = Unsettled(view);
             if (!view.Open)
                 return NotRestored("the document was closed or replaced, so there was nothing to put back. If it was saved meanwhile, the file can hold a swept value.", view);
             if (!view.HasControl)
@@ -1050,8 +1082,6 @@ namespace Cordyceps.Core
 
             if (original == null)
                 return NotRestored($"someone changed the value list's items during the sweep, and what it held is not among them exactly once. '{SweepPlan.ValueText(control, now)}' is only what the sweep was trying. {SetBack}", view, now);
-
-            if (AnyRead) _unsettled = Unsettled();
 
             // The last value was the original one and is solved: the canvas is as it was.
             if (!away && _solved)

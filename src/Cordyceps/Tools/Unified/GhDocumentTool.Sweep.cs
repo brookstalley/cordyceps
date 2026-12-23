@@ -105,7 +105,10 @@ namespace Cordyceps.Tools.Unified
                     original = ControlChange.ToCurrent(swept);
                     lastEdit = LastEdit(doc).Id;
                     host = new SweepHost(this, doc, active, swept, reads);
-                    host.StartWatching(feeds.Append(active).Distinct(), solved.Contains);
+                    // Not past a dam that holds data back: what changes behind it reaches nothing that is
+                    // read, until the dam lets it through and says so itself.
+                    var watched = SweepHeld.Upstream(reads.Select(r => r.Object), SourcesOf, DamHolds);
+                    host.StartWatching(watched.Append(active).Distinct(), solved.Contains);
                     ready = true;
                 }
                 finally
@@ -213,8 +216,11 @@ namespace Cordyceps.Tools.Unified
             StreamsToFile = obj is GH_Panel panel && panel.Properties.StreamContents,
             IsRecorder = obj is GH_DataRecorder,
             Records = obj is GH_DataRecorder recorder && recorder.RecordData,
-            DamHolds = obj is GH_DataDamComponent dam && dam.Mode != GH_DataDamComponent.BufferMode.Always
+            DamHolds = DamHolds(obj)
         };
+
+        private static bool DamHolds(IGH_ActiveObject obj) =>
+            obj is GH_DataDamComponent dam && dam.Mode != GH_DataDamComponent.BufferMode.Always;
 
         /// <summary>The live document and control for <see cref="SweepRun"/>. Decides nothing.</summary>
         private sealed class SweepHost : ISweepHost
@@ -261,13 +267,26 @@ namespace Cordyceps.Tools.Unified
                 }
             }
 
-            /// <summary>From any thread: a sweep that set nothing ends on the request's own.</summary>
-            public void StopWatching() => RhinoApp.InvokeOnUiThread(new Action(() =>
+            /// <summary>
+            /// From any thread: a sweep that set nothing ends on the request's own. A handler left on
+            /// because Rhino dropped the work only writes to a <see cref="Watch"/> nobody reads any more.
+            /// </summary>
+            public void StopWatching()
             {
-                foreach (var (obj, handler) in _watched)
-                    obj.SolutionExpired -= handler;
-                _watched.Clear();
-            }));
+                try
+                {
+                    RhinoApp.InvokeOnUiThread(new Action(() =>
+                    {
+                        foreach (var (obj, handler) in _watched)
+                            obj.SolutionExpired -= handler;
+                        _watched.Clear();
+                    }));
+                }
+                catch (Exception ex) // prawduct:allow prawduct/broad-except -- runs as the sweep settles, on some paths because Rhino has just refused other work; a throw here would lose the reply with the rows and the original value
+                {
+                    DebugLog.Warn($"sweep: could not stop watching the canvas: {ex.Message}");
+                }
+            }
 
             public void OnUiThread(Action work) => _tool._context.ExecuteOnUiThread(work);
 
@@ -285,6 +304,8 @@ namespace Cordyceps.Tools.Unified
                 }
                 RhinoApp.Idle += Idle;
             }
+
+            public bool UiHeld => SweepPlan.UiHeld(SolverState.Shared.Derive());
 
             public SweepView Look()
             {

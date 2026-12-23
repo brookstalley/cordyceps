@@ -21,15 +21,20 @@ namespace Cordyceps.Core
         /// <summary>
         /// Everything <paramref name="from"/> takes data from, directly or through others, and
         /// <paramref name="from"/> itself. <paramref name="sourcesOf"/> gives one object's direct sources.
+        /// The walk does not go past an object <paramref name="stopAt"/> is true for.
         /// </summary>
-        public static HashSet<T> Upstream<T>(IEnumerable<T> from, Func<T, IEnumerable<T>> sourcesOf)
+        public static HashSet<T> Upstream<T>(IEnumerable<T> from, Func<T, IEnumerable<T>> sourcesOf, Func<T, bool> stopAt = null)
         {
             var seen = new HashSet<T>(from);
             var next = new Stack<T>(seen);
             while (next.Count > 0)
-                foreach (var source in sourcesOf(next.Pop()))
+            {
+                var obj = next.Pop();
+                if (stopAt != null && stopAt(obj)) continue;
+                foreach (var source in sourcesOf(obj))
                     if (seen.Add(source))
                         next.Push(source);
+            }
             return seen;
         }
 
@@ -76,7 +81,8 @@ namespace Cordyceps.Core
     ///
     /// <para>Holds the latest name of each kind, because that one is the cause: an object expires what
     /// follows it before it says that it has expired itself, so the names of a chain arrive from its
-    /// far end back to where it began. Written on the UI thread and read from any.</para>
+    /// far end back to where it began. A chain that ends at an input therefore accounts for the swept
+    /// objects named before it, which can be fed by both. Written on the UI thread and read from any.</para>
     /// </summary>
     public sealed class SweepWatch
     {
@@ -92,8 +98,8 @@ namespace Cordyceps.Core
         public string Input => Volatile.Read(ref _input);
 
         /// <summary>
-        /// The control, or an object it feeds, that recomputed on its own: results read before it did
-        /// may not have been final. Null when there is none.
+        /// The control, or an object it feeds, that recomputed on its own and not because an input did:
+        /// results read before it did may not have been final. Null when there is none.
         /// </summary>
         public string Swept => Volatile.Read(ref _swept);
 
@@ -121,7 +127,11 @@ namespace Cordyceps.Core
         {
             if (_own) return;
             if (swept) Volatile.Write(ref _swept, name);
-            else Volatile.Write(ref _input, name);
+            else
+            {
+                Volatile.Write(ref _input, name);
+                Volatile.Write(ref _swept, null);
+            }
         }
     }
 }

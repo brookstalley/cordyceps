@@ -27,6 +27,10 @@ namespace Cordyceps.Tests
             };
             var found = SweepHeld.Upstream(new[] { "Area" }, o => sources.TryGetValue(o, out var s) ? s : new string[0]);
             Assert.Equal(new[] { "Area", "B", "Loop", "M", "W" }, found.OrderBy(o => o, StringComparer.Ordinal));
+
+            // A dam is reached, and what lies behind it is not.
+            found = SweepHeld.Upstream(new[] { "Area" }, o => sources.TryGetValue(o, out var s) ? s : new string[0], stopAt: o => o == "M");
+            Assert.Equal(new[] { "Area", "M" }, found.OrderBy(o => o, StringComparer.Ordinal));
         }
 
         [Fact]
@@ -89,6 +93,29 @@ namespace Cordyceps.Tests
             watch.Expired("Solver", swept: true);
             Assert.Equal("Solver", watch.Swept);
         }
+
+        [Fact]
+        public void Watch_AnInputAccountsForTheSweptObjectsItsChainNamedFirst()
+        {
+            // Depth and Width both feed Area.
+            var watch = new SweepWatch();
+            watch.Expired("Area", swept: true);
+            watch.Expired("Depth", swept: false);
+            Assert.Equal("Depth", watch.Input);
+            Assert.Null(watch.Swept);
+
+            // A later chain that begins in the swept part is one of its own.
+            watch.Expired("Solver", swept: true);
+            Assert.Equal("Solver", watch.Swept);
+        }
+
+        [Theory]
+        [InlineData(false, null, false)]
+        [InlineData(false, 1500, false)]
+        [InlineData(false, 2500, true)]
+        [InlineData(true, 100, true)]
+        public void UiHeld_IsACallsOwnWork_OrTwoMissedHeartbeats(bool work, int? age, bool held) =>
+            Assert.Equal(held, SweepPlan.UiHeld(new HostStatus { UiWorkInProgress = work, HeartbeatAgeMs = age }));
 
         [Fact]
         public void Watch_ListensAgain_AfterAChangeOfTheSweepsOwnThrew()

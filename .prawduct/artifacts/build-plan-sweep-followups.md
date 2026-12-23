@@ -87,7 +87,8 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
 2. (2, delegate) The signal is `SolutionExpired`, on every object that feeds something in `read`, the
    control included, outside the sweep's own changes. On an object the control does not feed it stops
    the sweep as `canvas_changed`. A slider that feeds nothing in `read` does not stop it unless its
-   change records an undo step.
+   change records an undo step. Nor does one behind a Data Dam that holds data back: it reaches nothing
+   that is read until the dam lets it through, and the dam then raises the signal itself.
 3. (1 and 2, delegate) On the control or an object it feeds, the same signal stops the sweep with a new
    reason, `recomputed`. Why: something computed on after the solve that was read (a trigger, a loop, a
    solver that converges over many solves), so a row can hold a passing state. It covers Kangaroo and
@@ -99,13 +100,17 @@ Each inferred by the coordinator under the owner's 2026-12-22 ruling, unless mar
    UI thread, and every other event counts. Timing decides only whether a recompute after the last row
    comes before the restore looks, about a tenth of a second later; the help says a later one is not seen.
    When it is noticed only then, it replaces `out_of_time`, is added to any other reason, and is said with
-   a pending restore too, because the rows are what it makes doubtful.
+   a pending restore too, because the rows are what it makes doubtful. Not where a person's own act
+   accounts for the signal, because each of these expires what follows it and the two cannot be told
+   apart: a changed input, a canvas edit, the control removed or set by someone else.
 4. (3, delegate) The restore is asked for again after 1 s, then at growing gaps up to 30 s, until it
    has run once. A new sweep first performs a restore that is still waiting, so a lost one cannot
    refuse it. Both keep the safety rule: the same document is open and the control holds the value
    the sweep set last.
 5. (4, delegate) The time left is checked again inside the UI call that would set the control. A value
-   needs at least 0.25 s, because a solve is scheduled 10 ms ahead and must then get its turn.
+   needs at least 0.25 s, because a solve is scheduled 10 ms ahead and must then get its turn. Work that
+   gets in between the two (another call's bake) is `out_of_time` as well: when no solve began and the UI
+   thread is held at that moment, by a call's work or two missed heartbeats, that is the reason given.
 6. (6, delegate) The watcher is asked for once, before anything is set. A restore after the last
    Cordyceps component has gone still schedules its solve, and reports it as `scheduled`.
 7. (7, delegate) A document's running solve and last finished solve are one immutable record, swapped
@@ -172,13 +177,15 @@ when an object expires, for these edits and not for the sweep's own, was read in
    values reading `M`. During it, in turn: keep dragging `B`, having begun before the call; change `B`
    in the Remote Control Panel; press a Button wired into `M`; move a Rhino object that feeds what is
    read. Each stops with `canvas_changed`, `stopped.message` names the object that was changed and not one
-   it feeds, and `W` is back at 3.
+   it feeds, and `W` is back at 3. A slider behind a Data Dam set to Never, feeding `M` beside `W`, can be
+   dragged without stopping the sweep only if the drag began before it (a drag records an undo step).
 4. **Something that goes on computing:** read a Panel after a Kangaroo solver that `W` feeds, and then `M`
    with a Trigger on it at 500 ms, over enough values to last several seconds. Each stops with
    `recomputed`, and the message names the solver (not the Panel) and `M`. Sweep the first with one value
    only: it still says `recomputed`.
 5. **Waiting for Rhino:** start a long bake or capture from another client, and at once a sweep with
-   `timeout=2`: `stopped.reason` is `out_of_time`, not `not_started`.
+   `timeout=2`: `stopped.reason` is `out_of_time`, not `not_started`. The same when the bake is sent just
+   after the sweep.
 6. **Spelling:** a value list with items "1.0" and "2.0", `values='[1.0, 2.0]'`: both run.
 7. **A lost restore:** `S` sleeping 10 s, `timeout=3`. While it solves, have a script on another thread
    call `RhinoApp.InvokeOnUiThread` with a function that throws, before the reply arrives. The reply is
