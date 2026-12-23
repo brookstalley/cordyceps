@@ -62,8 +62,13 @@ class Harness(unittest.TestCase):
         fake = fake or new_fake()
         server = fake_server.start(fake)
         out, err = io.StringIO(), io.StringIO()
+        # The run reports on every entry the map knows, whatever the queue says today: an entry the
+        # owner marks verified leaves the real queue, and must not change what these tests see.
+        # Coverage holds the map to the real queue.
+        everything = {number: f"entry {number}" for number in vrf_map.STEPS}
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    unittest.mock.patch.object(vrf_map, "pending", lambda text=None: everything):
                 code = run.main(["--port", str(server.server_address[1]), *arguments],
                                 operator=Hands(fake, answer) if person else None, pace=PACE)
         finally:
