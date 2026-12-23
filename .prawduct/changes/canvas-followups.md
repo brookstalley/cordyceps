@@ -60,15 +60,27 @@ commit". The help for `group_remove` and `group_move` is in a file another branc
 in the plan's "Held for integration".
 
 ## Consumer note
-Breaking:
+Breaking (the number is the Inference in the build plan that decided it):
 
-- `group_move` moves the objects inside nested groups. `movedCount` counts objects only, and
+- (1, 2) `group_move` moves the objects inside nested groups. `movedCount` counts objects only, and
   `nestedGroups` lists the groups inside. Cordyceps's own objects are not moved or counted.
-- `gh_wire` `connect` and `validate` refuse the placeholder of a missing plugin's object.
-- `gh_inspect` `trace` refuses a `direction` other than `upstream` or `downstream`.
+- (6) `gh_wire` `connect` and `validate` refuse the placeholder of a missing plugin's object.
+- (4) `gh_inspect` `trace` refuses a `direction` other than `upstream` or `downstream`.
 - `gh_inspect` `tree` refuses a `param` that is not a slider's, panel's or placed parameter's own.
 - `gh_inspect` `reports` leaves out scripts wired to the Cordyceps component.
-- While an object's nickname cannot be read, a call that removes something takes ids, not nicknames.
+- (9) While an object's nickname cannot be read, a call that removes something takes ids, not nicknames.
+  Reads and edits still take the nickname.
+- (10) An object that cannot say whether its nickname is its type's default is treated as if it is:
+  `outline` prints its id, and a call that removes something refuses that nickname.
+- (7) `gh_canvas` `outline` no longer lists an object without an output grip (a Quick Graph) under
+  `ends:`; it is only counted.
+- (8) `outline`, `disconnected`, `reports`, `gh_wire list`, `recompute`, `solver`, `revert` and lookups
+  by name or prefix succeed where one object that throws used to fail them, and name or count that
+  object. A caller that read success as "everything was read" must look at `unread`, `unreadable`
+  or `solve.unreadable`. `tree` still fails for that target, and now returns the other trees.
+
+Additions that change nothing a caller could read before: (3) `group_remove` accepts the full GUID of
+a stale member, which it used to refuse; (5) `outputs` gains `nulls`, with `count` unchanged.
 
 New, and present only when they apply: `nulls` in `outputs`, `notOnCanvas` in `group_remove`,
 `nestedGroups` in `group_move`, `solve.unreadable`, `unread` in `disconnected`, `reports` and
