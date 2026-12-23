@@ -147,7 +147,9 @@ on: a value never changes meaning. This table is every code a tool reply can car
   than the sentence names. It is always there beside an object's code, `[]` when there is nothing to
   offer, except beside `unresolved_ids`. At most 10 are listed; `candidatesOmitted` counts the rest.
 - `gh_wire` and `gh_document sweep` take object names in two arguments, so a refusal adds `argument`:
-  `sourceId` or `targetId`, `control` or `read`.
+  `sourceId` or `targetId`, `control` or `read`. So does each entry of a batch's `failed`.
+- In a batch a candidate can be an object the batch itself creates. It has no id yet, so `id` is null
+  and `step` and `ref` say which it is.
 - `code` belongs to the `error` beside it. In a per-id reply it is on each failed entry, and not at the
   top, where `error` (when there is one) only counts the failures. `gh_inspect tree`, whose `errors`
   are sentences, has `unresolved` for the names it could not resolve.
@@ -160,6 +162,27 @@ on: a value never changes meaning. This table is every code a tool reply can car
 The values live in `src/Cordyceps/Core/Canvas/LookupError.cs` (`LookupCode`) and
 `src/Cordyceps/Core/Naming/TypeNameRule.cs`; a test fails when one is missing from this table or from
 the common errors guide.
+
+### Batch
+
+`gh_canvas batch` takes `steps`, a JSON array of single edits, and is all or nothing.
+
+- **A step** is `{"action": …}` with the arguments of that single action, converted and checked as a
+  call's are; an unknown or repeated argument is refused. `connect` is the exception: `from` and `to`,
+  each `OBJECT.PORT`. Adding a kind of step or an optional argument is non-breaking.
+- **`ref`** names an object for later steps of the same call and is not kept after it. Real ids come back
+  in `results`.
+- **`success: false`** means the canvas is unchanged, unless `rolledBack` is `false`. A refused batch has
+  `total`, `failed` (`[{step, action, ref, argument, error, …}]`, one entry per fault, with the single
+  action's own `code`, `candidates` and other fields; from the 51st entry on, only `error` and `code`) and
+  `notChecked` (`[{step, action, ref, dependsOn}]`). A batch that rolled back has the edit fields and, when
+  a step threw, `failed` with that step.
+- **`success: true`** means every step was done, whatever the solve did: `total`, `results`
+  (`[{step, action, ref, …}]`, each with the single action's reply fields), `undo`, `solve`. `solve.state` is
+  `scheduled` unless the call passed `timeout`.
+- `step` and `dependsOn` count from 0. `ref` is absent when the step has none.
+- Limits: 200 steps, 200,000 characters, 200 ids per group. A list over a limit, or one that is not a JSON
+  array of steps, is refused whole with `error` alone.
 
 ## Versioning
 

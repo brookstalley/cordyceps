@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Cordyceps.Core.Batch;
 using Xunit;
 
@@ -292,5 +294,21 @@ namespace Cordyceps.Tests
             Assert.Empty(steps[1].Faults);
             Assert.Contains("already the ref of step 0", Assert.Single(steps[2].Faults).Error);
         }
+
+        // ---- what the guide teaches ----
+
+        [Fact]
+        public void TheExampleInTheGettingStartedGuide_IsABatchWithNothingWrong()
+        {
+            var guide = File.ReadAllText(Path.Combine(Path.GetDirectoryName(ThisFile()), "..", "Cordyceps", "Knowledge", "GettingStartedGuide.md"));
+            var call = guide.IndexOf("gh_canvas(action='batch'", StringComparison.Ordinal);
+            var start = guide.IndexOf("steps='", call, StringComparison.Ordinal) + "steps='".Length;
+            var steps = Read(guide.Substring(start, guide.IndexOf('\'', start) - start));
+
+            Assert.NotEmpty(steps);
+            Assert.All(steps, s => Assert.Empty(s.Faults));
+        }
+
+        private static string ThisFile([CallerFilePath] string path = null) => path;
     }
 }

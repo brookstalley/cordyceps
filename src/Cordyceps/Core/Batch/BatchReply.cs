@@ -123,20 +123,34 @@ namespace Cordyceps.Core.Batch
 
         /// <summary>
         /// The edit's reply, finished: a rolled-back one names the step that threw, if one did, and one
-        /// whose solve was waited for says how that ended. <c>success</c> stays the edit's own: the
-        /// changes were made whatever the solve did.
+        /// whose solve is waited for says how that ended. <c>success</c> stays the edit's own: the
+        /// changes were made whatever the solve did, or whatever became of waiting for it.
         /// </summary>
-        public static string Finish(string editReply, BatchStep threw, string reason, SolveOutcome solve)
+        /// <param name="editReply">What the edit, or a refusal before it, answered.</param>
+        /// <param name="threw">The step that threw while it was applied; null when none did.</param>
+        /// <param name="reason">What it threw.</param>
+        /// <param name="waitForSolve">Waits for the edit's solve, or returns null when it is not to be waited for. Called only for an edit that stands.</param>
+        public static string Finish(string editReply, BatchStep threw, string reason, Func<SolveOutcome> waitForSolve)
         {
-            if (threw == null && solve == null) return editReply;
             var reply = EditReplies.ParseBody(editReply);
-            if ((bool?)reply["success"] == true)
+            if ((bool?)reply["success"] != true)
             {
-                if (solve != null) reply["solve"] = solve.ToField();
-            }
-            else if (threw != null)
-            {
+                if (threw == null) return editReply;
                 reply["failed"] = new JArray(BatchFault.Of(null, reason).ToJson(threw, detailed: true));
+                return reply.ToString(Formatting.None);
+            }
+
+            try
+            {
+                var solve = waitForSolve();
+                if (solve == null) return editReply;
+                reply["solve"] = solve.ToField();
+            }
+            catch (Exception ex) // prawduct:allow prawduct/broad-except -- the edit stands, so a failure to wait for its solve must not read as a failed batch, which would mean nothing was changed
+            {
+                var own = (string)reply["warning"];
+                reply["warning"] = (string.IsNullOrEmpty(own) ? "" : own + " ")
+                    + $"The edit was made, but how its solve ended is not known: waiting for it failed ({ex.Message}). Check gh_inspect(action='status').";
             }
             return reply.ToString(Formatting.None);
         }

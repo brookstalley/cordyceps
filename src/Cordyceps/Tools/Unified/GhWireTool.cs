@@ -165,7 +165,7 @@ namespace Cordyceps.Tools.Unified
                     WirePlan wire = null;
                     object refusal = conn.Failure?.ToReply();
                     if (refusal == null)
-                        wire = PlanWire(lookup, loops, conn.SourceId, conn.SourceParam, conn.TargetId, conn.TargetParam, out refusal);
+                        wire = WirePlanner.Plan(lookup, loops, conn.SourceId, conn.SourceParam, conn.TargetId, conn.TargetParam, out refusal);
 
                     if (wire == null)
                     {
@@ -188,19 +188,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     foreach (var (index, wire) in pending)
                     {
-                        // AddSource ignores a wire that already exists; such a connection changes
-                        // nothing, so it records nothing and an all-existing call pushes no undo step.
-                        if (!wire.Input.Sources.Contains(wire.Output))
-                        {
-                            tx.RecordWires(wire.Input);
-                            wire.Input.AddSource(wire.Output);
-                        }
-                        results[index] = new
-                        {
-                            success = true,
-                            source = new { id = wire.SourceObject.InstanceGuid.ToString(), name = wire.SourceObject.NickName ?? wire.SourceObject.Name, param = wire.Output.Name },
-                            target = new { id = wire.TargetObject.InstanceGuid.ToString(), name = wire.TargetObject.NickName ?? wire.TargetObject.Name, param = wire.Input.Name }
-                        };
+                        wire.Apply(tx);
+                        results[index] = wire.Reply();
                         successCount++;
                     }
                     return ConnectReply(connectionList.Count, results, successCount, failCount);
@@ -373,7 +362,7 @@ namespace Cordyceps.Tools.Unified
                 }
 
                 // The judgement connect makes, so an answer here is the answer connect gives.
-                var wire = PlanWire(lookup, new CanvasLoops(lookup), sourceId, sourceParam ?? "0", targetId, targetParam ?? "0", out var refusal);
+                var wire = WirePlanner.Plan(lookup, new CanvasLoops(lookup), sourceId, sourceParam ?? "0", targetId, targetParam ?? "0", out var refusal);
                 if (wire == null)
                     return JsonConvert.SerializeObject(refusal);
 
@@ -422,128 +411,6 @@ namespace Cordyceps.Tools.Unified
             }
 
             return ("unknown", "Compatibility unknown, Grasshopper will attempt conversion");
-        }
-
-        /// <summary>One wire a call may make: both ends resolved, and nothing against it.</summary>
-        private sealed class WirePlan
-        {
-            public IGH_DocumentObject SourceObject;
-            public IGH_Param Output;
-            public IGH_DocumentObject TargetObject;
-            public IGH_Param Input;
-        }
-
-        /// <summary>
-        /// Judge one wire without making it: both objects and ports exist, neither object stands in
-        /// for a missing plugin's, the source gives output, the target takes input, and the wire
-        /// closes no loop. Returns null with
-        /// <paramref name="refusal"/>, the entry's reply, when any of that fails. <c>connect</c> and
-        /// <c>validate</c> both answer from here, so they cannot disagree. <c>disconnect</c> does
-        /// not: a wire that should never have been made must still be removable.
-        /// </summary>
-        private static WirePlan PlanWire(ObjectLookup lookup, CanvasLoops loops, string srcId, string srcParam,
-            string tgtId, string tgtParam, out object refusal)
-        {
-            refusal = null;
-
-            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, srcId, out var srcObj, out var srcLookup))
-            {
-                refusal = InSource(srcLookup).ToReply();
-                return null;
-            }
-            if (!ToolHelpers.TryGetUnprotectedComponent(lookup, tgtId, out var tgtObj, out var tgtLookup))
-            {
-                refusal = InTarget(tgtLookup).ToReply();
-                return null;
-            }
-
-            // Judged before the grips and the ports: a placeholder has both, and none of them works.
-            // It has no port names either, so its own refusal is the only useful one.
-            if (MissingPlugin.IsPlaceholder(srcObj))
-            {
-                refusal = new { success = false, error = $"Source: {WireRefusal.IsPlaceholder(srcId, srcObj.Name)}" };
-                return null;
-            }
-            if (MissingPlugin.IsPlaceholder(tgtObj))
-            {
-                refusal = new { success = false, error = $"Target: {WireRefusal.IsPlaceholder(tgtId, tgtObj.Name)}" };
-                return null;
-            }
-
-            // Only a free-floating object can lack a grip; a component's port always has the one for
-            // its side. The grip is judged before the port spec: correcting the port name of an
-            // object that has no such side would only lead to the second refusal.
-            IGH_Param output = null, input = null;
-            string srcError, tgtError;
-            if (srcObj is IGH_Param from && !ToolHelpers.GivesOutput(from))
-                srcError = WireRefusal.GivesNoOutput(srcId, srcObj.Name);
-            else
-                output = GetOutputParameter(srcObj, srcParam, "sourceParam", out srcError);
-            if (output == null)
-            {
-                var available = UndoEvents.Outputs(srcObj).Where(ToolHelpers.GivesOutput).Select(p => p.Name).ToList();
-                refusal = new { success = false, error = $"Source: {srcError}", availableOutputs = available };
-                return null;
-            }
-
-            if (tgtObj is IGH_Param into && !ToolHelpers.TakesInput(into))
-                tgtError = WireRefusal.TakesNoInput(tgtId, tgtObj.Name);
-            else
-                input = GetInputParameter(tgtObj, tgtParam, "targetParam", out tgtError);
-            if (input == null)
-            {
-                var available = UndoEvents.Inputs(tgtObj).Where(ToolHelpers.TakesInput).Select(p => p.Name).ToList();
-                refusal = new { success = false, error = $"Target: {tgtError}", availableInputs = available };
-                return null;
-            }
-
-            var loop = loops.Check.Find(srcObj.InstanceGuid, tgtObj.InstanceGuid);
-            if (loop != null)
-            {
-                refusal = new { success = false, error = WireRefusal.ClosesLoop(loops.Names(loop), loop.UsesAcceptedWires) };
-                return null;
-            }
-
-            return new WirePlan { SourceObject = srcObj, Output = output, TargetObject = tgtObj, Input = input };
-        }
-
-        /// <summary>
-        /// Reads the live canvas for <see cref="WireLoopCheck"/> and names the objects of a loop it
-        /// finds. One per call, on the UI thread, used only before the call changes a wire.
-        /// </summary>
-        private sealed class CanvasLoops
-        {
-            private readonly ObjectLookup _lookup;
-
-            public CanvasLoops(ObjectLookup lookup)
-            {
-                _lookup = lookup;
-                Check = new WireLoopCheck(FeedersOf);
-            }
-
-            public WireLoopCheck Check { get; }
-
-            private IEnumerable<Guid> FeedersOf(Guid id)
-            {
-                var obj = _lookup.Document.FindObject(id, true);
-                if (obj == null) return Enumerable.Empty<Guid>();
-                // A source with no attributes or owner is a leftover of undo or teardown, not a canvas object.
-                return UndoEvents.Inputs(obj)
-                    .SelectMany(input => input.Sources)
-                    .Select(source => source.Attributes?.GetTopLevel?.DocObject)
-                    .Where(owner => owner != null)
-                    .Select(owner => owner.InstanceGuid)
-                    .Distinct();
-            }
-
-            /// <summary>Each object of the loop by a name that resolves back to it, with its type.</summary>
-            public List<string> Names(WireLoop loop)
-            {
-                var names = new DisplayNames(_lookup.Index);
-                return loop.Path.Select(id => _lookup.Infrastructure.Contains(id)
-                    ? "a protected object"
-                    : $"{names.DisplayName(id)} ({_lookup.Document.FindObject(id, true)?.Name})").ToList();
-            }
         }
 
         // A wire has two ends and the caller names both, so the reply says which name to replace.

@@ -579,20 +579,8 @@ namespace Cordyceps.Tools.Unified
         private SolveOutcome AwaitSolve(SolveScheduling scheduling, int timeoutSeconds) =>
             AwaitSolve(scheduling, TimeSpan.FromSeconds(timeoutSeconds));
 
-        private SolveOutcome AwaitSolve(SolveScheduling scheduling, TimeSpan budget)
-        {
-            if (scheduling.Refusal != null)
-                return new SolveOutcome(scheduling.Refusal.Value, elapsedMs: 0, documentEnabled: scheduling.DocumentEnabled);
-
-            var ticket = scheduling.Ticket.Value;
-            var outcome = SolvePolicy.FromWaitResult(SolveCoordinator.Wait(ticket, budget));
-
-            if (!SolvePolicy.ReadsMessages(outcome.State))
-                return outcome;
-
-            var counts = _context.ExecuteOnUiThread(() => SolveCoordinator.CountRuntimeMessages(ticket.DocumentId));
-            return counts == null ? outcome : outcome.WithCounts(counts.Errors, counts.Warnings, counts.Unreadable);
-        }
+        private SolveOutcome AwaitSolve(SolveScheduling scheduling, TimeSpan budget) =>
+            SolveCoordinator.Await(_context, scheduling, budget);
 
         private string ActionUndo()
         {

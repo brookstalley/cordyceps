@@ -106,12 +106,30 @@ namespace Cordyceps.Tests
         {
             var edit = "{\"success\":true,\"undo\":\"u\",\"solve\":{\"state\":\"scheduled\"}}";
 
-            var reply = JObject.Parse(BatchReply.Finish(edit, null, null, new SolveOutcome(SolveState.OverBudget, 1000)));
+            var reply = JObject.Parse(BatchReply.Finish(edit, null, null, () => new SolveOutcome(SolveState.OverBudget, 1000)));
 
             Assert.True((bool)reply["success"]);
             Assert.Equal("over_budget", (string)reply["solve"]["state"]);
             Assert.Equal("u", (string)reply["undo"]);
-            Assert.Equal(edit, BatchReply.Finish(edit, null, null, null));
+            Assert.Equal(edit, BatchReply.Finish(edit, null, null, () => null));
+        }
+
+        [Fact]
+        public void AWaitThatFails_LeavesTheBatchASuccess_WithAWarning()
+        {
+            var reply = JObject.Parse(BatchReply.Finish("{\"success\":true,\"undo\":\"u\",\"warning\":\"Mind.\"}", null, null,
+                () => throw new TimeoutException("the UI thread did not answer")));
+
+            Assert.True((bool)reply["success"]);
+            Assert.StartsWith("Mind. The edit was made", (string)reply["warning"]);
+            Assert.Contains("the UI thread did not answer", (string)reply["warning"]);
+        }
+
+        [Fact]
+        public void ARefusal_IsPassedOnAsItIs()
+        {
+            const string refusal = "{\"success\":false,\"error\":\"pinned elsewhere\",\"code\":\"x\"}";
+            Assert.Equal(refusal, BatchReply.Finish(refusal, null, null, () => throw new InvalidOperationException()));
         }
 
         // ---- rolled back ----
@@ -139,7 +157,7 @@ namespace Cordyceps.Tests
                 }
                 return "{\"success\":true}";
             });
-            var reply = JObject.Parse(BatchReply.Finish(edit, threw, reason, null));
+            var reply = JObject.Parse(BatchReply.Finish(edit, threw, reason, () => throw new InvalidOperationException("a rolled-back edit has no solve to wait for")));
 
             Assert.False(added.InDocument);
             Assert.Equal("original", count.Value);

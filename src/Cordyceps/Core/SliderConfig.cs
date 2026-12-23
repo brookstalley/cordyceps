@@ -88,18 +88,18 @@ namespace Cordyceps.Core
             // A substantive-but-unparseable value ("abc") is a caller error, distinct from
             // "not provided" (null/empty/whitespace): it is refused, never ignored.
             if (!string.IsNullOrWhiteSpace(value) && !setValue)
-                return SliderConfigPlan.Refused($"Invalid number: {value}");
+                return SliderConfigPlan.Refused("value", $"Invalid number: {value}");
 
             decimal minimum = 0m, maximum = 0m, target = 0m;
             if (setMin && !TryToDecimal(min, out minimum))
-                return SliderConfigPlan.Refused(NotADecimal("min", min.ToString("R", CultureInfo.InvariantCulture)));
+                return SliderConfigPlan.Refused("min", NotADecimal("min", min.ToString("R", CultureInfo.InvariantCulture)));
             if (setMax && !TryToDecimal(max, out maximum))
-                return SliderConfigPlan.Refused(NotADecimal("max", max.ToString("R", CultureInfo.InvariantCulture)));
+                return SliderConfigPlan.Refused("max", NotADecimal("max", max.ToString("R", CultureInfo.InvariantCulture)));
             if (setValue && !TryToDecimal(parsedValue, out target))
-                return SliderConfigPlan.Refused(NotADecimal("value", value));
+                return SliderConfigPlan.Refused("value", NotADecimal("value", value));
 
             if (decimals > MaxDecimals)
-                return SliderConfigPlan.Refused(
+                return SliderConfigPlan.Refused("decimals",
                     $"decimals must be 0 to {MaxDecimals}; got {decimals}. Grasshopper keeps at most {MaxDecimals} decimal places on a slider.");
 
             // Only a call that moves a bound is answerable for the range; a slider whose range is
@@ -107,7 +107,7 @@ namespace Cordyceps.Core
             decimal? lower = setMin ? minimum : currentMinimum;
             decimal? upper = setMax ? maximum : currentMaximum;
             if ((setMin || setMax) && lower.HasValue && upper.HasValue && lower.Value > upper.Value)
-                return SliderConfigPlan.Refused(RangeError(setMin, setMax, lower.Value, upper.Value));
+                return SliderConfigPlan.Refused(setMin ? "min" : "max", RangeError(setMin, setMax, lower.Value, upper.Value));
 
             // Deliberately skipped when the slider's own range is already inverted, which only a call
             // moving no bound can reach: no value lies inside such a range, so the check would refuse
@@ -117,7 +117,7 @@ namespace Cordyceps.Core
             {
                 // A bound passed in this call is compared as the caller wrote it, not as rounded.
                 if (IsOutOfRange(parsedValue, setMin ? min : (double)lower.Value, setMax ? max : (double)upper.Value))
-                    return SliderConfigPlan.Refused(OutOfRangeError(parsedValue, lower.Value, upper.Value));
+                    return SliderConfigPlan.Refused("value", OutOfRangeError(parsedValue, lower.Value, upper.Value));
                 // The conversion to decimal rounds, which can carry a value equal to a bound just past it.
                 target = Math.Min(Math.Max(target, lower.Value), upper.Value);
             }
@@ -285,9 +285,10 @@ namespace Cordyceps.Core
         }
 
         /// <summary>A plan that applies nothing and refuses the call with <paramref name="error"/>.</summary>
-        internal static SliderConfigPlan Refused(string error) =>
+        internal static SliderConfigPlan Refused(string argument, string error) =>
             new SliderConfigPlan(false, 0m, false, 0m, false, 0, false, 0m)
             {
+                ErrorArgument = argument,
                 Error = error
             };
 
@@ -305,6 +306,9 @@ namespace Cordyceps.Core
         /// applied. A refused plan applies nothing.
         /// </summary>
         public string Error { get; private set; }
+
+        /// <summary>The argument <see cref="Error"/> is about; null when there is no error.</summary>
+        public string ErrorArgument { get; private set; }
 
         /// <summary>True if the plan applies at least one setting (i.e. the caller passed something).</summary>
         public bool HasAny => SetMinimum || SetMaximum || SetDecimals || SetValue;

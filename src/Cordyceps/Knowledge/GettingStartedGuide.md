@@ -7,7 +7,7 @@ Visual dataflow graph for parametric 3D. Components on canvas connect via wires.
 Use `action='help'` on any tool for parameters.
 
 **Grasshopper:**
-- `gh_canvas` — components, values, groups, outline, bake, zoomable params, data modifiers, expressions
+- `gh_canvas` — several edits in one call (`batch`), components, values, groups, outline, bake, zoomable params, data modifiers, expressions
 - `gh_wire` — connect, disconnect, list, clear, validate
 - `gh_document` — save, clear, solver, sweep a control, snapshots, capture, pin to one document (`target`)
 - `gh_script` — get/set script code, configure params
@@ -44,6 +44,31 @@ gh_inspect(action='status')
 Turning the solver on solves the definition and waits for it: read `solve.state` in its reply.
 `completed` means the `status` that follows is current; `over_budget` means the solve is still
 running, so poll `gh_inspect(action='connection')` until `solving` is false before reading `status`.
+
+## Several Edits In One Call
+
+`batch` builds a piece of a definition in one call instead of one call per object, value and wire:
+
+```
+gh_canvas(action='batch', timeout=30, steps='[
+  {"action": "add", "type": "Number Slider", "x": 0, "y": 0, "max": 10, "value": 4, "ref": "r"},
+  {"action": "add", "type": "Curve/Circle", "x": 250, "y": 0, "ref": "c"},
+  {"action": "connect", "from": "r", "to": "c.Radius"},
+  {"action": "group_create", "name": "Ring", "ids": ["r", "c"]}
+]')
+```
+
+- **Steps:** `add`, `set`, `move` and `group_create` take the arguments of the single actions. `connect`
+  takes `from` and `to`, each `OBJECT.PORT`, or `OBJECT` alone for its first port. Other changes are
+  their own calls. At most 200 steps.
+- **Refs:** `ref` names a new object for the later steps of the same call, and is gone after it. `results`
+  gives every new object's real id.
+- **All or nothing:** every step is checked before the canvas changes. If one cannot be done, nothing is
+  changed and `failed` lists every fault with its `step` (from 0), `argument` and `error`. Correct them and
+  send the whole batch again. A batch that is done is one undo step.
+- **The solve:** the canvas is solved once, at the end. Pass `timeout` to wait for it and read
+  `solve.state`; without it the reply comes back before the solve. There is no need to switch the solver
+  off first.
 
 ## Values
 

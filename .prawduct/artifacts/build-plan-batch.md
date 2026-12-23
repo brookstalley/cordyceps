@@ -48,6 +48,8 @@ Read on 2026-12-22 in decompiled source of the referenced package (Grasshopper 8
 4. `GH_Group.AddObject` throws when the group is in a document and the member is not, so a member
    must be added before its group.
 5. A group's attributes ignore a position set on them.
+6. Undoing an add saves the object with the wires on both its sides, and redoing it puts them back. So the
+   wires between a batch's new objects need no record of their own, whichever was added first.
 
 ### Inferences
 
@@ -105,7 +107,56 @@ The coordinator decided on 2026-12-22 that this branch does not edit `CHANGELOG.
 `.prawduct/operator-verification.md`, because parallel pull requests that append to them collide; it
 applies the text below in one records commit after the wave.
 
-_The text is written with Chunk 03._
+**CHANGELOG, under Added:**
+
+- **`gh_canvas(action='batch')`: several edits in one call, all or nothing** - Takes `steps`, a JSON array of up to 200 `add`, `set`, `connect`, `move` and `group_create` edits with the arguments of the single actions. A `ref` on a new object names it for the later steps of the same call, and `connect` takes `from` and `to` as `OBJECT.PORT`. Every step is checked before the canvas changes, by the code the single actions use. If any cannot be done, nothing is changed: `failed` lists every fault with its `step`, `argument` and `error`, and `notChecked` lists the steps that depended on a refused one. Otherwise the whole batch is one undo step, and `results` has each step's reply with the new objects' real ids. The canvas is solved once at the end; pass `timeout` to wait for it. Refs last for one call only. Scripts and deletes are not batch steps. (#96)
+
+**CHANGELOG, under Fixed:**
+
+- **An edit no longer asks for a recompute of ports whose object is gone** - Deleting an object, or rolling back an edit that had added one, still expired that object's ports when the edit ended. (#174)
+
+**Operator verification:**
+
+## VRF-NNN — batch Chunks 01-03 — a batch is all or nothing, and matches the single actions (#96, #174)
+
+**Status:** pending
+**Added:** 2026-12-22 (batch)
+**Where to verify:** Rhino 8 + Grasshopper with an MCP client connected, on a saved canvas that has a
+slider nicknamed `W` (0 to 10) feeding a Multiplication nicknamed `M`. Take a snapshot first.
+
+**Why this needs a human:** reading the steps, the names, the limits and the replies are tested. That
+Grasshopper's objects can be built, set and checked before they are in a document, that one undo step
+holds a whole batch, and that the single actions still behave after sharing their code with it, are
+compiled and were read in decompiled Grasshopper. None has run.
+
+**Verify:**
+
+1. **A batch is done:** `gh_canvas(action='batch', timeout=30, steps='[{"action":"add","type":"Number
+   Slider","x":0,"y":300,"max":10,"value":4,"ref":"r"},{"action":"add","type":"Curve/Circle","x":250,"y":300,"ref":"c"},{"action":"connect","from":"r","to":"c.Radius"},{"action":"set","id":"W","value":7},{"action":"move","id":"M","x":400,"y":0},{"action":"group_create","name":"Ring","ids":["r","c"]}]')`.
+   Everything is on the canvas, a circle of radius 4 shows, `W` holds 7, `results` has six entries with
+   real ids, `solve.state` is `completed`.
+2. **One undo step:** press Ctrl+Z once. All six changes are gone. Redo once: all are back, the wire and the group's
+   members included.
+3. **Redo with the target added first:** a batch that adds the circle before the slider, then connects
+   them. Undo, redo: the wire is back.
+4. **Nothing on a mistake:** send step 1's batch with `"type":"Circle"` and `"id":"Wx"`. `success` is
+   false; `failed` has step 1 (`ambiguous_name`, with `matches`) and step 3 (`unknown_object`); `notChecked` has steps 2 and 5. The canvas is unchanged, and Grasshopper's undo list has no new
+   entry.
+5. **Order:** add a slider with ref `s` and `max` 10, set `s` to 8, then set `s` to 3. It holds 3. Then a
+   batch that adds the same slider and sets it to 50 is refused with the range 0 to 10.
+6. **A loop made by the batch alone:** add two Multiplications `a` and `b`, connect `a` to `b.A` and `b`
+   to `a.A`. The second connect is refused, and nothing is added.
+7. **Into an existing object:** a batch that adds a slider and connects it to `M.B`. `M` recomputes. Undo:
+   the wire and the slider are gone and `M`'s other wires are intact.
+8. **Without `timeout`:** the reply has `solve: {state: "scheduled"}` and comes back before a slow
+   definition has solved. With the solver off, `solve.state` is `solver_disabled` and `success` is true.
+9. **A busy batch:** 200 adds in one call. Note how long Rhino is held.
+10. **The single actions still work**, each undone by one Ctrl+Z: `add` a slider with `max` and `value`,
+    and one with `value` outside the range (refused); `move` one object, and one to where it already is
+    (no `undo` in the reply); `group_create` with a colour and members; `gh_wire` `connect`, a connect
+    that closes a loop (refused), and `validate`; `gh_document(action='recompute')` reports its solve.
+11. **#174:** add and wire a component, then `delete` it. No error appears in `gh_inspect(action='log')`,
+    and what it fed recomputes.
 
 ## Status
 
@@ -159,10 +210,14 @@ Closes #96.
   `src/Cordyceps/Tools/Unified/GhCanvasTool.Groups.cs`), and judging and making a wire
   (`src/Cordyceps/Tools/Unified/GhWireTool.cs` to new `src/Cordyceps/Core/WirePlanner.cs`).
 - `src/Cordyceps/Core/ToolHelpers.cs`: the per-call lookup can hold objects not yet in the document.
+- `src/Cordyceps/Core/SliderConfig.cs` says which argument a refusal is about;
+  `src/Cordyceps/Core/ComponentRegistry.cs` can create from a type catalogue already built.
 - waiting for an edit's own solve: `src/Cordyceps/Core/Edits/EditTransaction.cs`,
   `src/Cordyceps/Core/SolveCoordinator.cs`, `src/Cordyceps/Tools/Unified/GhDocumentTool.cs`.
 - Docs: help metadata, one line of the server instructions, `src/Cordyceps/Knowledge/GettingStartedGuide.md`,
-  `src/Cordyceps/Knowledge/CommonErrorsGuide.md`, `README.md`, `docs/architecture.md`,
+  `src/Cordyceps/Knowledge/CommonErrorsGuide.md`, `src/Cordyceps/Knowledge/BestPracticesGuide.md`,
+  `src/Cordyceps/Knowledge/CanvasLayoutGuide.md`,
+  `src/Cordyceps/Knowledge/Prompts/CreateParametricGeometry.md`, `README.md`, `docs/architecture.md`,
   `.prawduct/artifacts/api-contract.md`, `.prawduct/artifacts/nonfunctional-requirements.md`.
 
 Done when: the plugin builds without new warnings, the guard tests pass, the records are written in
