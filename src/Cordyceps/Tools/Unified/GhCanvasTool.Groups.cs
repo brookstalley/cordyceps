@@ -62,6 +62,10 @@ namespace Cordyceps.Tools.Unified
 
             if (color.HasValue)
                 group.Colour = color.Value;
+
+            // A new group has none until it joins a document. With them, a batch can check a step that
+            // names the group before it has.
+            group.CreateAttributes();
             return group;
         }
 

@@ -20,7 +20,7 @@ changes says what expires the input: Grasshopper does.
 
 ### Chunk 02: the batch request, its names and its replies, host-free
 `Core/Batch/` reads the steps, holds the limits and the `OBJECT.PORT` rule, adds the objects a batch will
-create to what `ObjectResolver` sees, and writes the replies. The resolver learned a third way to name an
+create to what `ObjectResolver` sees, decides whether the batch may be applied, and writes the replies. The resolver learned a third way to name an
 object, a ref, and refuses a name that is a ref and a nickname at once.
 
 ### Chunk 03: the action

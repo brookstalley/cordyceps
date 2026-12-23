@@ -304,7 +304,8 @@ namespace Cordyceps.Core.Edits
         /// expires the port as well as its owner: an owner recomputes with the data its inputs have
         /// already collected, and only an expired input collects again. A wire change needs only the
         /// owner here, because Grasshopper's <c>AddSource</c>, <c>RemoveSource</c>,
-        /// <c>RemoveAllSources</c> and <c>ReplaceSource</c> expire the input themselves.
+        /// <c>RemoveAllSources</c> and <c>ReplaceSource</c> expire the input themselves (read in
+        /// Grasshopper 8.0 decompiled, not measured).
         /// </summary>
         public void Record(EditKind kind, TTarget target)
         {

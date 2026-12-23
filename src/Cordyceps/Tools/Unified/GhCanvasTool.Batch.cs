@@ -30,7 +30,7 @@ namespace Cordyceps.Tools.Unified
             TimeSpan? wait = null;
             if (!string.IsNullOrEmpty(timeout))
             {
-                if (!SolvePolicy.TryParseTimeout(timeout, out var seconds, out var timeoutError))
+                if (!SolvePolicy.TryParseTimeout(timeout, out var seconds, out var timeoutError, whenOmitted: "omit it to return without waiting for the solve"))
                     return ToolHelpers.ErrorResponse(timeoutError);
                 wait = TimeSpan.FromSeconds(seconds);
             }
@@ -96,62 +96,21 @@ namespace Cordyceps.Tools.Unified
             }
 
             /// <summary>
-            /// Check every step, in order. Each step's action, ready to run inside an edit, or null with
-            /// <paramref name="refusal"/>, the call's reply, naming every step that cannot be done.
+            /// Check every step, in order, by the rule of <see cref="BatchCheck"/>. Each step's action,
+            /// ready to run inside an edit, or null with <paramref name="refusal"/>, the call's reply.
             /// </summary>
             public IReadOnlyList<(BatchStep Step, Func<EditTransaction, object> Apply)> Check(IReadOnlyList<BatchStep> steps, out string refusal)
             {
-                var ready = new List<(BatchStep, Func<EditTransaction, object>)>();
-                var failed = new List<(BatchStep, IReadOnlyList<BatchFault>)>();
-                var notChecked = new List<(BatchStep, IReadOnlyList<int>)>();
-                var dependencies = new BatchDependencies(steps);
-
-                foreach (var step in steps)
-                {
-                    // What is wrong with the step's own text is reported even when it also depends on a
-                    // refused step: it needs correcting either way.
-                    var faults = step.Faults;
-                    if (faults.Count == 0)
-                    {
-                        var dependsOn = dependencies.DependsOn(step);
-                        if (dependsOn.Count > 0)
-                        {
-                            notChecked.Add((step, dependsOn));
-                            dependencies.Missing(step);
-                            continue;
-                        }
-                        faults = dependencies.UsedTooEarly(step, _lookup.Index);
-                    }
-
-                    Func<EditTransaction, object> apply = null;
-                    if (faults.Count == 0)
-                        apply = PlanSafely(step, out faults);
-
-                    if (apply != null)
-                    {
-                        ready.Add((step, apply));
-                        continue;
-                    }
-                    failed.Add((step, faults));
-                    dependencies.Missing(step);
-                }
-
-                refusal = failed.Count == 0 ? null : BatchReply.Refused(steps.Count, failed, notChecked);
-                return failed.Count == 0 ? ready : null;
+                BatchCheck.TryRun(steps, () => _lookup.Index, Judge,
+                    (step, ex) => Core.DebugLog.Error($"gh_canvas batch: step {step.Index} ({step.Action}) threw while it was checked: {ex}"),
+                    out var ready, out refusal);
+                return ready;
             }
 
-            private Func<EditTransaction, object> PlanSafely(BatchStep step, out IReadOnlyList<BatchFault> faults)
+            private BatchVerdict<Func<EditTransaction, object>> Judge(BatchStep step)
             {
-                try
-                {
-                    return Plan(step, out faults);
-                }
-                catch (Exception ex) // prawduct:allow prawduct/broad-except -- a plugin's object can throw anything while it is built or read; nothing has changed yet, so it is that step's refusal and the other steps are still checked
-                {
-                    Core.DebugLog.Error($"gh_canvas batch: step {step.Index} ({step.Action}) threw while it was checked: {ex}");
-                    faults = new[] { BatchFault.Of(null, $"The object threw while the step was checked: {ex.Message}") };
-                    return null;
-                }
+                var apply = Plan(step, out var faults);
+                return apply != null ? BatchVerdict<Func<EditTransaction, object>>.Ready(apply) : BatchVerdict<Func<EditTransaction, object>>.Refused(faults);
             }
 
             private Func<EditTransaction, object> Plan(BatchStep step, out IReadOnlyList<BatchFault> faults)

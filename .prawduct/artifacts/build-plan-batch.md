@@ -153,7 +153,8 @@ compiled and were read in decompiled Grasshopper. None has run.
 9. **A busy batch:** 200 adds in one call. Note how long Rhino is held.
 10. **The single actions still work**, each undone by one Ctrl+Z: `add` a slider with `max` and `value`,
     and one with `value` outside the range (refused); `move` one object, and one to where it already is
-    (no `undo` in the reply); `group_create` with a colour and members; `gh_wire` `connect`, a connect
+    (no `undo` in the reply); `group_create` with a colour and members; `move` that group, then the same two
+    as one batch with a ref for the group (both answer alike, neither is refused); `gh_wire` `connect`, a connect
     that closes a loop (refused), and `validate`; `gh_document(action='recompute')` reports its solve.
 11. **#174:** add and wire a component, then `delete` it. No error appears in `gh_inspect(action='log')`,
     and what it fed recomputes.
@@ -187,11 +188,13 @@ expired, at commit or after a rollback.
 - new `src/Cordyceps/Core/Batch/BatchAddress.cs`: the address rule.
 - new `src/Cordyceps/Core/Batch/BatchIndex.cs`: the canvas as it will be, with the batch's new objects
   and refs in it.
+- new `src/Cordyceps/Core/Batch/BatchCheck.cs`: the loop over the steps. It decides which are judged, which
+  are set aside, and whether anything may be applied.
 - new `src/Cordyceps/Core/Batch/BatchReply.cs`: refusal, success and rolled-back replies.
 - `src/Cordyceps/Core/Canvas/ObjectResolver.cs`: the ref reading, and names for objects that do not
   exist yet. `src/Cordyceps/Core/Canvas/LookupError.cs`: such an object as a candidate.
 - tests in new `src/Cordyceps.Tests/BatchRequestTests.cs`, `src/Cordyceps.Tests/BatchIndexTests.cs`,
-  `src/Cordyceps.Tests/BatchReplyTests.cs`.
+  `src/Cordyceps.Tests/BatchCheckTests.cs`, `src/Cordyceps.Tests/BatchReplyTests.cs`.
 
 Done when: each contract change of #96 has a test, and the reply shapes are pinned.
 

@@ -107,14 +107,18 @@ namespace Cordyceps.Core
         /// succeeds, so an overflowing <c>99999999999</c> is refused as out of range rather than as
         /// "not a number", and nothing outside the range is silently clamped.</para>
         /// </summary>
-        public static bool TryParseTimeout(string raw, out int seconds, out string error)
+        /// <param name="raw">The argument as it arrived.</param>
+        /// <param name="seconds">The time to wait; the default when none was given.</param>
+        /// <param name="error">Why it cannot be used; null when it can.</param>
+        /// <param name="whenOmitted">The end of the error: what leaving it out does, for an action where that is not the default wait.</param>
+        public static bool TryParseTimeout(string raw, out int seconds, out string error, string whenOmitted = null)
         {
             seconds = DefaultTimeoutSeconds;
             error = null;
             if (raw == null || raw.Length == 0) return true;
 
             var range = $"{MinTimeoutSeconds.ToString(CultureInfo.InvariantCulture)}-{MaxTimeoutSeconds.ToString(CultureInfo.InvariantCulture)}";
-            var fallback = $"omit it for the default of {DefaultTimeoutSeconds.ToString(CultureInfo.InvariantCulture)}";
+            var fallback = whenOmitted ?? $"omit it for the default of {DefaultTimeoutSeconds.ToString(CultureInfo.InvariantCulture)}";
             if (!IsJsonNumberShape(raw)
                 || !double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
                 || double.IsNaN(value) || double.IsInfinity(value) || value != Math.Floor(value))

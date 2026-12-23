@@ -179,7 +179,8 @@ the common errors guide.
   a step threw, `failed` with that step.
 - **`success: true`** means every step was done, whatever the solve did: `total`, `results`
   (`[{step, action, ref, …}]`, each with the single action's reply fields), `undo`, `solve`. `solve.state` is
-  `scheduled` unless the call passed `timeout`.
+  `scheduled` unless the call passed `timeout`. As for a single call, `undo` and `solve` are absent when no
+  step changed anything.
 - `step` and `dependsOn` count from 0. `ref` is absent when the step has none.
 - Limits: 200 steps, 200,000 characters, 200 ids per group. A list over a limit, or one that is not a JSON
   array of steps, is refused whole with `error` alone.

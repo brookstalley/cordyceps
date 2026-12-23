@@ -49,7 +49,7 @@ namespace Cordyceps.Tests
 
             Assert.True(JToken.DeepEquals(JObject.Parse(@"{
                 'success': false,
-                'error': 'Nothing was changed: 2 of 3 step(s) cannot be done (failed). 1 more could not be checked, because they use an object that such a step would have created (notChecked). Correct them and send the whole batch again.',
+                'error': 'Nothing was changed: 2 of 3 step(s) cannot be done (failed). 1 more step(s) were not checked, because they use an object that such a step would have created (notChecked); each may have a fault of its own. Correct them and send the whole batch again.',
                 'total': 3,
                 'failed': [
                     {'step': 0, 'action': 'add', 'ref': 'w', 'argument': 'type', 'error': 'No type.', 'code': 'unknown_type', 'suggestions': ['x']},
