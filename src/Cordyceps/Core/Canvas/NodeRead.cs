@@ -191,14 +191,16 @@ namespace Cordyceps.Core.Canvas
 
         /// <summary>
         /// The <c>unread</c> field: <paramref name="consequence"/> and the objects with their errors,
-        /// up to <see cref="NodeRead.NamedCap"/>. Null when every object was read.
+        /// up to <see cref="NodeRead.NamedCap"/>. Past that it says where the rest are listed, unless
+        /// <paramref name="inStatus"/> is false: <c>status</c> lists no groups. Null when every object
+        /// was read.
         /// </summary>
-        public string Text(string consequence)
+        public string Text(string consequence, bool inStatus = true)
         {
             if (_objects.Count == 0) return null;
             var named = _objects.Take(NodeRead.NamedCap).Select(o => $"{o.Id}: {o.Error}").ToList();
             if (_objects.Count > NodeRead.NamedCap)
-                named.Add($"+{_objects.Count - NodeRead.NamedCap} more, which gh_inspect(action='status') lists");
+                named.Add($"+{_objects.Count - NodeRead.NamedCap} more{(inStatus ? ", which gh_inspect(action='status') lists" : "")}");
             return $"{_objects.Count} object(s) threw while being read, so {consequence}: {string.Join("; ", named)}";
         }
     }

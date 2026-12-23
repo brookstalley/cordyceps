@@ -40,7 +40,7 @@ namespace Cordyceps.Core.Canvas
             }
 
             var reply = new JObject { ["success"] = true, ["count"] = groups.Count, ["groups"] = groups };
-            var threw = unread.Text("the bounds of these groups are null here (a member of each threw)");
+            var threw = unread.Text("the bounds of these groups are null here (a member of each threw)", inStatus: false);
             var hidden = HiddenText(snapshot.HiddenGroupIds);
             if (threw != null || hidden != null)
                 reply["unread"] = threw != null && hidden != null ? $"{hidden}. Also, {threw}" : hidden ?? threw;

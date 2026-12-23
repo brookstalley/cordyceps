@@ -224,6 +224,15 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void Groups_ManyWhoseBoundsThrew_AreCountedPastTheCap_WithoutSendingTheCallerToStatus()
+        {
+            var bad = Enumerable.Range(1, NodeRead.NamedCap + 2)
+                .Select(i => new CanvasGroup { Id = TestCanvas.Id(0x200 + i), NickName = "BAD", Unread = Threw(NodePart.Bounds) });
+
+            Assert.EndsWith("Bounds boom; +2 more", (string)GroupListView.Reply(Listing(Array.Empty<CanvasNode>(), bad))["unread"]);
+        }
+
+        [Fact]
         public void Groups_AMemberThatIsGone_StaysInMemberIds_AndIsAlsoNamedInNotOnCanvas()
         {
             var group = new CanvasGroup { Id = C, NickName = "POSTS", Color = "#96C8FF", ListedIds = new[] { A, D }, StaleIds = new[] { D } };

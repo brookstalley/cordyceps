@@ -296,6 +296,13 @@ namespace Cordyceps.Core.Canvas
                 TypeName = parts.Read(NodePart.Name, () => obj.Name, null) ?? string.Empty,
                 NickName = nick,
                 NickNameUnread = parts.Unread.ContainsKey(NodePart.NickName),
+                // No listing prints it. When it cannot be told, the answer is the one that never lets a
+                // nickname select what a call removes.
+                IsDefaultNickName = NodeRead.Try(() => IsDefaultNickName(obj, defaults), ex =>
+                {
+                    KeptBy(obj, failures)(ex);
+                    return true;
+                }),
                 Inputs = inputs,
                 Outputs = outputs,
                 Unread = parts.Unread,
