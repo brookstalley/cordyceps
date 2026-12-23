@@ -28,8 +28,10 @@ namespace Cordyceps.Tests
             ["Tools/Unified/GhDocumentTool.cs"] = (1, "revert swaps documents in the server, after the gate gave it the current one"),
         };
 
-        private static readonly Regex HostAccess = new(@"\bInstances\s*\.\s*(ActiveCanvas|DocumentServer|DocumentEditor)\b", RegexOptions.Compiled);
-        private static readonly Regex Repaint = new(@"\bInstances\s*\.\s*ActiveCanvas\s*\?\s*\.\s*Invalidate\s*\(\s*\)", RegexOptions.Compiled);
+        // The member names alone, so a "using static", an alias of Instances, or an expression
+        // broken over lines is seen too.
+        private static readonly Regex HostAccess = new(@"\b(ActiveCanvas|DocumentServer|DocumentEditor)\b", RegexOptions.Compiled);
+        private static readonly Regex Repaint = new(@"\bActiveCanvas\s*\?\s*\.\s*Invalidate\s*\(\s*\)", RegexOptions.Compiled);
         private static readonly Regex PinIgnored = new(@"\bFocusedDocumentIgnoringPin\s*\(", RegexOptions.Compiled);
 
         [Fact]
@@ -61,11 +63,15 @@ namespace Cordyceps.Tests
         [InlineData("var c = Instances.ActiveCanvas;", 1)]
         [InlineData("var d = Grasshopper.Instances.ActiveCanvas?.Document;", 1)]
         [InlineData("foreach (var d in Instances.DocumentServer) { }", 1)]
+        [InlineData("var d = Instances\n    .ActiveCanvas\n    .Document;", 1)]
+        [InlineData("using static Grasshopper.Instances;\nvar d = ActiveCanvas.Document;", 1)]
+        [InlineData("var u = \"http://x\"; var d = Instances.ActiveCanvas;", 1)]
         [InlineData("Instances.ActiveCanvas?.Invalidate();", 0)]
+        [InlineData("_context.TryGetActiveCanvas(out var canvas, out var error)", 0)]
         [InlineData("// Instances.ActiveCanvas is read here", 0)]
-        public void TheScanSeesADirectReadAndNothingElse(string line, int expected)
+        public void TheScanSeesADirectReadAndNothingElse(string source, int expected)
         {
-            Assert.Equal(expected, Uses(line, HostAccess));
+            Assert.Equal(expected, Uses(source, HostAccess));
         }
 
         private static Dictionary<string, int> Count(Regex pattern)
@@ -77,7 +83,7 @@ namespace Cordyceps.Tests
                 var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
                 if (relative.StartsWith("obj/", StringComparison.Ordinal) || relative.StartsWith("bin/", StringComparison.Ordinal))
                     continue;
-                var uses = File.ReadLines(path).Sum(line => Uses(line, pattern));
+                var uses = Uses(File.ReadAllText(path), pattern);
                 if (uses > 0)
                     result[relative] = uses;
             }
@@ -85,9 +91,11 @@ namespace Cordyceps.Tests
         }
 
         // Repainting the canvas after an edit reaches no document, so it does not count.
-        private static int Uses(string line, Regex pattern)
+        private static int Uses(string source, Regex pattern)
         {
-            var code = Regex.Replace(line, @"//.*$", "");
+            // Line comments only, and not the "//" of a URL in a string: anything else that names
+            // the canvas should fail and be looked at rather than be skipped.
+            var code = Regex.Replace(source, @"(?<!:)//.*", "");
             return pattern.Matches(Repaint.Replace(code, "")).Count;
         }
 

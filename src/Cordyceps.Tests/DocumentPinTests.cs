@@ -110,6 +110,17 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public void AnOpenCopyWithThePinnedId_IsNamedAsTheProblem_WhenAThirdDocumentIsFocused()
+        {
+            var error = Refusal(Wall, Roof, Wall, new DocumentRef(Wall.Id, "wall-study-copy"), Roof);
+
+            Assert.Contains("2 open documents have that id", error);
+            Assert.Contains($"the focused Grasshopper document is {Roof}", error);
+            Assert.Contains("close the others", error);
+            Assert.DoesNotContain("focus the 'wall-study' tab", error);
+        }
+
+        [Fact]
         public void CopiesOfADocumentThatIsNotPinned_DoNotMatter()
         {
             Assert.Null(Refusal(Wall, Wall, Wall, Roof, new DocumentRef(Roof.Id, "roof-copy")));

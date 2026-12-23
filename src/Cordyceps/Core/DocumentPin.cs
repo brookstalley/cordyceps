@@ -78,21 +78,20 @@ namespace Cordyceps.Core
             var openDocuments = open();
             var sharing = openDocuments.Count(d => d.Id == pinned.Id);
 
-            if (focused != null && focused.Id == pinned.Id)
-            {
-                // A "Save As" copy keeps the id, and so does every document made from a template
-                // file, so an id match alone does not prove this is the document that was pinned.
-                return sharing > 1
-                    ? $"This call was not run. Cordyceps is pinned to {pinned}, but {sharing} open documents have that id "
-                      + "(a copy of a definition keeps its id), so the pin cannot tell which one is meant. "
-                      + "Ask the human to close the others, or move the pin to a different document "
-                      + $"(gh_document(action='target') lists them), or {ClearHint}."
-                    : null;
-            }
-
             var focus = focused == null
                 ? "no Grasshopper document is focused"
                 : $"the focused Grasshopper document is {focused}";
+
+            // A "Save As" copy keeps the id, and so does every document made from a template file,
+            // so an id match alone does not prove a document is the one that was pinned. Said
+            // whatever is focused: focusing the pinned tab would not help while a copy is open.
+            if (sharing > 1)
+                return $"This call was not run. Cordyceps is pinned to {pinned}, but {sharing} open documents have that id "
+                    + $"(a copy of a definition keeps its id), so the pin cannot tell which one is meant; {focus}. "
+                    + "Ask the human to close the others, or move the pin to a different document "
+                    + $"(gh_document(action='target') lists them), or {ClearHint}.";
+
+            if (focused != null && focused.Id == pinned.Id) return null;
 
             // The open document's name is current; the pin's is the one from when it was set.
             var name = openDocuments.FirstOrDefault(d => d.Id == pinned.Id) ?? pinned;
