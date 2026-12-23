@@ -42,7 +42,9 @@ Use `action='help'` on any tool to discover capabilities. For each area: try ope
 
 Test graceful failure: invalid names, bad IDs, invalid connections, out-of-range values, protected component modification. Errors should be informative; system should stay usable.
 
-A failed tool call returns a normal result with the MCP `isError` flag set to `true` and a body containing `"success": false` and an `"error"` message (responses also carry a `status` member — match on the fields you care about rather than the whole object) — this holds whether the tool returns the failure or throws internally. Reserve JSON-RPC protocol errors (e.g. code `-32603`) for request-level problems like an unknown tool or a missing required parameter, not for tool-execution failures.
+A failed tool call returns a normal result with the MCP `isError` flag set to `true` and a body containing `"success": false` and an `"error"` message (responses also carry a `status` member — match on the fields you care about rather than the whole object) — this holds whether the tool returns the failure or throws internally. Bad arguments to a tool that exists are tool failures too: a missing required parameter (`Missing required parameter: action`), an argument name the tool does not have, and a value that cannot be read as the parameter's type all come back this way, and the tool is not run.
+
+A JSON-RPC protocol error (an `error` member with code `-32603`, no `result`) means the request did not reach a tool: `tools/call` naming a tool that does not exist (`Unknown tool: x`) or with no `name`, or an unknown method (`Unknown method: x`). `resources/read` and `prompts/get` also answer this way when the `uri` or `name` is missing or names nothing.
 
 Below JSON-RPC, a failed request gets an HTTP status with no body. Test these two apart. **400**: the request itself was malformed (not JSON, not one request object, or a `method` or `id` that cannot be read), and nothing ran. **500**: the server hit a fault of its own, and the call may already have run, so check the canvas before sending it again; `gh_inspect(action='log')` has the error.
 

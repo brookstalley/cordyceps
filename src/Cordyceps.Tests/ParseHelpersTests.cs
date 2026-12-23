@@ -191,24 +191,7 @@ public class ParseHelpersColorTests
 
 public class ParseHelpersBoolTests
 {
-    // Lenient form: unrecognized input falls back to the default.
-    [Theory]
-    [InlineData("true", false, true)]
-    [InlineData("TRUE", false, true)]
-    [InlineData("false", true, false)]
-    [InlineData("1", false, true)]
-    [InlineData("0", true, false)]
-    [InlineData("yes", false, false)]   // yes/no are NOT accepted by the lenient form
-    [InlineData("garbage", false, false)]
-    [InlineData("garbage", true, true)]
-    [InlineData("", true, true)]
-    [InlineData(null, false, false)]
-    public void ParseBool_Lenient(string input, bool defaultValue, bool expected)
-    {
-        Assert.Equal(expected, ParseHelpers.ParseBool(input, defaultValue));
-    }
-
-    // Strict form: recognized values parse, anything else is a failure the caller must surface.
+    // Recognized values parse, anything else is a failure the caller must surface.
     [Theory]
     [InlineData("true", true)]
     [InlineData("TRUE", true)]

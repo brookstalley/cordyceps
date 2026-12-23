@@ -67,7 +67,10 @@ namespace Cordyceps.Tools.Unified
                     Description = "Zoom to fit geometry",
                     Optional = new[] { "ids", "view" },
                     Example = "action='zoom' OR action='zoom', ids='[\"abc\"]'",
-                    Tips = new[] { "Without ids, zooms to all geometry" }
+                    Tips = new[] {
+                        "Without ids, zooms to all geometry",
+                        "With ids, the view is fitted to the objectCount objects found. Ids that name nothing are in notFound, objects without a valid box in failed, and either makes success:false with an error. When none can be used the view is not changed"
+                    }
                 },
                 ["modes"] = new ActionInfo
                 {
@@ -254,7 +257,10 @@ namespace Cordyceps.Tools.Unified
                     Description = "Apply material to objects",
                     Required = new[] { "ids", "material" },
                     Example = "action='material_apply', ids='[\"abc\"]', material='Red Metal'",
-                    Tips = new[] { "material accepts a render material name, a legacy material name, or a legacy material table index" }
+                    Tips = new[] {
+                        "material accepts a render material name, a legacy material name, or a legacy material table index",
+                        "Ids that name nothing are in notFound, objects Rhino refused to change in failed; success:false with an error when any id is in either, and the others keep the material. succeeded counts them, total the distinct ids given"
+                    }
                 },
                 ["material_delete"] = new ActionInfo
                 {
@@ -301,6 +307,7 @@ namespace Cordyceps.Tools.Unified
             },
             Notes = new[]
             {
+                "Boolean arguments take true/false, 1/0 or yes/no; anything else is an error naming the argument, and nothing is changed",
                 "view defaults to active view if not specified",
                 "Use gh_document(action='capture_viewport') to capture images",
                 "Mutating actions (lights, materials, environments, settings, saved views) run inside one undo record ('Cordyceps <action>'), so a single Ctrl-Z in Rhino reverts the whole action"
@@ -343,7 +350,7 @@ namespace Cordyceps.Tools.Unified
             [Description("Longitude for sun calculation")] double longitude = double.NaN,
             [Description("DateTime for sun calculation")] string dateTime = null,
             // Skylight parameters
-            [Description("Enable skylight (use WITH sun for realistic shadows)")] string skylightEnabled = null,
+            [Description("Enable skylight (true/false; use WITH sun for realistic shadows)")] string skylightEnabled = null,
             [Description("Shadow intensity")] double shadowIntensity = double.NaN,
             [Description("Custom environment name")] string customEnvironment = null,
             // Material parameters
@@ -426,6 +433,18 @@ namespace Cordyceps.Tools.Unified
             if (validationError != null)
                 return validationError;
 
+            // Every boolean is read before anything runs, so one that cannot be read refuses the call.
+            var flags = new BoolArguments();
+            var transparentFlag = flags.Read("transparent", transparent);
+            var groundEnabledFlag = flags.Read("groundEnabled", groundEnabled);
+            var autoAltitudeFlag = flags.Read("autoAltitude", autoAltitude);
+            var shadowOnlyFlag = flags.Read("shadowOnly", shadowOnly);
+            var sunEnabledFlag = flags.Read("sunEnabled", sunEnabled);
+            var skylightEnabledFlag = flags.Read("skylightEnabled", skylightEnabled);
+            var enabledFlag = flags.Read("enabled", enabled);
+            if (flags.Error != null)
+                return ToolHelpers.ErrorResponse(flags.Error);
+
             return action.ToLowerInvariant() switch
             {
                 "display" => ActionDisplay(mode, view),
@@ -433,10 +452,10 @@ namespace Cordyceps.Tools.Unified
                 "zoom" => ActionZoom(ids, view),
                 "modes" => ActionModes(),
                 "render" => ActionRender(view, wait, timeout),
-                "settings" => ActionSettings(style, colorTop, colorBottom, transparent),
-                "ground" => ActionGround(groundEnabled, groundAltitude, autoAltitude, shadowOnly, material),
-                "sun" => ActionSun(sunEnabled, azimuth, sunAltitude, intensity, latitude, longitude, dateTime),
-                "skylight" => ActionSkylight(skylightEnabled, shadowIntensity, customEnvironment),
+                "settings" => ActionSettings(style, colorTop, colorBottom, transparentFlag),
+                "ground" => ActionGround(groundEnabledFlag, groundAltitude, autoAltitudeFlag, shadowOnlyFlag, material),
+                "sun" => ActionSun(sunEnabledFlag, azimuth, sunAltitude, intensity, latitude, longitude, dateTime),
+                "skylight" => ActionSkylight(skylightEnabledFlag, shadowIntensity, customEnvironment),
                 // Named view actions
                 "view_save" => ActionViewSave(name, view),
                 "view_load" => ActionViewLoad(name, view),
@@ -445,7 +464,7 @@ namespace Cordyceps.Tools.Unified
                 // Light actions (reuse shared params: type, location, target, color, intensity)
                 "light_add" => ActionLightAdd(type, location, target, color, intensity, spotAngle, name),
                 "light_list" => ActionLightList(),
-                "light_set" => ActionLightSet(ids, location, target, color, intensity, spotAngle, enabled),
+                "light_set" => ActionLightSet(ids, location, target, color, intensity, spotAngle, enabledFlag),
                 "light_delete" => ActionLightDelete(ids),
                 // Material actions
                 "material_list" => ActionMaterialList(),
@@ -639,25 +658,17 @@ namespace Cordyceps.Tools.Unified
                 if (targetView == null)
                     return ToolHelpers.ErrorResponse($"View not found: {view ?? "active"}");
 
+                BulkOutcome fitted = null;
                 if (!string.IsNullOrEmpty(ids))
                 {
                     if (!ToolHelpers.TryParseGuidArray(ids, out var guids, out var error))
                         return ToolHelpers.ErrorResponse(error);
+                    if (guids.Count == 0)
+                        return ToolHelpers.ErrorResponse("zoom needs at least one id in ids; leave ids out to zoom to everything");
 
-                    var bbox = BoundingBox.Empty;
-                    int found = 0;
-                    foreach (var guid in guids)
-                    {
-                        var obj = doc.Objects.FindId(guid);
-                        if (obj?.Geometry != null)
-                        {
-                            bbox.Union(obj.Geometry.GetBoundingBox(true));
-                            found++;
-                        }
-                    }
-
-                    if (found == 0)
-                        return ToolHelpers.ErrorResponse("No valid objects found");
+                    fitted = RhinoSceneTool.Measure(doc, BulkAction.Zoom, guids, out var bbox);
+                    if (!fitted.ChangedAny)
+                        return fitted.Reply();
 
                     bbox.Inflate(bbox.Diagonal.Length * 0.1);
                     targetView.ActiveViewport.ZoomBoundingBox(bbox);
@@ -669,13 +680,12 @@ namespace Cordyceps.Tools.Unified
 
                 doc.Views.Redraw();
                 var vp = targetView.ActiveViewport;
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    view = vp.Name,
-                    location = $"{vp.CameraLocation.X:F3},{vp.CameraLocation.Y:F3},{vp.CameraLocation.Z:F3}",
-                    target = $"{vp.CameraTarget.X:F3},{vp.CameraTarget.Y:F3},{vp.CameraTarget.Z:F3}"
-                });
+                var name = vp.Name;
+                var location = $"{vp.CameraLocation.X:F3},{vp.CameraLocation.Y:F3},{vp.CameraLocation.Z:F3}";
+                var target = $"{vp.CameraTarget.X:F3},{vp.CameraTarget.Y:F3},{vp.CameraTarget.Z:F3}";
+                return fitted != null
+                    ? fitted.Reply(result: new { view = name, location, target })
+                    : JsonConvert.SerializeObject(new { success = true, view = name, location, target });
             });
         }
 
