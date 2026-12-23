@@ -13,8 +13,8 @@
 
 ## Requirements
 
-- **Rhino 8.21+** (requires .NET 8)
-  - Contributors: the build compiles against the older Grasshopper 8.0.23304 package on purpose, so that a newer API cannot be used by accident. That pin is not the supported minimum; 8.21 is.
+- **Rhino 8.21+**, the oldest supported version. The plugin is built for .NET 8, which Rhino 8 installs and uses by default from 8.20 on ([McNeel: Moving to .NET Core](https://developer.rhino3d.com/guides/rhinocommon/moving-to-dotnet-core/)).
+  - Contributors: the build compiles against the Grasshopper 8.0.23304 package from NuGet on purpose, so that a newer API cannot be used by accident. That pin is what the code compiles against, not the supported minimum.
 - **For AI use**: Claude Desktop, Claude Code, Cursor, VS Code, or any MCP-compatible assistant
 - **For scripting**: Any MCP client library ([Python](https://github.com/modelcontextprotocol/python-sdk), [TypeScript](https://github.com/modelcontextprotocol/typescript-sdk), etc.)
 

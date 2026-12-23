@@ -6,9 +6,12 @@ namespace Cordyceps.Core
 {
     /// <summary>
     /// Host-free answers to "would this call change anything?", asked before its edit opens. A call
-    /// that changes nothing opens no edit, so it pushes no undo step and returns no <c>undo</c>: an
-    /// agent reads <c>undo</c> as "the canvas changed", and a human's Ctrl+Z spent on an empty step
-    /// reverts nothing.
+    /// these answer as changing nothing opens no edit. Either way such a call pushes no undo step and
+    /// returns no <c>undo</c>: an agent reads <c>undo</c> as "the canvas changed", and a human's
+    /// Ctrl+Z spent on an empty step reverts nothing.
+    /// <para>Not every action asks here. Some decide inside their edit and record only what changes
+    /// (<c>set</c>, <c>config</c>, <c>modifier</c>, <c>preview</c>, <c>enable</c>): an edit that
+    /// records nothing pushes no record, so the reply is the same.</para>
     /// </summary>
     /// <remarks>
     /// Each answer compares the values its action's edit would write, taken from the same functions

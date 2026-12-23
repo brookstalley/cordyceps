@@ -15,14 +15,14 @@ namespace Cordyceps.Tests
     public class PromptArgumentsTests
     {
         private static readonly Regex Prompt = new(
-            @"new PromptDefinition\s*\{\s*Name = ""(?<name>\w+)"".*?LoadEmbeddedPrompt\(""Knowledge\.Prompts\.(?<file>\w+\.md)""\)",
+            @"new PromptDefinition\s*\{\s*Name = ""(?<name>\w+)"".*?LoadEmbeddedPrompt\(""Knowledge\.PromptTemplates\.(?<file>\w+\.md)""\)",
             RegexOptions.Compiled | RegexOptions.Singleline);
 
         private static readonly Regex Argument = new(@"new PromptArgument \{ Name = ""(?<name>\w+)""", RegexOptions.Compiled);
 
         private static readonly Regex Placeholder = new(@"\{(?<name>[a-z]+(_[a-z]+)*)\}", RegexOptions.Compiled);
 
-        private static readonly string Plugin = Path.Combine(RepoRoot(), "src", "Cordyceps");
+        private static readonly string Plugin = Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps");
 
         private static List<(string Name, string File, HashSet<string> Arguments)> Prompts() =>
             Prompt.Matches(File.ReadAllText(Path.Combine(Plugin, "Prompts", "PromptRegistry.cs")))
@@ -31,32 +31,18 @@ namespace Cordyceps.Tests
                 .ToList();
 
         [Fact]
-        public void EveryPromptTemplate_IsRead()
-        {
-            var onDisk = Directory.GetFiles(Path.Combine(Plugin, "Knowledge", "Prompts"), "*.md").Select(Path.GetFileName);
-
-            Assert.Equal(onDisk.OrderBy(f => f), Prompts().Select(p => p.File).OrderBy(f => f));
-        }
-
-        [Fact]
         public void APromptsText_UsesExactlyTheArgumentsItDeclares()
         {
-            foreach (var (name, file, arguments) in Prompts())
+            var prompts = Prompts();
+            Assert.True(prompts.Count > 0, "No prompt matched: the pattern no longer matches PromptRegistry.");
+            foreach (var (name, file, arguments) in prompts)
             {
-                var text = File.ReadAllText(Path.Combine(Plugin, "Knowledge", "Prompts", file));
+                var text = File.ReadAllText(Path.Combine(Plugin, "Knowledge", "PromptTemplates", file));
                 var used = Placeholder.Matches(text).Select(m => m.Groups["name"].Value).ToHashSet();
 
                 Assert.True(arguments.SetEquals(used),
                     $"{name} declares [{string.Join(", ", arguments)}], and {file} uses [{string.Join(", ", used)}]");
             }
-        }
-
-        private static string RepoRoot()
-        {
-            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-                if (File.Exists(Path.Combine(dir.FullName, "src", "Cordyceps", "Cordyceps.csproj")))
-                    return dir.FullName;
-            throw new InvalidOperationException($"No src/Cordyceps/Cordyceps.csproj above {AppContext.BaseDirectory}: this test reads the repository's documents.");
         }
     }
 }

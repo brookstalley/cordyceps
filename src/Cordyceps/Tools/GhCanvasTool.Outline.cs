@@ -4,7 +4,7 @@ using Cordyceps.Core;
 using Cordyceps.Core.Canvas;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
     /// gh_canvas(action='outline'): thin glue. The argument rules live in
@@ -43,7 +43,7 @@ namespace Cordyceps.Tools.Unified
         {
             // Every argument rule is checked before the document is touched.
             if (!OutlineRequest.TryParse(id, group, depth, out var request, out var parseError))
-                return ToolHelpers.ErrorResponse(parseError);
+                return ResponseHelpers.ErrorResponse(parseError);
 
             // Reading the canvas needs the UI thread; answer at once if it is blocked.
             var liveness = SolverState.Shared.Derive();
@@ -53,11 +53,11 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var docError))
-                    return ToolHelpers.ErrorResponse(docError);
+                    return ResponseHelpers.ErrorResponse(docError);
 
                 var snapshot = CanvasReader.Read(doc, CanvasDetail.Full, keepUnreadable: true);
                 if (!request.TryResolve(snapshot, out var target, out var resolveError))
-                    return ToolHelpers.ErrorResponse(resolveError);
+                    return ResponseHelpers.ErrorResponse(resolveError);
 
                 return target.Render(snapshot).ToString(Formatting.None);
             });

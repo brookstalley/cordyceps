@@ -8,7 +8,7 @@ using Rhino;
 using Rhino.Display;
 using Rhino.Render;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     public partial class RhinoRenderTool
     {
@@ -20,7 +20,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var rs = rhinoDoc.RenderSettings;
                 var modified = new List<string>();
@@ -33,7 +33,7 @@ namespace Cordyceps.Tools.Unified
                         case "solid": case "solidcolor": bgStyle = BackgroundStyle.SolidColor; break;
                         case "gradient": bgStyle = BackgroundStyle.Gradient; break;
                         case "environment": bgStyle = BackgroundStyle.Environment; break;
-                        default: return ToolHelpers.ErrorResponse($"Invalid style: {style}. Use 'solid', 'gradient', or 'environment'");
+                        default: return ResponseHelpers.ErrorResponse($"Invalid style: {style}. Use 'solid', 'gradient', or 'environment'");
                     }
                     rs.BackgroundStyle = bgStyle;
                     modified.Add("style");
@@ -41,16 +41,16 @@ namespace Cordyceps.Tools.Unified
 
                 if (!string.IsNullOrEmpty(colorTop))
                 {
-                    if (!ToolHelpers.TryParseColor(colorTop, out var color))
-                        return ToolHelpers.ErrorResponse($"Invalid colorTop: {colorTop}");
+                    if (!ParseHelpers.TryParseColor(colorTop, out var color))
+                        return ResponseHelpers.ErrorResponse($"Invalid colorTop: {colorTop}");
                     rs.BackgroundColorTop = color;
                     modified.Add("colorTop");
                 }
 
                 if (!string.IsNullOrEmpty(colorBottom))
                 {
-                    if (!ToolHelpers.TryParseColor(colorBottom, out var color))
-                        return ToolHelpers.ErrorResponse($"Invalid colorBottom: {colorBottom}");
+                    if (!ParseHelpers.TryParseColor(colorBottom, out var color))
+                        return ResponseHelpers.ErrorResponse($"Invalid colorBottom: {colorBottom}");
                     rs.BackgroundColorBottom = color;
                     modified.Add("colorBottom");
                 }
@@ -67,8 +67,8 @@ namespace Cordyceps.Tools.Unified
                 {
                     success = true,
                     backgroundStyle = rs.BackgroundStyle.ToString(),
-                    colorTop = ToolHelpers.ColorToHex(rs.BackgroundColorTop),
-                    colorBottom = ToolHelpers.ColorToHex(rs.BackgroundColorBottom),
+                    colorTop = ParseHelpers.ColorToHex(rs.BackgroundColorTop),
+                    colorBottom = ParseHelpers.ColorToHex(rs.BackgroundColorBottom),
                     transparentBackground = rs.TransparentBackground,
                     modified
                 });
@@ -81,7 +81,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var gp = rhinoDoc.RenderSettings.GroundPlane;
                 var modified = new List<string>();
@@ -115,7 +115,7 @@ namespace Cordyceps.Tools.Unified
                     var mat = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
                         m.Name.Equals(material, StringComparison.OrdinalIgnoreCase));
                     if (mat == null)
-                        return ToolHelpers.ErrorResponse($"Material '{material}' not found");
+                        return ResponseHelpers.ErrorResponse($"Material '{material}' not found");
                     gp.MaterialInstanceId = mat.Id;
                     modified.Add("material");
                 }
@@ -140,7 +140,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var sun = rhinoDoc.Lights.Sun;
                 var modified = new List<string>();
@@ -154,7 +154,7 @@ namespace Cordyceps.Tools.Unified
                 if (!double.IsNaN(intensity))
                 {
                     if (intensity < 0)
-                        return ToolHelpers.ErrorResponse($"Invalid intensity: {intensity} (must be >= 0)");
+                        return ResponseHelpers.ErrorResponse($"Invalid intensity: {intensity} (must be >= 0)");
                     sun.Intensity = intensity;
                     modified.Add("intensity");
                 }
@@ -166,7 +166,7 @@ namespace Cordyceps.Tools.Unified
                     if (!double.IsNaN(azimuth))
                     {
                         if (azimuth < 0 || azimuth > 360)
-                            return ToolHelpers.ErrorResponse($"Invalid azimuth: {azimuth} (must be 0-360)");
+                            return ResponseHelpers.ErrorResponse($"Invalid azimuth: {azimuth} (must be 0-360)");
                         az = azimuth;
                         modified.Add("azimuth");
                     }
@@ -174,7 +174,7 @@ namespace Cordyceps.Tools.Unified
                     if (!double.IsNaN(altitude))
                     {
                         if (altitude < -90 || altitude > 90)
-                            return ToolHelpers.ErrorResponse($"Invalid sunAltitude: {altitude}");
+                            return ResponseHelpers.ErrorResponse($"Invalid sunAltitude: {altitude}");
                         alt = altitude;
                         modified.Add("sunAltitude");
                     }
@@ -200,7 +200,7 @@ namespace Cordyceps.Tools.Unified
                 if (!double.IsNaN(latitude))
                 {
                     if (latitude < -90 || latitude > 90)
-                        return ToolHelpers.ErrorResponse($"Invalid latitude: {latitude}");
+                        return ResponseHelpers.ErrorResponse($"Invalid latitude: {latitude}");
                     sun.Latitude = latitude;
                     modified.Add("latitude");
                 }
@@ -208,7 +208,7 @@ namespace Cordyceps.Tools.Unified
                 if (!double.IsNaN(longitude))
                 {
                     if (longitude < -180 || longitude > 180)
-                        return ToolHelpers.ErrorResponse($"Invalid longitude: {longitude}");
+                        return ResponseHelpers.ErrorResponse($"Invalid longitude: {longitude}");
                     sun.Longitude = longitude;
                     modified.Add("longitude");
                 }
@@ -216,7 +216,7 @@ namespace Cordyceps.Tools.Unified
                 if (!string.IsNullOrEmpty(dateTime))
                 {
                     if (!DateTime.TryParse(dateTime, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt))
-                        return ToolHelpers.ErrorResponse($"Invalid dateTime: {dateTime}");
+                        return ResponseHelpers.ErrorResponse($"Invalid dateTime: {dateTime}");
                     sun.SetDateTime(dt, DateTimeKind.Local);
                     modified.Add("dateTime");
                 }
@@ -243,7 +243,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var rs = rhinoDoc.RenderSettings;
                 var skylight = rs.Skylight;
@@ -258,7 +258,7 @@ namespace Cordyceps.Tools.Unified
                 if (!double.IsNaN(shadowIntensity))
                 {
                     if (shadowIntensity < 0)
-                        return ToolHelpers.ErrorResponse($"Invalid shadowIntensity: {shadowIntensity} (must be >= 0)");
+                        return ResponseHelpers.ErrorResponse($"Invalid shadowIntensity: {shadowIntensity} (must be >= 0)");
                     skylight.ShadowIntensity = shadowIntensity;
                     modified.Add("shadowIntensity");
                 }
@@ -268,7 +268,7 @@ namespace Cordyceps.Tools.Unified
                     var env = rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
                         e.Name.Equals(customEnvironment, StringComparison.OrdinalIgnoreCase));
                     if (env == null)
-                        return ToolHelpers.ErrorResponse($"Environment '{customEnvironment}' not found");
+                        return ResponseHelpers.ErrorResponse($"Environment '{customEnvironment}' not found");
                     rs.SetRenderEnvironment(RenderSettings.EnvironmentUsage.Skylighting, env);
                     rs.SetRenderEnvironmentOverride(RenderSettings.EnvironmentUsage.Skylighting, true);
                     modified.Add("customEnvironment");

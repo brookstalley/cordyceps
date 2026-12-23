@@ -18,10 +18,10 @@ using Rhino.Display;
 
 #pragma warning disable CA1416
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified document tool - document operations, solver control, undo/redo, snapshots
+    /// Document tool - document operations, solver control, undo/redo, snapshots
     /// </summary>
     [McpServerToolType]
     public partial class GhDocumentTool
@@ -143,7 +143,7 @@ namespace Cordyceps.Tools.Unified
                         "Side effects: everything downstream solves once per value, and usually once more at the end. The sweep is refused, naming them in sideEffects, if the control or anything enabled and wired downstream of it is a script, a cluster (not looked into), a component that is not Grasshopper's own, Data Output, Content Cache, Export Model Block Definition, Export Hatch Pattern, a panel streaming to a file or a recording Data Recorder. Pass allowSideEffects=true only when repeating them is harmless.",
                         "Old data: the sweep is refused, naming them in heldBack, if a Data Dam not set to Always, a Data Signal or an enabled Data Recorder lies between the control and an object in read: a row could show another value's result. allowSideEffects does not lift this. Read an object before them, or ask the human to change them. An object that gives nothing until it is enabled, triggered or clicked (a disabled one, Make2D set to manual) reads as empty at every value.",
                         "NOT detected: anything reached without a wire (a plugin that listens, a script that reads another object); objects elsewhere that were already waiting to recompute; components a later Rhino adds; Grasshopper's own components that read files or fetch images, or that remember earlier solves; a Data Dam inside a cluster; a panel that is told to stream to a file while the sweep runs; a changed input that feeds nothing you read, when it leaves no undo step; something that recomputes only after the last value was read and the control put back.",
-                        "Rhino and other calls keep working between values. One sweep at a time. Refused while a solve is running or the solver is off, inside a cluster editor, for a disabled or wired control, and for one that feeds the Cordyceps component. Records no undo step, because the control ends as it began; if it could not be put back, Ctrl+Z will not do it."
+                        "Rhino and other calls keep working between values. One sweep at a time in this Rhino: another is refused, with nothing changed, while one is running (wait for its reply) or has not yet put its control back because a solve holds Rhino (poll gh_inspect(action='connection') until solving is false, then call again: the new call puts the control back first). Also refused while a solve is running or the solver is off, inside a cluster editor, for a disabled or wired control, and for one that feeds the Cordyceps component. Records no undo step, because the control ends as it began; if it could not be put back, Ctrl+Z will not do it."
                     }
                 },
                 ["undo"] = new ActionInfo
@@ -306,15 +306,15 @@ namespace Cordyceps.Tools.Unified
             bool fitBool = flags.Read("fit", fit) ?? true;
             bool transparentBool = flags.Read("transparent", transparent) ?? false;
             if (flags.Error != null)
-                return ToolHelpers.ErrorResponse(flags.Error);
+                return ResponseHelpers.ErrorResponse(flags.Error);
 
             // Parse enabled strictly for solver ('enabled' is required for it): an unrecognized
             // string must be a validation error, not silently coerced to false.
             bool enabledBool = true;
             if (string.Equals(action, "solver", StringComparison.OrdinalIgnoreCase))
             {
-                if (!ToolHelpers.TryParseBool(enabled, out enabledBool))
-                    return ToolHelpers.ErrorResponse(BoolArguments.Unreadable("enabled", enabled));
+                if (!ParseHelpers.TryParseBool(enabled, out enabledBool))
+                    return ResponseHelpers.ErrorResponse(BoolArguments.Unreadable("enabled", enabled));
             }
 
             // Validated before anything touches the document: an out-of-range or non-numeric
@@ -323,7 +323,7 @@ namespace Cordyceps.Tools.Unified
             if (SolvePolicy.WaitsForSolve(action, enabledBool))
             {
                 if (!SolvePolicy.TryParseTimeout(timeout, out timeoutSeconds, out var timeoutError))
-                    return ToolHelpers.ErrorResponse(timeoutError);
+                    return ResponseHelpers.ErrorResponse(timeoutError);
             }
 
             return action.ToLowerInvariant() switch
@@ -355,7 +355,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
                 // Use GetActiveObjects to filter out phantom/orphaned objects for accurate counts
@@ -394,7 +394,7 @@ namespace Cordyceps.Tools.Unified
 
                 var error = DocumentTarget.Apply(DocumentPin.Shared, id, open);
                 if (error != null)
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // Every client in this Rhino shares the pin, so a change is logged for whoever
                 // later wonders why calls are refused.
@@ -411,23 +411,23 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (string.IsNullOrEmpty(path))
-                    return ToolHelpers.ErrorResponse("File path is required");
+                    return ResponseHelpers.ErrorResponse("File path is required");
 
                 if (!GhArchiveSave.TryGetFormat(path, out var format))
-                    return ToolHelpers.ErrorResponse("File must have .gh or .ghx extension");
+                    return ResponseHelpers.ErrorResponse("File must have .gh or .ghx extension");
 
                 try
                 {
                     var archive = new GH_IO.Serialization.GH_Archive();
                     if (!archive.AppendObject(doc, "Definition"))
-                        return ToolHelpers.ErrorResponse("Failed to serialize document");
+                        return ResponseHelpers.ErrorResponse("Failed to serialize document");
 
                     var (overwrite, rememberPath) = GhArchiveSave.WriteFlags;
                     if (!archive.WriteToFile(path, overwrite, rememberPath))
-                        return ToolHelpers.ErrorResponse("Failed to write file");
+                        return ResponseHelpers.ErrorResponse("Failed to write file");
 
                     return JsonConvert.SerializeObject(new
                     {
@@ -438,7 +438,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- file-write boundary: GH_IO serialization and the file system throw assorted types (IO, access, path), and each must reach the caller as a save error rather than a protocol fault
                 {
-                    return ToolHelpers.ErrorResponse($"Save failed: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Save failed: {ex.Message}");
                 }
             });
         }
@@ -448,7 +448,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var infraIds = ToolHelpers.GetCordycepsInfrastructureIds(doc);
 
@@ -495,7 +495,7 @@ namespace Cordyceps.Tools.Unified
                 // removed rather than discovered partway through.
                 var orphans = toRemove.Where(o => !EditTransaction.CanRemove(doc, o)).ToList();
                 if (orphans.Count > 0)
-                    return ToolHelpers.ErrorResponse(
+                    return ResponseHelpers.ErrorResponse(
                         $"Nothing was cleared: {orphans.Count} object(s) on the canvas do not report themselves as in this document, so their removal cannot be recorded for undo: " +
                         string.Join(", ", orphans.Take(5).Select(o => $"'{o.NickName}' ({o.InstanceGuid})")) +
                         (orphans.Count > 5 ? ", ..." : ""));
@@ -520,7 +520,7 @@ namespace Cordyceps.Tools.Unified
             var early = _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 doc.Enabled = enabled;
 
@@ -563,7 +563,7 @@ namespace Cordyceps.Tools.Unified
             var failure = _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 scheduling = SolveCoordinator.Schedule(doc, expireAll: true);
                 return null;
@@ -592,13 +592,13 @@ namespace Cordyceps.Tools.Unified
             // with the UI thread in ways that dispose the response before it is sent. Every edit
             // still records one undo step for the human's Ctrl+Z, and snapshots are the agent-side
             // restore.
-            return ToolHelpers.ErrorResponse("Undo is not available to agents. Each Cordyceps call that changes the canvas is one Grasshopper undo step, which a human undoes with Ctrl+Z (Cmd+Z on macOS) in Grasshopper. To restore state yourself, use snapshots: gh_document(action='snapshot', name='...') before changes, gh_document(action='revert', name='...') to restore.");
+            return ResponseHelpers.ErrorResponse("Undo is not available to agents. Each Cordyceps call that changes the canvas is one Grasshopper undo step, which a human undoes with Ctrl+Z (Cmd+Z on macOS) in Grasshopper. To restore state yourself, use snapshots: gh_document(action='snapshot', name='...') before changes, gh_document(action='revert', name='...') to restore.");
         }
 
         private string ActionRedo()
         {
             // Redo is closed to agents for the same reason as undo — see ActionUndo.
-            return ToolHelpers.ErrorResponse("Redo is not available to agents. A human redoes an undone Cordyceps call with Grasshopper's Redo (Ctrl+Y on Windows, Cmd+Shift+Z on macOS). To restore state yourself, use snapshots (action='snapshot'/'revert').");
+            return ResponseHelpers.ErrorResponse("Redo is not available to agents. A human redoes an undone Cordyceps call with Grasshopper's Redo (Ctrl+Y on Windows, Cmd+Shift+Z on macOS). To restore state yourself, use snapshots (action='snapshot'/'revert').");
         }
 
         private string ActionSnapshot(string name)
@@ -606,12 +606,12 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // A cluster editor's document belongs to its cluster, which revert cannot
                 // replace, so a snapshot taken there could never be used.
                 if (doc.Owner != null)
-                    return ToolHelpers.ErrorResponse(ClusterEditorRefusal("snapshot"));
+                    return ResponseHelpers.ErrorResponse(ClusterEditorRefusal("snapshot"));
 
                 var snapshotName = name ?? $"snapshot_{DateTime.Now:yyyyMMdd_HHmmss}";
 
@@ -619,11 +619,11 @@ namespace Cordyceps.Tools.Unified
                 {
                     var archive = new GH_IO.Serialization.GH_Archive();
                     if (!archive.AppendObject(doc, "Definition"))
-                        return ToolHelpers.ErrorResponse("Failed to serialize document");
+                        return ResponseHelpers.ErrorResponse("Failed to serialize document");
 
                     var data = archive.Serialize_Binary();
                     if (data == null || data.Length == 0)
-                        return ToolHelpers.ErrorResponse("Failed to serialize document to binary");
+                        return ResponseHelpers.ErrorResponse("Failed to serialize document to binary");
 
                     var evictedAll = _snapshots.Save(doc.DocumentID, SnapshotDocumentName(doc), snapshotName, data);
 
@@ -654,7 +654,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- serialization boundary: GH_IO throws assorted types on objects it cannot write, and the store is untouched until serialization succeeds, so any failure is a clean refusal
                 {
-                    return ToolHelpers.ErrorResponse($"Snapshot failed: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Snapshot failed: {ex.Message}");
                 }
             });
         }
@@ -666,21 +666,21 @@ namespace Cordyceps.Tools.Unified
             var early = _context.ExecuteOnUiThread(() =>
             {
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("Snapshot name is required");
+                    return ResponseHelpers.ErrorResponse("Snapshot name is required");
 
                 // Without a canvas there is nothing to install the reverted document into —
                 // fail up front instead of deserializing and silently reporting success.
                 if (!_context.TryGetActiveCanvas(out var canvas, out var canvasError))
-                    return ToolHelpers.ErrorResponse(canvasError);
+                    return ResponseHelpers.ErrorResponse(canvasError);
 
                 // Revert replaces the focused tab, so only a snapshot taken of that document may
                 // go into it; another document's snapshot would overwrite this one's work.
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var current, out var docError))
-                    return ToolHelpers.ErrorResponse(docError);
+                    return ResponseHelpers.ErrorResponse(docError);
                 if (current.Owner != null)
-                    return ToolHelpers.ErrorResponse(ClusterEditorRefusal("revert"));
+                    return ResponseHelpers.ErrorResponse(ClusterEditorRefusal("revert"));
                 if (!_snapshots.TryGet(current.DocumentID, name, out var data))
-                    return ToolHelpers.ErrorResponse(_snapshots.DescribeMiss(current.DocumentID, SnapshotDocumentName(current), name));
+                    return ResponseHelpers.ErrorResponse(_snapshots.DescribeMiss(current.DocumentID, SnapshotDocumentName(current), name));
 
                 // Everything that can fail without changing anything happens first: the snapshot
                 // is decoded into a document that nothing knows about yet.
@@ -689,20 +689,20 @@ namespace Cordyceps.Tools.Unified
                 {
                     var archive = new GH_IO.Serialization.GH_Archive();
                     if (!archive.Deserialize_Binary(data))
-                        return ToolHelpers.ErrorResponse("Failed to deserialize snapshot");
+                        return ResponseHelpers.ErrorResponse("Failed to deserialize snapshot");
 
                     newDoc = new GH_Document();
                     if (!archive.ExtractObject(newDoc, "Definition"))
-                        return ToolHelpers.ErrorResponse("Failed to extract document from snapshot");
+                        return ResponseHelpers.ErrorResponse("Failed to extract document from snapshot");
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- decode boundary: GH_IO throws assorted types on a corrupt or foreign archive, and nothing has changed yet, so any failure is a clean refusal
                 {
-                    return ToolHelpers.ErrorResponse($"Revert failed: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Revert failed: {ex.Message}");
                 }
 
                 var server = Instances.DocumentServer;
                 if (server == null)
-                    return ToolHelpers.ErrorResponse("Grasshopper's document server is not available");
+                    return ResponseHelpers.ErrorResponse("Grasshopper's document server is not available");
 
                 // Replace the tab through the document server, the way Grasshopper opens and
                 // closes documents, so the server and its event subscribers see the live document
@@ -728,14 +728,14 @@ namespace Cordyceps.Tools.Unified
                     if (!server.Contains(newDoc))
                     {
                         newDoc.Dispose();
-                        return ToolHelpers.ErrorResponse("Revert failed: Grasshopper's document server refused the reverted document; nothing was changed");
+                        return ResponseHelpers.ErrorResponse("Revert failed: Grasshopper's document server refused the reverted document; nothing was changed");
                     }
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- host boundary: DocumentAdded runs every subscriber's handler, any of which can throw; nothing is on the canvas yet, so the add is undone and refused
                 {
                     DebugLog.Error($"Revert '{name}': adding the reverted document failed: {ex}");
                     TryRemove(server, newDoc);
-                    return ToolHelpers.ErrorResponse($"Revert failed while registering the reverted document; nothing was changed: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Revert failed while registering the reverted document; nothing was changed: {ex.Message}");
                 }
 
                 try
@@ -748,7 +748,7 @@ namespace Cordyceps.Tools.Unified
                     if (!ReferenceEquals(canvas.Document, newDoc))
                     {
                         TryRemove(server, newDoc);
-                        return ToolHelpers.ErrorResponse($"Revert failed while switching the canvas; '{oldName}' was not replaced: {ex.Message}");
+                        return ResponseHelpers.ErrorResponse($"Revert failed while switching the canvas; '{oldName}' was not replaced: {ex.Message}");
                     }
                     warnings.Add($"The canvas switch reported an error after the reverted document was installed: {ex.Message}");
                 }
@@ -845,16 +845,16 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("Snapshot name is required");
+                    return ResponseHelpers.ErrorResponse("Snapshot name is required");
 
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var docError))
-                    return ToolHelpers.ErrorResponse(docError);
+                    return ResponseHelpers.ErrorResponse(docError);
 
                 // A missing name is an error, never silent success — the caller's mental model
                 // of the store would otherwise drift. Only the focused document's snapshots can
                 // be deleted, matching revert.
                 if (!_snapshots.Remove(doc.DocumentID, name))
-                    return ToolHelpers.ErrorResponse(_snapshots.DescribeMiss(doc.DocumentID, SnapshotDocumentName(doc), name));
+                    return ResponseHelpers.ErrorResponse(_snapshots.DescribeMiss(doc.DocumentID, SnapshotDocumentName(doc), name));
 
                 return JsonConvert.SerializeObject(new
                 {

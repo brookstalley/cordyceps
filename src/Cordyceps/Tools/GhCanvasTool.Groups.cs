@@ -10,7 +10,7 @@ using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     public partial class GhCanvasTool
     {
@@ -21,12 +21,12 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // A colour that does not parse is refused, not dropped: a group created without it
                 // under success:true would tell the caller the colour was applied.
                 if (!ParseHelpers.TryParseOptionalColor(color, out var groupColor, out var colorError))
-                    return ToolHelpers.ErrorResponse(colorError);
+                    return ResponseHelpers.ErrorResponse(colorError);
 
                 // Resolve every member BEFORE creating the group: a member that does not resolve
                 // (malformed JSON, unknown, ambiguous, or infrastructure, which reads as not found)
@@ -39,7 +39,7 @@ namespace Cordyceps.Tools.Unified
                 if (!string.IsNullOrEmpty(componentIds))
                 {
                     if (!ToolHelpers.TryResolveIdArray(lookup, componentIds, "ids", out members, out outcomes, out var resolveError))
-                        return ToolHelpers.ErrorResponse(resolveError);
+                        return ResponseHelpers.ErrorResponse(resolveError);
                 }
 
                 var group = NewGroup(name, groupColor);
@@ -103,10 +103,10 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedGroup(_context, id, ResolveIntent.Destructive, out var doc, out var group, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (!EditTransaction.CanRemove(doc, group))
-                    return ToolHelpers.ErrorResponse(EditTransaction.NotInDocumentError(group));
+                    return ResponseHelpers.ErrorResponse(EditTransaction.NotInDocumentError(group));
 
                 var deletedId = group.InstanceGuid.ToString();
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "group_delete"), tx =>
@@ -127,12 +127,12 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // A colour that does not parse is refused first, before "nothing changes" is
                 // decided: read as "no colour", it would answer success for a colour never applied.
                 if (!ParseHelpers.TryParseOptionalColor(color, out var parsedColor, out var colorError))
-                    return ToolHelpers.ErrorResponse(colorError);
+                    return ResponseHelpers.ErrorResponse(colorError);
 
                 // Everything resolves before anything changes: the group (when named) and every
                 // member. One member that does not resolve fails the call and nothing is added.
@@ -146,22 +146,22 @@ namespace Cordyceps.Tools.Unified
                     if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out group, out var groupError))
                     {
                         var why = groupError.Message;
-                        return ToolHelpers.ErrorResponse(groupError.Reworded(
+                        return ResponseHelpers.ErrorResponse(groupError.Reworded(
                             $"{why}{(why.EndsWith(".") || why.EndsWith("?") ? " " : ". ")}Omit 'id' (and pass 'name') to create a new group."));
                     }
                 }
 
                 if (!ToolHelpers.TryResolveIdArray(lookup, componentIds, "ids", out var objects, out var outcomes, out var idsError))
-                    return ToolHelpers.ErrorResponse(idsError);
+                    return ResponseHelpers.ErrorResponse(idsError);
 
                 if (objects.Count == 0)
-                    return ToolHelpers.ErrorResponse("No valid components found");
+                    return ResponseHelpers.ErrorResponse("No valid components found");
 
                 if (group != null)
                 {
                     var self = outcomes.FirstOrDefault(o => o.Id == group.InstanceGuid);
                     if (self != null)
-                        return ToolHelpers.ErrorResponse($"Nothing was changed: ids[{self.Index}] '{self.Text}' is the group itself; a group cannot contain itself");
+                        return ResponseHelpers.ErrorResponse($"Nothing was changed: ids[{self.Index}] '{self.Text}' is the group itself; a group cannot contain itself");
                 }
 
                 string Reply()
@@ -220,17 +220,17 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // The group and every entry resolve before anything is removed; one entry that
                 // names neither an object nor a stale member fails the call and the group is left
                 // as it was.
                 var lookup = new ObjectLookup(doc);
                 if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupId, out var group, out var groupError))
-                    return ToolHelpers.ErrorResponse(groupError);
+                    return ResponseHelpers.ErrorResponse(groupError);
 
                 if (!ParseHelpers.TryDeserializeArray<string>(componentIds, out var texts, out var idsError))
-                    return ToolHelpers.ErrorResponse(idsError);
+                    return ResponseHelpers.ErrorResponse(idsError);
 
                 var memberIds = new HashSet<Guid>(group.ObjectIDs ?? new List<Guid>());
                 bool IsStale(Guid id) => !lookup.Infrastructure.Contains(id) && doc.FindObject(id, true) == null;
@@ -240,7 +240,7 @@ namespace Cordyceps.Tools.Unified
                         : ((Guid?)null, objectError));
                 var unresolved = IdBatch.AllOrNothingError(outcomes, "ids");
                 if (unresolved != null)
-                    return ToolHelpers.ErrorResponse(unresolved);
+                    return ResponseHelpers.ErrorResponse(unresolved);
 
                 var plan = GroupRemove.Plan(outcomes, memberIds, IsStale);
 
@@ -284,7 +284,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 return GroupListView.Reply(CanvasReader.Read(doc, CanvasDetail.Listing)).ToString(Formatting.None);
             });
@@ -295,7 +295,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedGroup(_context, id, out var doc, out var group, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 string oldName = group.NickName;
 
@@ -337,10 +337,10 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedGroup(_context, id, out var doc, out var group, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
-                if (!ToolHelpers.TryParseColor(color, out var groupColor))
-                    return ToolHelpers.ErrorResponse(ParseHelpers.InvalidColorError(color));
+                if (!ParseHelpers.TryParseColor(color, out var groupColor))
+                    return ResponseHelpers.ErrorResponse(ParseHelpers.InvalidColorError(color));
 
                 // The colour it already has changes nothing, so it records no undo step.
                 if (group.Colour.ToArgb() == groupColor.ToArgb())
@@ -374,19 +374,19 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (string.IsNullOrEmpty(groupSpec))
-                    return ToolHelpers.ErrorResponse(LookupError.Named(LookupCode.IdRequired, "Group id is required"));
+                    return ResponseHelpers.ErrorResponse(LookupError.Named(LookupCode.IdRequired, "Group id is required"));
 
                 var offsetError = CanvasPosition.Refusal(("dx", dx), ("dy", dy));
                 if (offsetError != null)
-                    return ToolHelpers.ErrorResponse(offsetError);
+                    return ResponseHelpers.ErrorResponse(offsetError);
 
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // Exact name (ordinal), full GUID or 8+ hex GUID prefix; infrastructure is not found.
                 var lookup = new ObjectLookup(doc);
                 if (!ToolHelpers.TryGetUnprotectedGroup(lookup, groupSpec, out var targetGroup, out var groupError))
-                    return ToolHelpers.ErrorResponse(groupError);
+                    return ResponseHelpers.ErrorResponse(groupError);
 
                 var memberIds = targetGroup.ObjectIDs?.ToList() ?? new List<Guid>();
                 if (memberIds.Count == 0)
@@ -423,7 +423,7 @@ namespace Cordyceps.Tools.Unified
 
                 var beyond = GroupMove.OffsetRefusal(split.Movable, member => member.Attributes.Pivot, member => member.NickName, dx, dy);
                 if (beyond != null)
-                    return ToolHelpers.ErrorResponse(beyond);
+                    return ResponseHelpers.ErrorResponse(beyond);
 
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "group_move"), tx =>
                 {

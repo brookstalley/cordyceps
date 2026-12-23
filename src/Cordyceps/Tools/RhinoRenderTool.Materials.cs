@@ -10,7 +10,7 @@ using Rhino.DocObjects;
 using Rhino.Geometry;
 using Rhino.Render;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     public partial class RhinoRenderTool
     {
@@ -37,7 +37,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var materials = new List<object>();
 
@@ -90,28 +90,28 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(name))
-                    return ToolHelpers.ErrorResponse("name is required");
+                    return ResponseHelpers.ErrorResponse("name is required");
 
                 if (string.IsNullOrEmpty(slot))
-                    return ToolHelpers.ErrorResponse("slot is required. Valid slots: " + string.Join(", ", PbrSlotMap.Keys));
+                    return ResponseHelpers.ErrorResponse("slot is required. Valid slots: " + string.Join(", ", PbrSlotMap.Keys));
 
                 if (!PbrSlotMap.TryGetValue(slot, out var internalSlot))
                 {
-                    return ToolHelpers.ErrorResponse($"Unknown slot: '{slot}'. Valid slots: {string.Join(", ", PbrSlotMap.Keys)}");
+                    return ResponseHelpers.ErrorResponse($"Unknown slot: '{slot}'. Valid slots: {string.Join(", ", PbrSlotMap.Keys)}");
                 }
 
                 var renderMaterial = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
                     m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
                 if (renderMaterial == null)
-                    return ToolHelpers.ErrorResponse($"Material '{name}' not found. Use material_list to see available materials.");
+                    return ResponseHelpers.ErrorResponse($"Material '{name}' not found. Use material_list to see available materials.");
 
                 bool isRemove = string.IsNullOrEmpty(path);
 
                 if (!isRemove && !File.Exists(path))
-                    return ToolHelpers.ErrorResponse($"Texture file not found: {path}");
+                    return ResponseHelpers.ErrorResponse($"Texture file not found: {path}");
 
                 // Parse UV repeat
                 double repeatU = 1.0, repeatV = 1.0;
@@ -127,7 +127,7 @@ namespace Cordyceps.Tools.Unified
                     }
                     else
                     {
-                        return ToolHelpers.ErrorResponse($"Invalid repeat format: '{repeat}'. Expected 'u,v' (e.g., '4,4')");
+                        return ResponseHelpers.ErrorResponse($"Invalid repeat format: '{repeat}'. Expected 'u,v' (e.g., '4,4')");
                     }
                 }
 
@@ -159,7 +159,7 @@ namespace Cordyceps.Tools.Unified
                     if (bmtex == null)
                     {
                         renderMaterial.EndChange();
-                        return ToolHelpers.ErrorResponse("Failed to create bitmap texture");
+                        return ResponseHelpers.ErrorResponse("Failed to create bitmap texture");
                     }
 
                     bmtex.BeginChange(RenderContent.ChangeContexts.Program);
@@ -193,7 +193,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     try { renderMaterial.EndChange(); }
                     catch (Exception endEx) { DebugLog.Debug($"EndChange during texture-error cleanup failed: {endEx.Message}"); }
-                    return ToolHelpers.ErrorResponse($"Failed to set texture: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Failed to set texture: {ex.Message}");
                 }
             }));
         }
@@ -241,21 +241,21 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 if (string.IsNullOrEmpty(type))
-                    return ToolHelpers.ErrorResponse("type is required. Use action='material_library' to see types.");
+                    return ResponseHelpers.ErrorResponse("type is required. Use action='material_library' to see types.");
 
                 if (!BuiltInMaterialTypes.TryGetValue(type, out var typeGuid))
                 {
                     var availableTypes = string.Join(", ", BuiltInMaterialTypes.Keys);
-                    return ToolHelpers.ErrorResponse($"Unknown type: '{type}'. Available: {availableTypes}");
+                    return ResponseHelpers.ErrorResponse($"Unknown type: '{type}'. Available: {availableTypes}");
                 }
 
                 // Parsed before anything is looked up or created, so a color that does not parse
                 // is never read as "no color".
                 if (!ParseHelpers.TryParseOptionalColor(color, out var parsedColor, out var colorError))
-                    return ToolHelpers.ErrorResponse(colorError);
+                    return ResponseHelpers.ErrorResponse(colorError);
 
                 var materialName = !string.IsNullOrEmpty(name) ? name : $"{type} Material";
 
@@ -278,7 +278,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     var renderMaterial = RenderContentType.NewContentFromTypeId(typeGuid) as RenderMaterial;
                     if (renderMaterial == null)
-                        return ToolHelpers.ErrorResponse($"Failed to create material of type '{type}'");
+                        return ResponseHelpers.ErrorResponse($"Failed to create material of type '{type}'");
 
                     renderMaterial.BeginChange(RenderContent.ChangeContexts.Program);
                     renderMaterial.Name = materialName;
@@ -311,7 +311,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 catch (Exception ex)
                 {
-                    return ToolHelpers.ErrorResponse($"Failed to instantiate material: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Failed to instantiate material: {ex.Message}");
                 }
             }));
         }
@@ -322,14 +322,14 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                if (!ToolHelpers.TryParseColor(color, out var baseColor))
-                    return ToolHelpers.ErrorResponse($"Invalid color format: {color}");
+                if (!ParseHelpers.TryParseColor(color, out var baseColor))
+                    return ResponseHelpers.ErrorResponse($"Invalid color format: {color}");
 
                 // The message names the argument: this action takes two colors.
                 if (!ParseHelpers.TryParseOptionalColor(emission, out var emissionColor, out var emissionError))
-                    return ToolHelpers.ErrorResponse($"{emissionError} (emission)");
+                    return ResponseHelpers.ErrorResponse($"{emissionError} (emission)");
 
                 var existing = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
                     m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -413,7 +413,7 @@ namespace Cordyceps.Tools.Unified
                 if (renderMaterial == null)
                     renderMaterial = RenderMaterial.CreateBasicMaterial(basicMaterial, rhinoDoc);
                 if (renderMaterial == null)
-                    return ToolHelpers.ErrorResponse($"Failed to create render material '{name}'");
+                    return ResponseHelpers.ErrorResponse($"Failed to create render material '{name}'");
 
                 renderMaterial.Name = name;
                 rhinoDoc.RenderMaterials.Add(renderMaterial);
@@ -424,7 +424,7 @@ namespace Cordyceps.Tools.Unified
                     created = true,
                     id = renderMaterial.Id.ToString(),
                     name = renderMaterial.Name,
-                    color = ToolHelpers.ColorToHex(baseColor),
+                    color = ParseHelpers.ColorToHex(baseColor),
                     roughness,
                     metallic,
                     transparency,
@@ -443,10 +443,10 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                if (!ToolHelpers.TryParseGuidArray(objectIds, out var guids, out var parseError))
-                    return ToolHelpers.ErrorResponse(parseError);
+                if (!ParseHelpers.TryParseGuidArray(objectIds, out var guids, out var parseError))
+                    return ResponseHelpers.ErrorResponse(parseError);
 
                 RenderMaterial renderMaterial = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
                     m.Name.Equals(material, StringComparison.OrdinalIgnoreCase));
@@ -460,7 +460,7 @@ namespace Cordyceps.Tools.Unified
                     if (materialIndex < 0 && int.TryParse(material, out var idx) && idx >= 0 && idx < rhinoDoc.Materials.Count)
                         materialIndex = idx;
                     if (materialIndex < 0)
-                        return ToolHelpers.ErrorResponse($"Material '{material}' not found");
+                        return ResponseHelpers.ErrorResponse($"Material '{material}' not found");
                 }
 
                 var outcome = new BulkOutcome(BulkAction.MaterialApply);
@@ -493,7 +493,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var renderMaterial = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
                     m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -502,7 +502,7 @@ namespace Cordyceps.Tools.Unified
                 {
                     var deleted = rhinoDoc.RenderMaterials.Remove(renderMaterial);
                     if (!deleted)
-                        return ToolHelpers.ErrorResponse($"Failed to delete material '{name}' — it may be in use by objects or layers; unassign it first");
+                        return ResponseHelpers.ErrorResponse($"Failed to delete material '{name}' — it may be in use by objects or layers; unassign it first");
                     return JsonConvert.SerializeObject(new { success = true, name, deleted = true });
                 }
 
@@ -511,11 +511,11 @@ namespace Cordyceps.Tools.Unified
                 {
                     var deleted = rhinoDoc.Materials.DeleteAt(materialIndex);
                     if (!deleted)
-                        return ToolHelpers.ErrorResponse($"Failed to delete legacy material '{name}' — it may be in use by objects or layers; unassign it first");
+                        return ResponseHelpers.ErrorResponse($"Failed to delete legacy material '{name}' — it may be in use by objects or layers; unassign it first");
                     return JsonConvert.SerializeObject(new { success = true, name, deleted = true });
                 }
 
-                return ToolHelpers.ErrorResponse($"Material '{name}' not found");
+                return ResponseHelpers.ErrorResponse($"Material '{name}' not found");
             }));
         }
 
@@ -529,7 +529,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var environments = new List<object>();
 
@@ -544,7 +544,7 @@ namespace Cordyceps.Tools.Unified
                     };
 
                     if (simEnv != null)
-                        envInfo["backgroundColor"] = ToolHelpers.ColorToHex(simEnv.BackgroundColor);
+                        envInfo["backgroundColor"] = ParseHelpers.ColorToHex(simEnv.BackgroundColor);
 
                     environments.Add(envInfo);
                 }
@@ -564,7 +564,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var rs = rhinoDoc.RenderSettings;
 
@@ -591,7 +591,7 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 RenderEnvironment targetEnv = null;
 
@@ -605,7 +605,7 @@ namespace Cordyceps.Tools.Unified
                 if (targetEnv == null)
                 {
                     var available = string.Join(", ", rhinoDoc.RenderEnvironments.Select(e => e.Name));
-                    return ToolHelpers.ErrorResponse($"Environment '{environment}' not found. Available: {available}");
+                    return ResponseHelpers.ErrorResponse($"Environment '{environment}' not found. Available: {available}");
                 }
 
                 var rs = rhinoDoc.RenderSettings;
@@ -638,7 +638,7 @@ namespace Cordyceps.Tools.Unified
                         modified.AddRange(new[] { "background", "lighting", "reflection" });
                         break;
                     default:
-                        return ToolHelpers.ErrorResponse($"Invalid usage: {usage}. Use 'background', 'lighting', 'reflection', or 'all'");
+                        return ResponseHelpers.ErrorResponse($"Invalid usage: {usage}. Use 'background', 'lighting', 'reflection', or 'all'");
                 }
 
                 rhinoDoc.Views.Redraw();
@@ -659,10 +659,10 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                if (!ToolHelpers.TryParseColor(color, out var bgColor))
-                    return ToolHelpers.ErrorResponse($"Invalid color format: {color}");
+                if (!ParseHelpers.TryParseColor(color, out var bgColor))
+                    return ResponseHelpers.ErrorResponse($"Invalid color format: {color}");
 
                 var existing = rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
                     e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -683,7 +683,7 @@ namespace Cordyceps.Tools.Unified
 
                 var renderEnv = RenderEnvironment.NewBasicEnvironment(simEnv, rhinoDoc);
                 if (renderEnv == null)
-                    return ToolHelpers.ErrorResponse("Failed to create environment");
+                    return ResponseHelpers.ErrorResponse("Failed to create environment");
 
                 renderEnv.Name = name;
                 rhinoDoc.RenderEnvironments.Add(renderEnv);
@@ -694,7 +694,7 @@ namespace Cordyceps.Tools.Unified
                     created = true,
                     id = renderEnv.Id.ToString(),
                     name = renderEnv.Name,
-                    color = ToolHelpers.ColorToHex(bgColor)
+                    color = ParseHelpers.ColorToHex(bgColor)
                 });
             }));
         }
@@ -705,18 +705,18 @@ namespace Cordyceps.Tools.Unified
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
-                    return ToolHelpers.ErrorResponse("No active Rhino document");
+                    return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 var env = rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
                     e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
                 if (env == null)
-                    return ToolHelpers.ErrorResponse($"Environment '{name}' not found");
+                    return ResponseHelpers.ErrorResponse($"Environment '{name}' not found");
 
                 var envId = env.Id.ToString();
                 var deleted = rhinoDoc.RenderEnvironments.Remove(env);
                 if (!deleted)
-                    return ToolHelpers.ErrorResponse($"Failed to delete environment '{name}' — it may be in use (e.g. assigned as background, skylight, or reflection environment)");
+                    return ResponseHelpers.ErrorResponse($"Failed to delete environment '{name}' — it may be in use (e.g. assigned as background, skylight, or reflection environment)");
 
                 return JsonConvert.SerializeObject(new { success = true, name, id = envId, deleted = true });
             }));

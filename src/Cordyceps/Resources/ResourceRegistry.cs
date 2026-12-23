@@ -91,7 +91,7 @@ namespace Cordyceps.Resources
 
             RegisterEmbeddedResource("gh://docs/common-errors", "Knowledge.CommonErrorsGuide.md",
                 "Common Errors and Solutions",
-                "Quick reference for resolving frequent issues: component not found, connection failed, data tree mismatch, solver errors, and more");
+                "Quick reference for resolving frequent issues: every error code and what to do, unknown names, refused wires, data tree mismatches, solver errors, and more");
 
             // Pattern resources
             RegisterEmbeddedResource("gh://patterns/linear-array", "Knowledge.Patterns.LinearArray.md",

@@ -282,6 +282,15 @@ namespace Cordyceps.Core.Canvas
             }
 
             var pivot = parts.Read(NodePart.Position, () => obj.Attributes.Pivot, PointF.Empty);
+            // No listing prints it. When it cannot be told, the answer is the one that never lets a
+            // nickname select what a call removes, and the node says it was assumed.
+            var defaultUnread = false;
+            var isDefault = NodeRead.Try(() => IsDefaultNickName(obj, defaults), ex =>
+            {
+                KeptBy(obj, failures)(ex);
+                defaultUnread = true;
+                return true;
+            });
             return new CanvasNode
             {
                 Id = obj.InstanceGuid,
@@ -300,13 +309,8 @@ namespace Cordyceps.Core.Canvas
                 TypeName = parts.Read(NodePart.Name, () => obj.Name, null) ?? string.Empty,
                 NickName = nick,
                 NickNameUnread = parts.Unread.ContainsKey(NodePart.NickName),
-                // No listing prints it. When it cannot be told, the answer is the one that never lets a
-                // nickname select what a call removes.
-                IsDefaultNickName = NodeRead.Try(() => IsDefaultNickName(obj, defaults), ex =>
-                {
-                    KeptBy(obj, failures)(ex);
-                    return true;
-                }),
+                IsDefaultNickName = isDefault,
+                DefaultNickNameUnread = defaultUnread,
                 Inputs = inputs,
                 Outputs = outputs,
                 Unread = parts.Unread,

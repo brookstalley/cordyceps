@@ -75,9 +75,9 @@ Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
 
 ## Status
 
-- [ ] Chunk 01: validate every layer input before the first mutation
-- [ ] Chunk 02: light_set says why no light changed
-- [ ] Chunk 03: list the objects Rhino refused
+- [x] Chunk 01: validate every layer input before the first mutation
+- [x] Chunk 02: light_set says why no light changed
+- [x] Chunk 03: list the objects Rhino refused
 
 ### Chunk 01: validate every layer input before the first mutation
 

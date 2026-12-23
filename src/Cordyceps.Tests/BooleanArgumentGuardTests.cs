@@ -21,7 +21,7 @@ public class BooleanArgumentGuardTests
     /// <summary>A required argument: <c>TryParseBool(name, …)</c>.</summary>
     private static readonly Regex Parsed = new(@"\bTryParseBool\(\s*(?<argument>\w+)\s*,", RegexOptions.Compiled);
     private static readonly Regex ParsedOrRefused = new(
-        @"!ToolHelpers\.TryParseBool\(\s*(?<argument>\w+)\s*,[^\n]*\)\)\s*return ToolHelpers\.ErrorResponse\(BoolArguments\.Unreadable\(""\k<argument>"", \k<argument>\)\);",
+        @"!ParseHelpers\.TryParseBool\(\s*(?<argument>\w+)\s*,[^\n]*\)\)\s*return ResponseHelpers\.ErrorResponse\(BoolArguments\.Unreadable\(""\k<argument>"", \k<argument>\)\);",
         RegexOptions.Compiled);
 
     private static readonly Regex OtherReads = new(
@@ -46,7 +46,7 @@ public class BooleanArgumentGuardTests
             {
                 var (reader, name) = (read.Groups["reader"].Value, read.Groups["name"].Value);
                 Assert.True(name == read.Groups["argument"].Value, $"{file} reports '{read.Groups["argument"].Value}' as '{name}'.");
-                var refusal = source.IndexOf($"return ToolHelpers.ErrorResponse({reader}.Error);", read.Index, StringComparison.Ordinal);
+                var refusal = source.IndexOf($"return ResponseHelpers.ErrorResponse({reader}.Error);", read.Index, StringComparison.Ordinal);
                 Assert.True(refusal >= 0 && refusal < dispatch, $"{file} runs the action before it refuses an unreadable '{name}'.");
             }
         }
@@ -98,16 +98,8 @@ public class BooleanArgumentGuardTests
     }
 
     private static List<(string File, string Source)> ToolSources() =>
-        Directory.EnumerateFiles(Path.Combine(RepoRoot(), "src", "Cordyceps", "Tools"), "*.cs", SearchOption.AllDirectories)
+        Directory.EnumerateFiles(Path.Combine(ToolSource.RepoRoot(), "src", "Cordyceps", "Tools"), "*.cs", SearchOption.AllDirectories)
             .OrderBy(path => path, StringComparer.Ordinal)
             .Select(path => (Path.GetFileName(path), Regex.Replace(File.ReadAllText(path), @"(?<!:)//.*", "")))
             .ToList();
-
-    private static string RepoRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "src", "Cordyceps", "Cordyceps.csproj")))
-                return dir.FullName;
-        throw new InvalidOperationException($"No src/Cordyceps/Cordyceps.csproj above {AppContext.BaseDirectory}: this test reads the plugin's source.");
-    }
 }

@@ -9,10 +9,10 @@ using Grasshopper;
 using Grasshopper.Kernel;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified wire tool - connection operations (connect, disconnect, list, validate, clear)
+    /// Wire tool - connection operations (connect, disconnect, list, validate, clear)
     /// </summary>
     [McpServerToolType]
     public class GhWireTool
@@ -137,7 +137,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 List<ConnectionEntry> connectionList;
                 if (!string.IsNullOrEmpty(connections))
@@ -145,7 +145,7 @@ namespace Cordyceps.Tools.Unified
                     // Names stay text (a nickname can look like a date); see Core/BulkEntries.
                     // The JSON literal null, or anything but an array, is a malformed call.
                     if (!BulkEntries.TryParseConnections(connections, out connectionList, out var parseError))
-                        return ToolHelpers.ErrorResponse(parseError);
+                        return ResponseHelpers.ErrorResponse(parseError);
                 }
                 else if (!string.IsNullOrEmpty(sourceId) && !string.IsNullOrEmpty(targetId))
                 {
@@ -153,7 +153,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 else
                 {
-                    return ToolHelpers.ErrorResponse("Provide sourceId+targetId for single, or connections array for bulk");
+                    return ResponseHelpers.ErrorResponse("Provide sourceId+targetId for single, or connections array for bulk");
                 }
 
                 // Pass 1: judge every connection against one lookup, before the first wire is added.
@@ -215,22 +215,22 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var lookup = new ObjectLookup(doc);
                 if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, ResolveIntent.Destructive, out var srcObj, out var srcError))
-                    return ToolHelpers.ErrorResponse(InSource(srcError));
+                    return ResponseHelpers.ErrorResponse(InSource(srcError));
 
                 if (!ToolHelpers.TryGetUnprotectedComponent(lookup, targetId, ResolveIntent.Destructive, out var tgtObj, out var tgtError))
-                    return ToolHelpers.ErrorResponse(InTarget(tgtError));
+                    return ResponseHelpers.ErrorResponse(InTarget(tgtError));
 
                 var sourceOutput = GetOutputParameter(srcObj, sourceParam, "sourceParam", out var sourceParamError);
                 if (sourceOutput == null)
-                    return ToolHelpers.ErrorResponse($"Source: {sourceParamError}");
+                    return ResponseHelpers.ErrorResponse($"Source: {sourceParamError}");
 
                 var targetInput = GetInputParameter(tgtObj, targetParam, "targetParam", out var targetParamError);
                 if (targetInput == null)
-                    return ToolHelpers.ErrorResponse($"Target: {targetParamError}");
+                    return ResponseHelpers.ErrorResponse($"Target: {targetParamError}");
 
                 // Verify the wire actually exists before RemoveSource — otherwise report the
                 // input's current sources so the caller can correct itself instead of getting
@@ -277,7 +277,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // The filter resolves like any object id: an id that names nothing is an error,
                 // never an empty list that reads as "no wires".
@@ -285,7 +285,7 @@ namespace Cordyceps.Tools.Unified
                 if (!string.IsNullOrEmpty(componentId))
                 {
                     if (!ToolHelpers.TryGetUnprotectedComponent(new ObjectLookup(doc), componentId, out var filterObj, out var filterError))
-                        return ToolHelpers.ErrorResponse(filterError);
+                        return ResponseHelpers.ErrorResponse(filterError);
                     filterGuid = filterObj.InstanceGuid;
                 }
 
@@ -298,14 +298,14 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, ResolveIntent.Destructive, out var doc, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 IEnumerable<IGH_Param> inputs = component is IGH_Component comp
                     ? comp.Params.Input
                     : component is IGH_Param param ? new[] { param } : null;
 
                 if (inputs == null)
-                    return ToolHelpers.ErrorResponse("Component has no inputs");
+                    return ResponseHelpers.ErrorResponse("Component has no inputs");
 
                 // Only inputs that have sources are recorded and cleared, so a component with nothing
                 // wired yields no undo record and no solve.
@@ -343,7 +343,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 var lookup = new ObjectLookup(doc);
 
@@ -351,9 +351,9 @@ namespace Cordyceps.Tools.Unified
                 if (string.IsNullOrEmpty(targetId))
                 {
                     if (!ToolHelpers.TryGetUnprotectedComponent(lookup, sourceId, out var srcObj, out var srcError))
-                        return ToolHelpers.ErrorResponse(InSource(srcError));
+                        return ResponseHelpers.ErrorResponse(InSource(srcError));
                     if (MissingPlugin.IsPlaceholder(srcObj))
-                        return ToolHelpers.ErrorResponse($"Source: {WireRefusal.IsPlaceholder(sourceId, srcObj.Name)}");
+                        return ResponseHelpers.ErrorResponse($"Source: {WireRefusal.IsPlaceholder(sourceId, srcObj.Name)}");
 
                     return JsonConvert.SerializeObject(new
                     {

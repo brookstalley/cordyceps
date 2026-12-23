@@ -75,11 +75,11 @@ Critic mode: one `cumulative` review at the end (the last chunk is `cumulative-f
 
 ## Status
 
-- [ ] Chunk 01: Stream Filter names the built-in
-- [ ] Chunk 02: python creates the Python 3 Script component
-- [ ] Chunk 03: one port plan for set and configure
-- [ ] Chunk 04: script info reports optional and modifiers
-- [ ] Chunk 05: warn when RunScript is never called
+- [x] Chunk 01: Stream Filter names the built-in
+- [x] Chunk 02: python creates the Python 3 Script component
+- [x] Chunk 03: one port plan for set and configure
+- [x] Chunk 04: script info reports optional and modifiers
+- [x] Chunk 05: warn when RunScript is never called
 
 ### Chunk 01: Stream Filter names the built-in
 

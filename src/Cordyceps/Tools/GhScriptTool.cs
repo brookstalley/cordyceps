@@ -12,10 +12,10 @@ using Grasshopper.Kernel.Parameters;
 using Microsoft.CSharp.RuntimeBinder;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
-    /// Unified script tool - script component operations (get, set, configure, info)
+    /// Script tool - script component operations (get, set, configure, info)
     /// </summary>
     [McpServerToolType]
     public class GhScriptTool
@@ -165,7 +165,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponent(_context, id, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 string source = ScriptComponents.ReadSource(component);
                 if (source == null)
@@ -207,7 +207,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (!ScriptComponents.IsScriptComponent(component))
                 {
@@ -226,7 +226,7 @@ namespace Cordyceps.Tools.Unified
                 var finalSource = PreserveLanguageDirective(component, code);
                 var plan = ScriptPortPlan.ForSource(ReadPorts(component), finalSource);
                 if (!ToolHelpers.TryConfirmPortRemoval(doc, id, component, plan.Removal, out var refusal))
-                    return ToolHelpers.ErrorResponse(refusal);
+                    return ResponseHelpers.ErrorResponse(refusal);
 
                 // The same source, with ports the sync would leave as they are, changes nothing in
                 // the document: no edit opens, so no undo step is pushed. The program is still
@@ -329,10 +329,10 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (!(component is IGH_Component ghComponent))
-                    return ToolHelpers.ErrorResponse("Not an IGH_Component");
+                    return ResponseHelpers.ErrorResponse("Not an IGH_Component");
 
                 // configure treats output 0 as a script's built-in 'out' and rebuilds a program, so
                 // on any other component it would misplace ports; zoomable is the path for those.
@@ -351,9 +351,9 @@ namespace Cordyceps.Tools.Unified
                 // Malformed JSON is a hard error BEFORE any mutation — it must never be read as
                 // "empty array", which would wipe that side's params and wires under success:true.
                 if (!ScriptParamDefs.TryParse(inputs, out var inputDefs, out var inputsError))
-                    return ToolHelpers.ErrorResponse($"Invalid inputs JSON: {inputsError}");
+                    return ResponseHelpers.ErrorResponse($"Invalid inputs JSON: {inputsError}");
                 if (!ScriptParamDefs.TryParse(outputs, out var outputDefs, out var outputsError))
-                    return ToolHelpers.ErrorResponse($"Invalid outputs JSON: {outputsError}");
+                    return ResponseHelpers.ErrorResponse($"Invalid outputs JSON: {outputsError}");
 
                 // Everything below reads this one plan: the refusals, the no-change answer, the edit
                 // and the reply. Empty code counts as no code.
@@ -369,7 +369,7 @@ namespace Cordyceps.Tools.Unified
                 // A configure that drops or renames an existing port cuts its wires, so it is decided
                 // here, before the first mutation.
                 if (!ToolHelpers.TryConfirmPortRemoval(doc, id, component, plan.Removal, out var refusal))
-                    return ToolHelpers.ErrorResponse(refusal);
+                    return ResponseHelpers.ErrorResponse(refusal);
 
                 // A configure whose code is already stored and whose ports already have the names
                 // and access it asks for changes nothing: no edit opens, so no undo step is pushed.
@@ -563,10 +563,10 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponent(_context, id, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (!(component is IGH_Component ghComponent))
-                    return ToolHelpers.ErrorResponse("Not a component");
+                    return ResponseHelpers.ErrorResponse("Not a component");
 
                 string source = ScriptComponents.ReadSource(component);
 

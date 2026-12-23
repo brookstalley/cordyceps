@@ -7,8 +7,8 @@ using Xunit;
 namespace Cordyceps.Tests;
 
 /// <summary>
-/// Tests for <see cref="ParseHelpers"/> — the host-free wire-format parsing extracted from
-/// ToolHelpers (which keeps thin forwarders, so these tests cover the tool-facing behavior).
+/// Tests for <see cref="ParseHelpers"/> — the host-free wire-format parsing every tool calls
+/// directly, so these tests cover the tool-facing behavior.
 /// </summary>
 public class ParseHelpersGuidTests
 {

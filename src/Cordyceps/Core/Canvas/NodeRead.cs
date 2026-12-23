@@ -26,13 +26,16 @@ namespace Cordyceps.Core.Canvas
             bool keepUnreadable, Action<Exception> onKept = null, Func<bool> isDefaultNickName = null) =>
             Try(read, ex =>
             {
-                bool nickNameUnread = false;
+                bool nickNameUnread = false, defaultUnread = false;
                 var nick = Try(nickName, _ => { nickNameUnread = true; return string.Empty; }) ?? string.Empty;
                 var error = MessageOf(ex);
                 if (!keepUnreadable)
                     throw new InvalidOperationException($"Could not read canvas object '{nick}' ({id}): {error}", ex);
 
                 onKept?.Invoke(ex);
+                // When it cannot be told, nobody can say the name was chosen, so it is treated as
+                // the default: such a name never selects what a call removes.
+                var isDefault = isDefaultNickName != null && Try(isDefaultNickName, _ => { defaultUnread = true; return true; });
                 return new CanvasNode
                 {
                     Id = id,
@@ -40,9 +43,8 @@ namespace Cordyceps.Core.Canvas
                     TypeName = OrEmpty(typeName),
                     NickName = nick,
                     NickNameUnread = nickNameUnread,
-                    // When it cannot be told, nobody can say the name was chosen, so it is treated as
-                    // the default: such a name never selects what a call removes.
-                    IsDefaultNickName = isDefaultNickName != null && Try(isDefaultNickName, _ => true),
+                    IsDefaultNickName = isDefault,
+                    DefaultNickNameUnread = defaultUnread,
                     Category = OrEmpty(category),
                     HasSolveState = hasSolveState,
                     ReadError = error

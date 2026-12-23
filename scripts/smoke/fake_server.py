@@ -1,7 +1,7 @@
 """An in-process stand-in for the bridge, so the harness can be tested without Rhino.
 
 It keeps a small canvas and answers in the shapes and words of the tool code under
-src/Cordyceps/Tools/Unified. It proves the harness, never the product: a check that passes here has
+src/Cordyceps/Tools. It proves the harness, never the product: a check that passes here has
 only been shown to ask well-formed questions and to read the answers it expects.
 
 Two things come from the source instead of being copied: each tool's argument names and its action
@@ -18,7 +18,7 @@ import threading
 import time
 import uuid
 
-TOOLS = pathlib.Path(__file__).resolve().parents[2] / "src" / "Cordyceps" / "Tools" / "Unified"
+TOOLS = pathlib.Path(__file__).resolve().parents[2] / "src" / "Cordyceps" / "Tools"
 
 
 def read_contract():

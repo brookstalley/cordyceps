@@ -5,7 +5,7 @@ using Cordyceps.Core.Edits;
 using Grasshopper.Kernel;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     public partial class GhCanvasTool
     {
@@ -15,15 +15,15 @@ namespace Cordyceps.Tools.Unified
         {
             var indexError = WholeArguments.PortIndex(index);
             if (indexError != null)
-                return ToolHelpers.ErrorResponse(indexError);
+                return ResponseHelpers.ErrorResponse(indexError);
 
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (!(component is IGH_Component ghComponent))
-                    return ToolHelpers.ErrorResponse("Component does not support parameters");
+                    return ResponseHelpers.ErrorResponse("Component does not support parameters");
 
                 if (!(component is IGH_VariableParameterComponent varParamComp))
                 {
@@ -43,7 +43,7 @@ namespace Cordyceps.Tools.Unified
                     if (side.Equals("output", StringComparison.OrdinalIgnoreCase))
                         paramSide = GH_ParameterSide.Output;
                     else if (!side.Equals("input", StringComparison.OrdinalIgnoreCase))
-                        return ToolHelpers.ErrorResponse($"Invalid side: {side}. Use 'input' or 'output'");
+                        return ResponseHelpers.ErrorResponse($"Invalid side: {side}. Use 'input' or 'output'");
                 }
 
                 // Default operation to add
@@ -69,18 +69,18 @@ namespace Cordyceps.Tools.Unified
 
                         case "set_count":
                             if (count < 0)
-                                return ToolHelpers.ErrorResponse("'count' parameter required for set_count operation");
+                                return ResponseHelpers.ErrorResponse("'count' parameter required for set_count operation");
                             reply = PrepareSetCount(ghComponent, varParamComp, paramSide, count, doc, id, out apply);
                             break;
 
                         default:
-                            return ToolHelpers.ErrorResponse($"Invalid operation: {operation}. Use 'add', 'remove', or 'set_count'");
+                            return ResponseHelpers.ErrorResponse($"Invalid operation: {operation}. Use 'add', 'remove', or 'set_count'");
                     }
                 }
                 catch (Exception ex) // prawduct:allow prawduct/broad-except -- validation only: a third-party component's Can*Parameter may throw anything, and nothing has changed yet
                 {
                     Core.DebugLog.Error($"gh_canvas zoomable failed: {ex.Message}");
-                    return ToolHelpers.ErrorResponse($"Failed to manage zoomable parameters: {ex.Message}");
+                    return ResponseHelpers.ErrorResponse($"Failed to manage zoomable parameters: {ex.Message}");
                 }
 
                 if (apply == null)
@@ -188,7 +188,7 @@ namespace Cordyceps.Tools.Unified
             var removal = PortRemoval.ForRemove(PortNames(paramList), side == GH_ParameterSide.Input, removeIndex,
                 i => varParamComp.CanRemoveParameter(side, i));
             if (!ToolHelpers.TryConfirmPortRemoval(doc, id, ghComponent, removal, out var refusal))
-                return ToolHelpers.ErrorResponse(refusal);
+                return ResponseHelpers.ErrorResponse(refusal);
 
             apply = tx =>
             {
@@ -233,7 +233,7 @@ namespace Cordyceps.Tools.Unified
 
             if (targetCount < 0)
             {
-                return ToolHelpers.ErrorResponse("Target count must be non-negative");
+                return ResponseHelpers.ErrorResponse("Target count must be non-negative");
             }
 
             if (targetCount == currentCount)
@@ -258,7 +258,7 @@ namespace Cordyceps.Tools.Unified
             var removal = PortRemoval.ForSetCount(PortNames(paramList), side == GH_ParameterSide.Input, targetCount,
                 i => varParamComp.CanRemoveParameter(side, i));
             if (!ToolHelpers.TryConfirmPortRemoval(doc, id, ghComponent, removal, out var refusal))
-                return ToolHelpers.ErrorResponse(refusal);
+                return ResponseHelpers.ErrorResponse(refusal);
 
             apply = tx =>
             {

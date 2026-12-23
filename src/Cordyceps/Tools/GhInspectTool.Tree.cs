@@ -10,7 +10,7 @@ using Grasshopper.Kernel;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     /// <summary>
     /// gh_inspect(action='tree'): branch paths and item counts for outputs or inputs, read from the
@@ -32,7 +32,7 @@ namespace Cordyceps.Tools.Unified
         private string ActionTree(string id, string ids, string param, string side, int limit)
         {
             if (!TreeRequestParser.TryParse(id, ids, param, side, limit, out var request, out var parseError))
-                return ToolHelpers.ErrorResponse(parseError);
+                return ResponseHelpers.ErrorResponse(parseError);
 
             // Reading volatile data needs the UI thread; answer at once if it is blocked.
             var liveness = SolverState.Shared.Derive();
@@ -42,7 +42,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var docError))
-                    return ToolHelpers.ErrorResponse(docError);
+                    return ResponseHelpers.ErrorResponse(docError);
 
                 // Resolve every target first; nothing is read until all of them have been looked at.
                 // One lookup for the call, so names cost one snapshot however many targets there are.

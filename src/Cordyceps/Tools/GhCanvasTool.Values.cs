@@ -8,7 +8,7 @@ using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
 using Newtonsoft.Json;
 
-namespace Cordyceps.Tools.Unified
+namespace Cordyceps.Tools
 {
     public partial class GhCanvasTool
     {
@@ -19,7 +19,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponent(_context, id, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 object currentValue = null;
                 string valueType = "unknown";
@@ -75,14 +75,14 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var lookupError))
-                    return ToolHelpers.ErrorResponse(lookupError);
+                    return ResponseHelpers.ErrorResponse(lookupError);
 
                 // The change is validated in full before the edit opens, so a refused value never
                 // reaches it. A value equal to the current one changes nothing and records nothing,
                 // so the call pushes no undo step.
                 if (!GhControl.TryFor(component, out var control, out var error)
                     || !ControlChange.TryPlan(control, value, out var change, out error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 // Recording a generic change expires the control, so it recomputes at commit.
                 return _context.Edit(doc, EditReplies.RecordName("gh_canvas", "set"), tx =>
@@ -99,7 +99,7 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponentWithDoc(_context, id, out var doc, out var component, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 if (component is GH_NumberSlider slider)
                 {
@@ -114,7 +114,7 @@ namespace Cordyceps.Tools.Unified
                     var plan = SliderConfig.Plan(min, max, value, decimals,
                         slider.Slider.Minimum, slider.Slider.Maximum);
                     if (plan.Error != null)
-                        return ToolHelpers.ErrorResponse(plan.Error);
+                        return ResponseHelpers.ErrorResponse(plan.Error);
 
                     // When nothing asked for would change, the call records nothing and pushes no undo step.
                     bool changes = GhControl.WouldChange(slider, plan);
@@ -152,12 +152,12 @@ namespace Cordyceps.Tools.Unified
                         return unusable.ToString(Formatting.None);
 
                     if (string.IsNullOrEmpty(items))
-                        return ToolHelpers.ErrorResponse("Configuring a value list needs 'items', e.g. items='[{\"name\":\"A\",\"value\":\"1\"}]'");
+                        return ResponseHelpers.ErrorResponse("Configuring a value list needs 'items', e.g. items='[{\"name\":\"A\",\"value\":\"1\"}]'");
 
                     // Every item is checked before the list is touched: replacing the items is
                     // clear-then-add, and a bad item found partway would leave the list empty.
                     if (!ValueListItems.TryParse(items, out var specs, out var itemsError))
-                        return ToolHelpers.ErrorResponse(itemsError);
+                        return ResponseHelpers.ErrorResponse(itemsError);
 
                     // The selection survives the replace by name where its item still exists. The
                     // flags are read straight from the items: SelectedItems selects item 0 itself
@@ -204,7 +204,7 @@ namespace Cordyceps.Tools.Unified
                 }
                 else
                 {
-                    return ToolHelpers.ErrorResponse($"Cannot configure {component.GetType().Name}. Use config for sliders and value lists.");
+                    return ResponseHelpers.ErrorResponse($"Cannot configure {component.GetType().Name}. Use config for sliders and value lists.");
                 }
             });
         }
@@ -214,10 +214,10 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 List<string> idList = BuildIdList(id, ids, out var idsError);
-                if (idList == null) return ToolHelpers.ErrorResponse(idsError);
+                if (idList == null) return ResponseHelpers.ErrorResponse(idsError);
 
                 // Per-id results (mirrors ActionDelete): unresolvable ids and components that
                 // don't support preview are reported as failures, not silently skipped.
@@ -265,10 +265,10 @@ namespace Cordyceps.Tools.Unified
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
-                    return ToolHelpers.ErrorResponse(error);
+                    return ResponseHelpers.ErrorResponse(error);
 
                 List<string> idList = BuildIdList(id, ids, out var idsError);
-                if (idList == null) return ToolHelpers.ErrorResponse(idsError);
+                if (idList == null) return ResponseHelpers.ErrorResponse(idsError);
 
                 // Per-id results (mirrors ActionDelete): unresolvable ids and components that
                 // can't be enabled/disabled are reported as failures, not silently skipped.

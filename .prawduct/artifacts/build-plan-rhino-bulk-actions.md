@@ -45,9 +45,9 @@ Critic mode: one `cumulative` review at the end; Chunk 03 is `cumulative-final`.
 
 ## Status
 
-- [ ] Chunk 01: refuse a bad material color before creating
-- [ ] Chunk 02: one layer lookup
-- [ ] Chunk 03: one bulk-outcome helper
+- [x] Chunk 01: refuse a bad material color before creating
+- [x] Chunk 02: one layer lookup
+- [x] Chunk 03: one bulk-outcome helper
 
 ### Chunk 01: refuse a bad material color before creating
 

@@ -121,7 +121,7 @@ namespace Cordyceps.Tests
             Assert.Equal(2, store.Count);
             Assert.True(store.TryGet(DocA, "v", out var a));
             Assert.True(store.TryGet(DocB, "v", out var b));
-            Assert.Equal(1, a.Length);
+            Assert.Single(a);
             Assert.Equal(2, b.Length);
         }
 

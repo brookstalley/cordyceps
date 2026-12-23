@@ -16,7 +16,7 @@ namespace Cordyceps.Tests
             return $"{action}/{sourceId}/{color}/{count}";
         }
 
-        public static void AllOptional(string a = "x") { }
+        private static void AllOptional(string a = "x") { }
 
         private static MethodInfo M => typeof(ToolArgumentBinderTests).GetMethod(nameof(Sample));
         private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
@@ -117,14 +117,14 @@ namespace Cordyceps.Tests
         [InlineData("{}")]
         public void NullOrEmptyArguments_Valid(string json)
         {
-            var m = typeof(ToolArgumentBinderTests).GetMethod(nameof(AllOptional));
+            var m = typeof(ToolArgumentBinderTests).GetMethod(nameof(AllOptional), BindingFlags.NonPublic | BindingFlags.Static);
             Assert.Equal("x", ToolArgumentBinder.Bind(m, J(json))[0]);
         }
 
         [Fact]
         public void AbsentArguments_Valid()
         {
-            var m = typeof(ToolArgumentBinderTests).GetMethod(nameof(AllOptional));
+            var m = typeof(ToolArgumentBinderTests).GetMethod(nameof(AllOptional), BindingFlags.NonPublic | BindingFlags.Static);
             Assert.Equal("x", ToolArgumentBinder.Bind(m, default)[0]);
         }
 

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using Cordyceps.Core.Batch;
 using Cordyceps.Core.Canvas;
@@ -37,23 +36,6 @@ namespace Cordyceps.Core
             doc = null;
             error = DocumentRefusal.NoDocument;
             return false;
-        }
-
-        #endregion
-
-        #region GUID Parsing
-
-        /// <summary>
-        /// Try to parse a string as a GUID. Forwards to <see cref="ParseHelpers.TryParseGuid"/>
-        /// (host-free, unit-tested there).
-        /// </summary>
-        /// <param name="id">The string to parse</param>
-        /// <param name="guid">Output: the parsed GUID if successful</param>
-        /// <param name="error">Output: error message if failed</param>
-        /// <returns>True if parsing succeeded, false otherwise</returns>
-        public static bool TryParseGuid(string id, out Guid guid, out string error)
-        {
-            return ParseHelpers.TryParseGuid(id, out guid, out error);
         }
 
         #endregion
@@ -416,7 +398,7 @@ namespace Cordyceps.Core
             target = Guid.Empty;
             error = null;
 
-            if (TryParseGuid(id, out var guid, out _))
+            if (ParseHelpers.TryParseGuid(id, out var guid, out _))
             {
                 // Check if protected BEFORE checking if it exists
                 if (lookup.Infrastructure.Contains(guid))
@@ -563,49 +545,6 @@ namespace Cordyceps.Core
                    name == "Value List" ||
                    typeName == "GH_NumberSlider" ||
                    typeName == "GH_ValueList";
-        }
-
-        #endregion
-
-        #region JSON Response Helpers
-
-        // Forwarders to ResponseHelpers (host-free, unit-tested there).
-
-        /// <summary>
-        /// Create a success JSON response with optional data.
-        /// </summary>
-        /// <param name="data">Anonymous object with response data (should include success=true)</param>
-        /// <returns>JSON string</returns>
-        public static string SuccessResponse(object data)
-        {
-            return ResponseHelpers.SuccessResponse(data);
-        }
-
-        /// <summary>
-        /// Create an error JSON response.
-        /// </summary>
-        /// <param name="message">Error message</param>
-        /// <returns>JSON string with success=false and error message</returns>
-        public static string ErrorResponse(string message)
-        {
-            return ResponseHelpers.ErrorResponse(message);
-        }
-
-        /// <summary>
-        /// The error reply for a call that has no object to act on, with <c>code</c> and
-        /// <c>candidates</c> when a name was refused.
-        /// </summary>
-        public static string ErrorResponse(LookupError error)
-        {
-            return ResponseHelpers.ErrorResponse(error);
-        }
-
-        /// <summary>
-        /// Create a simple success response with just success=true.
-        /// </summary>
-        public static string SimpleSuccess()
-        {
-            return ResponseHelpers.SimpleSuccess();
         }
 
         #endregion
@@ -882,50 +821,6 @@ namespace Cordyceps.Core
 
         #endregion
 
-        #region JSON Deserialization Helpers
-
-        // Forwarders to ParseHelpers (host-free, unit-tested there).
-
-        /// <summary>
-        /// Try to deserialize a JSON string to a list with null checking.
-        /// </summary>
-        /// <typeparam name="T">Element type</typeparam>
-        /// <param name="json">JSON string to parse</param>
-        /// <param name="result">Output: the parsed list if successful</param>
-        /// <param name="error">Output: error message if failed</param>
-        /// <returns>True if deserialization succeeded and result is not null, false otherwise</returns>
-        public static bool TryDeserializeList<T>(string json, out List<T> result, out string error)
-        {
-            return ParseHelpers.TryDeserializeList(json, out result, out error);
-        }
-
-        /// <summary>
-        /// Try to deserialize a JSON string to an array with null checking.
-        /// </summary>
-        /// <typeparam name="T">Element type</typeparam>
-        /// <param name="json">JSON string to parse</param>
-        /// <param name="result">Output: the parsed array if successful</param>
-        /// <param name="error">Output: error message if failed</param>
-        /// <returns>True if deserialization succeeded and result is not null, false otherwise</returns>
-        public static bool TryDeserializeArray<T>(string json, out T[] result, out string error)
-        {
-            return ParseHelpers.TryDeserializeArray(json, out result, out error);
-        }
-
-        /// <summary>
-        /// Try to parse a JSON array of GUIDs.
-        /// </summary>
-        /// <param name="json">JSON array of GUID strings</param>
-        /// <param name="guids">Output: list of parsed GUIDs if successful</param>
-        /// <param name="error">Output: error message if failed</param>
-        /// <returns>True if all GUIDs parsed successfully, false otherwise</returns>
-        public static bool TryParseGuidArray(string json, out List<Guid> guids, out string error)
-        {
-            return ParseHelpers.TryParseGuidArray(json, out guids, out error);
-        }
-
-        #endregion
-
         #region Rhino Document Helpers
 
         /// <summary>
@@ -948,49 +843,18 @@ namespace Cordyceps.Core
 
         #endregion
 
-        #region Color Utilities
+        #region Rhino-typed Parsing
 
-        // ColorToHex(Color), TryParseColor, and TryParseBool forward to
-        // ParseHelpers (host-free, unit-tested there).
-
-        /// <summary>
-        /// Convert a System.Drawing.Color to hex string (#RRGGBB format).
-        /// </summary>
-        public static string ColorToHex(Color color)
-        {
-            return ParseHelpers.ColorToHex(color);
-        }
+        // The host-free parsers and formatters (GUIDs, JSON lists, colors, booleans, replies) are
+        // ParseHelpers and ResponseHelpers; what is here converts to or from a Rhino type.
 
         /// <summary>
-        /// Convert a Rhino Color4f to hex string (#RRGGBB format).
+        /// Convert a Rhino Color4f to hex string (#RRGGBB format). A System.Drawing.Color is
+        /// <see cref="ParseHelpers.ColorToHex"/>.
         /// </summary>
         public static string ColorToHex(Color4f color)
         {
             return $"#{(int)(color.R * 255):X2}{(int)(color.G * 255):X2}{(int)(color.B * 255):X2}";
-        }
-
-        /// <summary>
-        /// Parse color from hex (#RRGGBB or RRGGBB), RGB (R,G,B), or named color (Red, Blue, etc.) format.
-        /// </summary>
-        /// <param name="colorStr">Color string to parse</param>
-        /// <param name="color">Output: parsed color if successful</param>
-        /// <returns>True if parsing succeeded, false otherwise</returns>
-        public static bool TryParseColor(string colorStr, out Color color)
-        {
-            return ParseHelpers.TryParseColor(colorStr, out color);
-        }
-
-        /// <summary>
-        /// Strictly parse a boolean string with the one set of accepted spellings
-        /// (<see cref="BoolArguments.TryParse"/>); anything else fails. An optional argument with a
-        /// default is read with <see cref="BoolArguments"/>, which tells "not given" from "unreadable".
-        /// </summary>
-        /// <param name="value">String value to parse</param>
-        /// <param name="result">Output: parsed boolean if successful</param>
-        /// <returns>True if the value was recognized, false otherwise</returns>
-        public static bool TryParseBool(string value, out bool result)
-        {
-            return ParseHelpers.TryParseBool(value, out result);
         }
 
         /// <summary>

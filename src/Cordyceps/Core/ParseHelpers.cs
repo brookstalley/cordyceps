@@ -8,11 +8,10 @@ using Newtonsoft.Json.Linq;
 namespace Cordyceps.Core
 {
     /// <summary>
-    /// Host-free parsing helpers shared by MCP tool implementations. Extracted from
-    /// <see cref="ToolHelpers"/> so the wire-format parsing logic can be unit-tested —
-    /// this file is linked directly into Cordyceps.Tests, so it must stay free of
-    /// Grasshopper/Rhino/DebugLog dependencies (BCL + Newtonsoft only).
-    /// <see cref="ToolHelpers"/> keeps thin forwarders so existing call sites are unchanged.
+    /// Host-free parsing helpers shared by MCP tool implementations, which call them directly.
+    /// This file is linked into Cordyceps.Tests so the wire-format parsing is unit-tested, so it
+    /// must stay free of Grasshopper/Rhino/DebugLog dependencies (BCL + Newtonsoft only).
+    /// Conversions to Rhino types (a <c>Point3d</c>, a <c>Color4f</c>) are in ToolHelpers.
     /// </summary>
     public static class ParseHelpers
     {
