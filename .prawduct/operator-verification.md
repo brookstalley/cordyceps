@@ -1342,8 +1342,10 @@ assemblies, not run. The execution of the port plan is host glue no test reaches
 
 **Verify:**
 
-1. **Stream Filter:** `gh_canvas(action='add', type='filter')`; `gh_canvas(action='info')` on it gives
-   component GUID `eeafc956-268e-461d-8e73-ee05c6f72c01`.
+1. **Stream Filter:** `gh_canvas(action='add', type='filter')` creates component GUID
+   `eeafc956-268e-461d-8e73-ee05c6f72c01`. No tool reports a component's type GUID (`info` gives its
+   type name, here `GH_StreamFilterComponent`), so read it with a C# Script that lists each object's
+   `ComponentGuid`, as the smoke check `type-names` does (seen so on 2026-12-24).
 2. **Python:** `add` with `type='python'`, `'ghpython'` and `'Python 3 Script'`: each creates component GUID
    `719467e6-7cf5-4848-99b0-c5dd57e5442c`, with outputs `out`, `a`. `add` with `type='Maths/Script'` creates
    `c9b2d725-6f87-4b07-af90-bd9aefef68eb`.

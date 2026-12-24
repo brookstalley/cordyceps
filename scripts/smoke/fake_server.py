@@ -169,6 +169,13 @@ ALIAS = {"python": "Python 3 Script", "python script": "Python 3 Script", "ghpyt
          "num": "Number", "int": "Integer", "bool": "Boolean", "str": "Text", "string": "Text", "filter": "Stream Filter",
          "streamfilter": "Stream Filter"}
 SCRIPTS = ("C# Script", "Script", "Python 3 Script")
+# RunScriptCheck's one shape: using lines, one RunScript definition, nothing else.
+RUN_SCRIPT_ONLY = re.compile(r"\s*(using [^;]+;\s*)*((public|private|protected|internal|static|async|unsafe)\s+)*"
+                             r"void RunScript\([^)]*\)\s*\{[^{}]*\}\s*")
+RUN_SCRIPT_WARNING = ("This code only defines RunScript and never calls it, so the component runs nothing: its outputs stay empty "
+                      "and no error is reported. Write the body as top-level statements instead (the inputs are already variables; "
+                      "assign each output by name, e.g. a = x + y;) and send the code again. The ports stay as they are. Rhino calls "
+                      "RunScript itself only inside 'public class Script_Instance : GH_ScriptInstance { ... }'.")
 NULL = object()  # a script output that holds a null item
 # As the live host refused them: these have no input grip, and a Quick Graph has no output grip.
 NO_INPUT_GRIP = ("Number Slider", "Boolean Toggle", "Value List", "Button")
@@ -489,6 +496,16 @@ class Fake:
 
     def run_script(self, obj, trees):
         first = {p["nick"]: (next(iter(t.values()))[0] if t else None) for p, t in zip(obj.inputs, trees)}
+        if obj.kind.name == "C# Script" and RUN_SCRIPT_ONLY.fullmatch(obj.source):
+            # As the live host ran it: a top-level local function cannot be private, so that shape does
+            # not compile; without a modifier it compiles and runs nothing. Either way a holds one null.
+            if re.match(r"\s*(using [^;]+;\s*)*(public|private|protected|internal)\b", obj.source):
+                obj.level, obj.message = "Error", "The modifier 'private' is not valid for this item [1:1]"
+                return [{(0,): [obj.message]}, {(0,): [None]}]
+            return [{(0,): []}, {(0,): [None]}]
+        if "ComponentGuid" in obj.source:
+            # A script that lists each object's instance and type GUIDs, as a test reads them.
+            return [{(0,): []}, {(0,): [f"{o.id} {o.kind.guid}" for o in self.objects.values()]}]
         match = re.search(r"\ba = (.*?);?\s*$", obj.source, re.M)
         value = None
         if match:
@@ -499,6 +516,8 @@ class Fake:
                 value = NULL
             elif re.fullmatch(r"-?\d+(\.\d+)?", text):
                 value = float(text)
+            elif re.fullmatch(r"\d+( \+ \d+)+", text):
+                value = float(sum(int(n) for n in text.split(" + ")))
             elif literal:
                 value = literal.group(1)
             elif told:
@@ -738,7 +757,7 @@ class Fake:
 
     @staticmethod
     def mods(p):
-        return {**{k: p[k] for k in ("mapping", "simplify", "reverse")}, "expression": p.get("expression", "")}
+        return {**{k: p[k] for k in ("mapping", "simplify", "reverse")}, **({"expression": p["expression"]} if "expression" in p else {})}
 
     @staticmethod
     def slid(o):
@@ -1123,6 +1142,8 @@ class Fake:
         inputs = a.get("side") != "output"
         p = (o.inputs if inputs or o.kind.is_param else o.outputs)[self.port(o, a.get("param"), inputs)]
         write = {k: a[k] for k in ("mapping", "simplify", "reverse", "expression") if k in a}
+        if "expression" in write:
+            p.setdefault("expression", "")
         previous = self.mods(p)
         for k, v in write.items():
             p[k] = v if k in ("mapping", "expression") else v == "true"
@@ -1171,13 +1192,21 @@ class Fake:
         return {**base, "targetCount": count, "actualCount": count, "added": 0, "removed": 0, "errors": None, **script}
 
     def guard_removal(self, spec, gone, sides="input"):
+        """`gone` is ports, or (side, port) pairs. Worded as the live host refused it:
+        "This call removes input 'y' and output 'a', and every wire on them"."""
         if gone:
             try:
                 self.find(spec, removing=True)
             except Refusal as ex:
-                plural = "s" if len(gone) > 1 else ""
-                raise Refusal(f"This call removes {sides}{plural} " + ", ".join(f"'{p['nick']}'" for p in gone)
-                              + f", and every wire on {'them' if plural else 'it'}, so nothing was changed. {ex}") from ex
+                pairs = [g if isinstance(g, tuple) else (sides, g) for g in gone]
+                by_side = {}
+                for side, p in pairs:
+                    by_side.setdefault(side, []).append(p["nick"])
+                what = " and ".join(f"{side}{'s' if len(names) > 1 else ''} " + ", ".join(f"'{n}'" for n in names)
+                                    for side, names in by_side.items())
+                extra = {k: v for k, v in ex.reply.items() if k not in ("success", "error")}
+                raise Refusal(f"This call removes {what}, and every wire on {'them' if len(pairs) > 1 else 'it'}, so nothing was "
+                              f"changed. {ex}", **extra) from ex
 
     @reads
     def gh_canvas__bake(self, a):
@@ -1616,7 +1645,12 @@ class Fake:
     @reads
     def gh_wire__list(self, a):
         only = self.find(a.get("componentId") or a["id"]).id if a.get("componentId") or a.get("id") else None
-        found = [{"source": {"componentId": s, "name": "", "param": str(i)}, "target": {"componentId": o.id, "name": "", "param": p["name"]}}
+        def end(id_, index=None, port=None):
+            # As the live host listed a wire: each end's type name and its port's name.
+            o = self.objects.get(id_)
+            name = port["name"] if port else ((o.outputs or o.inputs)[index]["name"] if o and index < len(o.outputs or o.inputs) else str(index))
+            return {"componentId": id_, "name": o.kind.name if o else "", "param": name}
+        found = [{"source": end(s, i), "target": end(o.id, port=p)}
                  for o in self.objects.values() for p in o.inputs for s, i in p["sources"] if only in (None, s, o.id)]
         return {"success": True, "count": len(found), "connections": found}
 
@@ -1738,7 +1772,7 @@ class Fake:
         with self.ui:
             found = [o for o in self.objects.values() if a.get("category") in (None, o.kind.category)]
             return {"success": True, "summary": self.counts(), "components": [
-                {"id": o.id, "name": o.nick or o.kind.name, "type": o.kind.name, "status": self.health(o), "message": o.message}
+                {"id": o.id, "name": o.nick or o.kind.name, "type": o.kind.name, "status": self.health(o), "message": o.message or ""}
                 for o in found]}
 
     @reads
@@ -1884,7 +1918,7 @@ class Fake:
         lost, skip = [], 1
         plan = [("input", o.inputs, inputs, 0), ("output", o.outputs, outputs, skip)]
         gone = [(side, p) for side, have, want, start in plan if want is not None for p in have[start:] if p["nick"] not in want]
-        self.guard_removal(spec, [p for _, p in gone], gone[0][0] if gone else "")
+        self.guard_removal(spec, gone)
         for side, have, want, start in plan:
             if want is None:
                 continue
@@ -1922,7 +1956,21 @@ class Fake:
         if "stale-program" in self.faults and getattr(o, "written", False):
             o.source = o.written
         o.written = o.source
-        return {"success": True, "id": o.id, "codeSet": True, "rebuilt": True, "verified": True, **lost}
+        warning = {"runScriptWarning": RUN_SCRIPT_WARNING} if o.kind.name == "C# Script" and RUN_SCRIPT_ONLY.fullmatch(o.source) else {}
+        return {"success": True, "id": o.id, "codeSet": True, "rebuilt": True, "verified": True, **warning, **lost}
+
+    @reads
+    def gh_script__info(self, a):
+        o = self.script(a["id"])
+
+        def port(p, i, inputs):
+            return {"name": p["name"], "nickname": p["nick"], "type": "Generic Data" if p["name"] != "out" else "Text",
+                    **({"access": "item", "sourceCount": len(p["sources"]), "optional": True} if inputs
+                       else {"recipientCount": self.recipients(o.id, i)}), "modifiers": self.mods(p)}
+        return {"success": True, "id": o.id, "name": o.kind.name, "nickname": o.nick, "componentType": o.kind.name,
+                "hasSource": bool(o.source), "source": o.source,
+                "inputs": [port(p, i, True) for i, p in enumerate(o.inputs)],
+                "outputs": [port(p, i, False) for i, p in enumerate(o.outputs)], "runtimeLevel": o.level or "Blank", "messages": []}
 
     @edits
     def gh_script__configure(self, a):

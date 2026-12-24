@@ -97,7 +97,7 @@ class Harness(unittest.TestCase):
 # live host does today, so these checks fail on them alone, and the run lists them; that is the run doing
 # its job, not a broken check. When the product is fixed, make the fake answer the intended way and take
 # the entry out: the check then passes and the run says the mark can come off.
-KNOWN_DIFFERENCES = {"positions": ["046.6"]}
+KNOWN_DIFFERENCES = {"run-script-trap": ["029.4"], "positions": ["046.6"]}
 
 
 def failures(entry):
@@ -117,8 +117,8 @@ class WholeRun(Harness):
                               if c["status"] not in (PASS, OBSERVED) and not known_only(c)])
         self.assertEqual(KNOWN_DIFFERENCES, {c["check"]: sorted(s for d in c["productDifferences"] for s in d["covers"])
                                              for c in result["checks"] if known_only(c)})
-        self.assertEqual([{"check": c, "covers": s} for c, s in KNOWN_DIFFERENCES.items()],
-                         [{"check": d["check"], "covers": d["covers"]} for d in result["productDifferences"]])
+        self.assertEqual(sorted(KNOWN_DIFFERENCES.items()),
+                         sorted((d["check"], d["covers"]) for d in result["productDifferences"]))
         ok = not KNOWN_DIFFERENCES
         self.assertEqual((run.EXIT_OK if ok else run.EXIT_FAILED, ok, []), (code, result["ok"], result["leftovers"]))
         # A picture's render material is made by Rhino, named in no reply, and still removed.

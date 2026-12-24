@@ -886,3 +886,134 @@ def zoomable_index(ctx):
     ctx.expect([p["name"] for p in ctx.ports(merge)] == before == ["Data 1", "Data 2"], "the refused zoomable changed the inputs")
     added = ctx.ok(ctx.canvas("zoomable", id=merge, side="input", operation="add"), "zoomable add")
     ctx.expect((added.get("index"), added.get("parameterName"), added.get("newCount")) == (2, "Data 3", 3), f"zoomable: {added.raw[:300]}")
+
+
+# ---- names give the component they mean; a script that runs nothing says so (VRF-029) ----
+
+# Body-only C#: each object's instance and type GUIDs. No tool reports an object's type GUID.
+TYPE_IDS = """
+var ids = new System.Collections.Generic.List<string>();
+foreach (var o in Grasshopper.Instances.ActiveCanvas.Document.Objects) ids.Add(o.InstanceGuid + " " + o.ComponentGuid);
+a = ids;
+"""
+
+
+def type_ids(ctx):
+    """{instance id: type GUID} of what is on the canvas, read by a script."""
+    reader = ctx.add("C# Script", "IDS")
+    ctx.ok(ctx.script("set", id=reader, code=TYPE_IDS), "set the GUID reader")
+    ctx.solve()
+    return dict(line.split(" ") for line in ctx.outputs(reader, "a")["preview"])
+
+
+@check("type-names", "filter and the python names create the components they mean", ["029.1", "029.2"], needs=["empty"])
+def type_names(ctx):
+    made = {spelling: ctx.add(spelling) for spelling in ("filter", "python", "ghpython", "Python 3 Script", "Maths/Script")}
+    ctx.at("029.1")
+    found = type_ids(ctx)
+    ctx.expect(found.get(made["filter"]) == "eeafc956-268e-461d-8e73-ee05c6f72c01", f"filter made {found.get(made['filter'])}")
+    ctx.at("029.2")
+    for spelling in ("python", "ghpython", "Python 3 Script"):
+        outputs = [p["name"] for p in ctx.ports(made[spelling], "outputs")]
+        ctx.expect(found.get(made[spelling]) == "719467e6-7cf5-4848-99b0-c5dd57e5442c" and outputs == ["out", "a"],
+                   f"{spelling!r} made {found.get(made[spelling])} with outputs {outputs}")
+    ctx.expect(found.get(made["Maths/Script"]) == "c9b2d725-6f87-4b07-af90-bd9aefef68eb", f"Maths/Script made {found.get(made['Maths/Script'])}")
+
+
+@check("python-body", "a plain Python body runs, and configure keeps out first", ["029.3"])
+def python_body(ctx):
+    py = ctx.add("python")
+    set_ = ctx.ok(ctx.script("set", id=py, code="a = 1 + 2"), "set a plain Python body")
+    ctx.expect(set_.get("rebuilt") is True and "languageWarning" not in set_, f"set: {set_.raw[:300]}")
+    ctx.solve()
+    ctx.expect(ctx.outputs(py, "a").get("preview") == ["3"], "a is not 3")
+    ctx.ok(ctx.script("configure", id=py, inputs=[{"name": "n", "type": "int"}], outputs=[{"name": "r"}], code="r = n"), "configure")
+    ctx.expect([p["name"] for p in ctx.ports(py, "outputs")] == ["out", "r"], "out is not output 0 with r after it")
+
+
+@check("run-script-trap", "a C# RunScript that is never called warns; correct scripts do not", ["029.4", "029.5"])
+def run_script_trap(ctx):
+    ctx.at("029.4")
+    for code, compiles in (("void RunScript(object x, object y, ref object a) { a = 1; }", True),
+                           ("private void RunScript(object x, object y, ref object a) { a = 1; }", False)):
+        trap = ctx.add("c#")
+        told = ctx.ok(ctx.script("set", id=trap, code=code), "set a RunScript that is never called")
+        ctx.expect(told.get("runScriptWarning", "").startswith("This code only defines RunScript and never calls it"), f"set: {told.raw[:300]}")
+        ctx.solve()
+        a = ctx.outputs(trap, "a")
+        ctx.expect(a.get("preview") == [] and a.get("count") == a.get("nulls", 0), f"a is not empty: {a}")
+        health = ctx.health_of(trap)
+        if compiles:
+            ctx.expect((health["status"], health["message"]) == ("OK", ""), f"the component shows {health}")
+        else:
+            # The entry's own code: a top-level local function cannot be private, so it does not compile,
+            # and the warning's "no error is reported" is not so.
+            ctx.differs(health["status"] == "OK" or "no error is reported" not in told["runScriptWarning"],
+                        f"runScriptWarning says no error is reported, but the component shows {health['status']}: {health['message']!r}",
+                        "after a recompute a is empty and the component shows no message")
+
+    ctx.at("029.5")
+    fresh = ctx.add("c#")
+    template = ctx.ok(ctx.script("get", id=fresh), "get a fresh C# Script")["source"]
+    for code, what in ((template, "its own template"), ("a = 1;", "a = 1;")):
+        back = ctx.ok(ctx.script("set", id=fresh, code=code), f"set {what}")
+        ctx.expect("runScriptWarning" not in back, f"set {what} warns: {back.get('runScriptWarning')}")
+        ctx.solve()
+        ctx.expect(ctx.health_of(fresh)["status"] == "OK", f"{what} does not run")
+    ctx.expect(ctx.outputs(fresh, "a").get("preview") == ["1"], "a = 1; did not run")
+
+
+INSTANCE = """using System;
+using Grasshopper.Kernel;
+public class Script_Instance : GH_ScriptInstance
+{
+  private void RunScript(object x, ref object b)
+  {
+    b = x;
+  }
+}
+"""
+
+
+@check("script-routes", "set and configure keep the built-in output and the wires", ["029.6"])
+def script_routes(ctx):
+    slider, script, panel = ctx.add("slider"), ctx.add("C# Script", "SC"), ctx.add("Panel")
+    ctx.connect(slider, script, "x")
+    ctx.connect(script, panel, "0", "a")
+
+    def wired():
+        return {(c["source"]["componentId"], c["source"]["param"], c["target"]["componentId"], c["target"]["param"])
+                for c in ctx.wire("list")["connections"]}
+    ctx.ok(ctx.script("set", id=script, code="a = x;"), "set a top-level script")
+    shaped = ctx.ok(ctx.script("configure", id=script, inputs=[{"name": "x"}, {"name": "z"}]), "configure x, z")
+    ctx.expect([p["name"] for p in ctx.ports(script)] == ["x", "z"] and ctx.ports(script, "outputs")[0]["name"] == "out",
+               f"configure: {shaped.raw[:300]}")
+    ctx.expect((slider, "Number Slider", script, "x") in wired(), "configure dropped the slider's wire")
+    classed = ctx.ok(ctx.script("set", id=script, code=INSTANCE), "set a Script_Instance class")
+    ctx.expect([p["name"] for p in ctx.ports(script, "outputs")] == ["out", "b"], "out is not output 0 with b after it")
+    ctx.expect((slider, "Number Slider", script, "x") in wired(), "the class dropped the slider's wire")
+    lost = classed.get("lostConnections") or []
+    ctx.expect([(w["sourceParam"], w["targetId"], w["side"]) for w in lost] == [("a", panel, "output")], f"lostConnections: {lost}")
+    ctx.expect("ports changed while the call was running" not in shaped.raw + classed.raw, "a call says the ports changed under it")
+
+
+@check("script-default-nickname", "a port-dropping set or configure by default nickname is refused", ["029.7"], needs=["empty"])
+def script_default_nickname(ctx):
+    script = ctx.add("C# Script")  # the only one, so 'C#' names it
+    ctx.ok(ctx.script("set", id="C#", code="int q = 1;"), "set by default nickname, dropping nothing")
+    before = ctx.ok(ctx.script("info", id=script), "info").raw
+    for action, args, gone in (("set", {"code": "void RunScript(object x, ref object b) { }"}, "input 'y' and output 'a', and every wire on them"),
+                               ("configure", {"inputs": [{"name": "x"}]}, "input 'y', and every wire on it")):
+        reply = ctx.script(action, id="C#", **args)
+        ctx.refused(reply, f"This call removes {gone}, so nothing was changed. 'C#' is the default nickname of {script[:8]} C# Script",
+                    what=f"a port-dropping {action} by default nickname")
+        ctx.expect(reply.get("code") == "default_nickname", f"{action}: {reply.raw[:300]}")
+    ctx.expect(ctx.script("info", id=script).raw == before, "a refused call changed the script")
+
+
+@check("script-info", "gh_script info reports modifiers, optional and access", ["029.8"])
+def script_info(ctx):
+    script = ctx.add("C# Script")
+    ctx.ok(ctx.canvas("modifier", id=script, side="input", param="x", mapping="graft"), "graft x")
+    x = ctx.ok(ctx.script("info", id=script), "gh_script info")["inputs"][0]
+    ctx.expect((x["name"], x["modifiers"]["mapping"], x.get("optional"), x.get("access")) == ("x", "graft", True, "item"), f"x: {x}")
