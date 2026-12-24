@@ -46,8 +46,11 @@ pass `allowLoop`: its `connect` takes only `from` and `to`, and the owner's word
 
 ### Chunk 05: the two seams, the records, and live proof
 `bake`'s `layer`, the ground material and the skylight environment moved onto the one rule after the merge.
-`bake` with no geometry among its items opens no undo record and makes no layer, and a layer it made that
-received nothing is deleted again, with `layer: null` in the reply. The records (changelog, server
+`bake`'s `layer` then went through `LayerTarget` (`Core/LayerInputs.cs`), as `set_layer` and `place_image`
+do: the path is checked before anything changes, and a missing `Parent::Child` path is created segment by
+segment once there is geometry to bake. `bake` with no geometry among its items opens no undo record and
+makes no layer, and the layers it made that received nothing are removed through `LayerTarget.Discard`,
+with `layer: null` in the reply unless Rhino kept the layer. The records (changelog, server
 instructions, guides, `api-contract.md`) were brought into line, and the live proof is queued as VRF-050.
 
 ## Consumer note
@@ -57,5 +60,5 @@ an id. `material_apply material='3'` no longer means legacy material index 3. `o
 `type` or `layer` instead of listing everything or nothing. `layer_create` refuses a bad `color` even when
 the layer exists, and with `parent` makes the layer under it where it used to answer `alreadyExists` for a
 top-level layer of that name. `bake` answers `success: false` when it baked none of the items it found, and
-lists what it skipped. Additive: `gh_wire connect allowLoop=true` makes a wire that closes a loop; a
+lists what it skipped; `bake layer=` makes a missing `Parent::Child` path, where it was refused. Additive: `gh_wire connect allowLoop=true` makes a wire that closes a loop; a
 `gh_canvas` call that names one object and fails has its `error` and `code` at the top of the reply.

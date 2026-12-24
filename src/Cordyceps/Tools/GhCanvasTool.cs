@@ -196,7 +196,7 @@ namespace Cordyceps.Tools
                     Example = "action='bake', id='abc-123', layer='Baked'",
                     Tips = new[] {
                         "Creates permanent Rhino objects from component output",
-                        "Specify layer to organize baked geometry: a full path 'Parent::Child', or a short name only one layer has. A short name several layers share is refused with their full paths. A name no layer has is created as a new top-level layer, and only when something is baked onto it. Without layer, objects go on the document's current layer. The reply's layer is the full path of the one used, or null when a new layer was named and nothing was baked",
+                        "Specify layer to organize baked geometry: a full path 'Parent::Child', or a short name only one layer has. A short name several layers share is refused with their full paths. A path no layer has is created, one layer for each 'Parent::Child' segment that is missing, and only when something is baked onto it. Without layer, objects go on the document's current layer. The reply's layer is the full path of the one used, or null when a new layer was named and nothing was baked",
                         "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake",
                         "Every item of every output is tried. The reply has bakedCount, objectIds and itemCount (how many items the outputs held); an item that was not baked is listed in skipped as {output, index, type, reason} (index is its 0-based position among that output's items, nulls not counted), and note counts them. At most 50 are listed",
                         "success is false, with an error, when the outputs held items and none was baked: they are not geometry (numbers, text, vectors), the geometry is not valid, or Rhino refused to add it. If some were baked, success is true: read skipped to see what was left out. An empty component bakes nothing and succeeds with itemCount 0 and a note"
@@ -1084,18 +1084,19 @@ namespace Cordyceps.Tools
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
                 // Which layer: with none named, the current one, where Rhino puts any new object; a
-                // named one by the rule every Rhino layer name follows, so a short name that fits one
-                // nested layer is that layer and one that fits several is refused; a name that fits
-                // none is a layer to create.
+                // named one by the rule set_layer and place_image follow, so a short name that fits
+                // one nested layer is that layer, one that fits several is refused, and a path no
+                // layer has is checked now and created later, once there is something to put on it.
                 int layerIndex = rhinoDoc.Layers.CurrentLayerIndex;
+                var layers = new RhinoSceneTool.DocLayers(rhinoDoc);
                 bool createLayer = false;
                 if (!string.IsNullOrEmpty(layer))
                 {
-                    var found = RhinoSceneTool.FindLayer(rhinoDoc, layer);
-                    if (found.Found)
-                        layerIndex = found.Match.Index;
-                    else if (found.Ambiguous)
-                        return ResponseHelpers.ErrorResponse(found.Error);
+                    if (!LayerTarget.TryResolve(layers, layer, createIfMissing: false,
+                            out var existing, out _, out var layerError))
+                        return ResponseHelpers.ErrorResponse(layerError);
+                    if (existing != null)
+                        layerIndex = existing.Index;
                     else
                         createLayer = true;
                 }
@@ -1121,11 +1122,13 @@ namespace Cordyceps.Tools
 
                 return ToolHelpers.WithUndoRecord(rhinoDoc, "bake", () =>
                 {
+                    var createdLayers = new List<Rhino.DocObjects.Layer>();
                     if (createLayer)
                     {
-                        layerIndex = rhinoDoc.Layers.Add(layer, System.Drawing.Color.Black);
-                        if (layerIndex < 0)
-                            return ResponseHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create', name='...'), one level at a time with parent='...' when it is nested, then bake again.");
+                        if (!LayerTarget.TryResolve(layers, layer, createIfMissing: true,
+                                out var target, out createdLayers, out var createError))
+                            return ResponseHelpers.ErrorResponse($"{createError}, so nothing was baked");
+                        layerIndex = target.Index;
                     }
 
                     var attr = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layerIndex };
@@ -1140,13 +1143,15 @@ namespace Cordyceps.Tools
 
                     string layerPath = rhinoDoc.Layers[layerIndex].FullPath;
 
-                    // A layer made for this bake that received nothing is taken away again, so a
-                    // call that answers "nothing was baked" leaves the model as it found it. The
-                    // reply then names no layer, because none was used.
-                    if (createLayer && outcome.BakedCount == 0)
+                    // Layers made for this bake that received nothing are taken away again, so a
+                    // call that answers "nothing was baked" leaves the layer table as it found it.
+                    // The reply then names no layer, unless Rhino kept one it was asked to remove: then
+                    // it names the deepest that stayed, so the caller knows what is left to delete.
+                    if (createdLayers.Count > 0 && outcome.BakedCount == 0)
                     {
-                        rhinoDoc.Layers.Delete(layerIndex, true);
-                        layerPath = null;
+                        LayerTarget.Discard(layers, createdLayers);
+                        var stayed = createdLayers.LastOrDefault(made => !rhinoDoc.Layers[made.Index].IsDeleted);
+                        layerPath = stayed == null ? null : rhinoDoc.Layers[stayed.Index].FullPath;
                     }
 
                     rhinoDoc.Views.Redraw();
@@ -1178,7 +1183,6 @@ namespace Cordyceps.Tools
             objId = Guid.Empty;
             whyInvalid = null;
             bool convertible = true;
-            bool matchedType = true;
 
             if (item is Grasshopper.Kernel.Types.GH_Circle ghCircle && ghCircle.Value.IsValid)
             {
@@ -1210,19 +1214,13 @@ namespace Cordyceps.Tools
             }
             else if (item is Grasshopper.Kernel.Types.IGH_GeometricGoo geoGoo)
             {
-                matchedType = false;
                 if (geoGoo.CastTo(out Rhino.Geometry.GeometryBase castGeo) && castGeo != null)
                     objId = rhinoDoc.Objects.Add(castGeo, attr);
                 else
                     convertible = false;
             }
-            else
-            {
-                matchedType = false;
-            }
 
-            // A type with a call of its own is geometry whatever else it derives from.
-            bool isGeometry = matchedType || IsBakeGeometry(item);
+            bool isGeometry = IsBakeGeometry(item);
             bool valid = item != null && item.IsValid;
             if (!valid && isGeometry)
             {

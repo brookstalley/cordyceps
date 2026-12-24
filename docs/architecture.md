@@ -168,7 +168,9 @@ Rhino tools:
 
 Rhino layer, material and environment names resolve in host-free `Core/RhinoNames.cs`, through
 `RhinoSceneTool.FindLayer` and `RhinoRenderTool.FindRenderMaterial` / `FindEnvironment`: change name
-resolution there, not at a call site. The arguments of `sun`, `settings`, `ground` and `skylight` are
+resolution there, not at a call site. The layer an action puts objects on and creates when it is missing
+(`bake`, `set_layer`, `place_image`) is found or made, segment by segment, by `LayerTarget` in host-free
+`Core/LayerInputs.cs`, which also removes the layers a call made when nothing lands on them. The arguments of `sun`, `settings`, `ground` and `skylight` are
 read and checked in host-free `Core/RenderSettingsInputs.cs` before anything is written, and `bake`'s
 reply is decided in `Core/BakeOutcome.cs`.
 

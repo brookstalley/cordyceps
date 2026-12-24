@@ -121,10 +121,10 @@ namespace Cordyceps.Tools
         }
 
         /// <summary>
-        /// The document's layer table as <see cref="LayerTarget"/> sees it, for set_layer and
-        /// place_image. New layers are black.
+        /// The document's layer table as <see cref="LayerTarget"/> sees it, for every action that
+        /// puts objects on a named layer and creates it when missing. New layers are black.
         /// </summary>
-        private sealed class DocLayers : ILayerTable<Layer>
+        internal sealed class DocLayers : ILayerTable<Layer>
         {
             private readonly RhinoDoc _doc;
 

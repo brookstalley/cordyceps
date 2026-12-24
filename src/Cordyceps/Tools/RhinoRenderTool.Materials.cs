@@ -42,6 +42,9 @@ namespace Cordyceps.Tools
         /// The material a caller names: a render material first, then, when no render material fits,
         /// a legacy material of the table, by the same rule. Exactly one of the two is set on success;
         /// the error otherwise. A name two materials share is refused, never resolved to either.
+        /// The two tables are asked in turn and never pooled: a render material that is in use has
+        /// an entry of the same name in the legacy table, so pooling them would make its name fit
+        /// two entries, and the render material is the one the caller sees in <c>material_list</c>.
         /// </summary>
         private static string ResolveMaterial(RhinoDoc doc, string wanted, out RenderMaterial render, out Material legacy)
         {

@@ -722,7 +722,8 @@ Key points:
   component that needs one, connect again with allowLoop=true: the wire is made and the reply's loop names
   it; Grasshopper then reports 'Cyclical data stream detected' on it unless a component in the loop is built for one
 - bake tries every item and lists the ones it did not bake in skipped ({output, index, type, reason});
-  success=false only when it baked none. It makes a layer only for a name no layer has, and only when it bakes onto it
+  success=false only when it baked none. A layer path no layer has is created, one layer per missing
+  'Parent::Child' segment, and only when the outputs hold geometry; layers it made that received nothing are removed
 - Spacing: 150px horizontal, 70px vertical
 - Annotate with labeled groups (group_create with name/color), panels, or scribbles — do NOT rename components while building; renamed components are hard to find on the canvas and it is not the Grasshopper convention. Track components by the returned id
 - CRITICAL: Inside a cluster editor, NEVER advise the user to press F5 or use Grasshopper's native recompute. It will destroy cluster inputs. Use gh_document(action='recompute') instead — it is cluster-safe.

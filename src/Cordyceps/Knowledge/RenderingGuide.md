@@ -175,6 +175,11 @@ with each listed (full paths; names and ids), and nothing changes: pass one back
 material's name, never its index in the material table. `material_apply` and `material_delete` look
 among the render materials first, then the legacy material table.
 
+`gh_canvas(action='bake', layer=…)`, `set_layer` and `place_image` create a layer path no layer has,
+one layer for each missing `Parent::Child` segment, after checking every segment. `bake` creates them only
+when the outputs hold geometry, and deletes them again when nothing was baked onto them (a layer Rhino
+will not delete stays, and the reply's `layer` names it).
+
 `sun`, `settings`, `ground` and `skylight` check every value, and find the named ground material or
 skylight environment, before they change anything: a refused call changed nothing, and its error names
 every bad value.

@@ -2196,6 +2196,14 @@ loop and reports it at the next solve was read in its source, not seen; no feedb
      no other material has` (`… environment has`), and nothing is created.
    - `material_apply material='0'`, with no material named `0`, answers `Material '0' not found`; it used to
      apply legacy material 0 when the table had one.
+   - A material only the legacy table has: in Rhino's Python editor run `import Rhino, scriptcontext as sc;
+     m = Rhino.DocObjects.Material(); m.Name = 'OldOnly'; sc.doc.Materials.Add(m)`. `material_apply
+     ids='["<box id>"]', material='OldOnly'` succeeds with `material: "OldOnly"`, and the box's object properties
+     show that material. Record whether `material_list` shows `OldOnly`.
+   - A render material in use is not ambiguous with its own legacy entry: `material_create name='Painted'`, then
+     `material_apply ids='["<box id>"]', material='Painted'` succeeds. Draw a second box: `material_apply
+     ids='["<second box id>"]', material='Painted'` succeeds too, with `material: "Painted"`, not `Material name
+     'Painted' is ambiguous: …`.
 2. **A layer name means one layer (#227):** `rhino_scene` `layer_create name='A'`, `name='B'`, `name='Walls'
    parent='A'`, `name='Walls' parent='B'`, `name='C'`, `name='Only' parent='C'`; put an object on `A::Walls`.
    - `objects layer='Walls'` answers `success: false`, `Layer name 'Walls' is ambiguous: 2 layers have it. Use a
@@ -2229,13 +2237,19 @@ loop and reports it at the next solve was read in its source, not seen; no feedb
    - A `Maths/Addition` component with two numbers in: `bake id='<it>'` answers `success: false`, `Nothing was
      baked: none of the 1 items could be baked (see skipped)`, `itemCount: 1`, `skipped: [{output, index: 0, type, reason: "not geometry, so there is
      nothing to bake"}]` (`output` the output's nickname, `type` as Grasshopper names it), and the Undo list has no new `Cordyceps bake`. With `layer='Fresh'` it answers the same
-     with `layer: null`, and `layers` has no `Fresh`.
+     with `layer: null`, and `layers` has no `Fresh`. With `layer='Fresh::Sub'` it answers the same with
+     `layer: null`, and `layers` has neither `Fresh` nor `Fresh::Sub`; the Undo list has no new `Cordyceps bake`.
+   - With a component whose output is a circle, and no layer `New` in the model: `bake layer='New::Deep'` succeeds
+     with `bakedCount: 1` and `layer: "New::Deep"`; `layers` shows a top-level `New` with `New::Deep` under it,
+     and the circle is on `New::Deep`. One Ctrl+Z in Rhino removes the circle. `bake layer='Other::'` answers
+     `Invalid layer path 'Other::': empty segment`, and `layers` has no `Other`.
    - An `Evaluate Curve` component with a curve and one parameter wired in: `bake` succeeds with `bakedCount: 1`, `itemCount: 3`, the point in
      `objectIds`, and the vector and the number in `skipped`, with a `note` `2 of 3 items were not baked: …`.
    - A `Maths/Addition` component with nothing wired in (its output holds no items): `bake` succeeds with `itemCount: 0` and the note
      `The component's outputs hold no items, so there was nothing to bake. …`.
    - If an invalid item can be made upstream (a degenerate curve), its `reason` starts `the geometry is not
-     valid`; otherwise record it as not run.
+     valid`; with only that item and `layer='Gone'`, the reply has `layer: null`, `layers` has no `Gone`; record whether
+     the Undo list has a new `Cordyceps bake`. Otherwise record it as not run.
 7. **One failed object is at the top of the reply (#218):** `gh_canvas(action='move', id='nosuch', x=0, y=0)`
    answers `success: false`, `error: "No object named 'nosuch'."`, `code: "unknown_object"` and `candidates` at the
    top, with `total: 1` and the same in `results[0]`. `preview ids='["nosuch"]', enabled='false'` answers with that

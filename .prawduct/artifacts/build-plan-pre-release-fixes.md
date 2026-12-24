@@ -46,7 +46,7 @@ the end (Chunk 05 is `cumulative-final`).
   3. *#184: `bake` reports what it did not bake* through `Core/BulkOutcome.cs`, as the Rhino scene actions
      do, and answers `success: false` when it found items and baked none. A reply that used to say success
      and now says failure is a Breaking entry.
-  4. *#227: the legacy "a number is a material index" fallback in `material_assign` is removed.* A
+  4. *#227: the legacy "a number is a material index" fallback in `material_apply` is removed.* A
      material is named by name or id. Breaking entry.
   5. *#188: `objects` refuses an unknown `type` or `layer` with `select`'s wording.* Breaking entry.
 - **Decided for the owner, not built here** (2026-12-24, "your call on the rest"): #196 stays as it is (a
@@ -73,7 +73,7 @@ resolver, then many call sites, each a claim to check against the norm).
   one match, none, or a refusal listing every candidate that fits. Case per kind of name is what
   `.prawduct/artifacts/data-model.md` § Direction says, read before writing a line. Tests on it.
 - `src/Cordyceps/Tools/RhinoRenderTool.Materials.cs`: every material lookup by name goes through it; the
-  index fallback in `material_assign` goes.
+  index fallback in `material_apply` goes.
 - `src/Cordyceps/Tools/RhinoSceneTool.cs`, `src/Cordyceps/Tools/RhinoSceneTool.Layers.cs`,
   `src/Cordyceps/Tools/RhinoSceneTool.PlaceImage.cs`: every layer lookup by name goes through it; a leaf
   name that fits two layers is refused with both full paths.
