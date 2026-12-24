@@ -534,6 +534,7 @@ def slider_bound_rounds(ctx):
         script = ctx.add("C# Script")
         ctx.ok(ctx.script("set", id=script, code=KIND.format(target=typed, kind=kind, low=2, high=high)), f"make a slider of type {kind}")
         ctx.solve()
+        ctx.settle()  # the script changes the slider in a solution it schedules, which ends after the solve that ran it
         held = ctx.ok(ctx.canvas("config", id=typed), "config")
         ctx.need((held.get("min"), held.get("max")) == (2, high), f"the script did not set the {kind} slider: {held.raw[:300]}")
         kept = ctx.ok(ctx.canvas("config", id=typed, max=2), f"config max=2 on a {kind} slider")
@@ -1103,6 +1104,7 @@ def slider_rounds(ctx):
     script = ctx.add("C# Script")
     ctx.ok(ctx.script("set", id=script, code=KIND.format(target=whole, kind="Integer", low=0, high=10)), "make the slider whole numbers")
     ctx.solve()
+    ctx.settle()  # the script changes the slider in a solution it schedules, which ends after the solve that ran it
     ctx.need(ctx.ok(ctx.canvas("config", id=whole), "config")["value"] == 0, "the script did not set the slider")
     typed = ctx.ok(ctx.canvas("config", id=whole, decimals=1, value="7.4"), "config decimals=1 value='7.4'")
     ctx.expect(typed.get("value") == 7 and "holds only whole numbers, whatever its decimals" in (typed.get("note") or ""),
