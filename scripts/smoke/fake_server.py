@@ -117,7 +117,10 @@ def ports(text):
 # Inputs that are required and have no default, so an unwired one is missing (ObjectHealth.IsMissing)
 # and Grasshopper warns that it failed to collect data. Every other input is optional or has a default:
 # Move's Geometry is optional and its Motion has a default.
-REQUIRED = {"Line": ("A", "B")}
+REQUIRED = {"Line": ("A", "B"), "Evaluate Curve": ("C", "t")}
+
+# What the live host's bake reported an item as, where the item's text does not say: Grasshopper's type name.
+ITEM_TYPES = {("Evaluate Curve", "T"): "Vector", ("Unit X", "V"): "Vector"}
 
 # SolverState.DefaultHeartbeatStaleAfter, in seconds of the product's clock.
 HEARTBEAT_STALE_AFTER = 5.0
@@ -135,6 +138,7 @@ CATALOGUE = [
     *[(n, "Params", "Primitive", k, None, None, False) for n, k in
       (("Number", "Num"), ("Integer", "Int"), ("Boolean", "Bool"), ("Text", "Txt"))],
     ("Circle", "Curve", "Primitive", "Cir", "Plane/P Radius/R", "Circle/C", False),
+    ("Evaluate Curve", "Curve", "Analysis", "Eval", "Curve/C Parameter/t", "Point/P Tangent/T Angle/A", False),
     ("Line", "Curve", "Primitive", "Ln", "Start_Point/A End_Point/B", "Line/L", False),
     ("Rectangle", "Curve", "Primitive", "Rectangle", "Plane/P", "Rectangle/R", False),
     ("Interpolate", "Curve", "Spline", "IntCrv", "Vertices/V", "Curve/C", False),
@@ -544,6 +548,8 @@ class Fake:
             return [matched(trees[0], trees[1] or {(0,): ["z"]}, lambda p, q: f"{p}+{q}"), {}]
         if name == "Expression":
             return [self.formula(obj, trees)]
+        if name == "Evaluate Curve":
+            return [{(0,): ["{1, 0, 0}"]}, {(0,): ["{0, 1, 0}"]}, {(0,): [1.570796]}]
         if name == "Circle":
             # As the live host previewed one, in a model whose units are millimetres.
             return [{p: [f"Circle(R:{float(i):.2f} mm)" for i in v] for p, v in (trees[1] or {(0,): [1.0]}).items()}]
@@ -1323,10 +1329,38 @@ class Fake:
         self.save_rhino()
         # As the live host baked: with no layer, onto Rhino's current layer, which a named one leaves alone.
         where = self.layer_path(a["layer"]) if a.get("layer") else self.rhino["current"]
+        items = [(port["nick"], index, item, self.item_type(o, port["nick"], item))
+                 for port, tree in zip(o.outputs or [{"nick": o.nick}], o.trees)
+                 for index, item in enumerate(i for branch in tree.values() for i in branch)]
+        skipped = [{"output": nick, "index": index, "type": kind, "reason": "not geometry, so there is nothing to bake"}
+                   for nick, index, _, kind in items if kind not in ("Point", "Curve")]
+        geometry = [(item, kind) for _, _, item, kind in items if kind in ("Point", "Curve")]
+        # A layer the bake would have made is not made when nothing is baked, and the reply names none.
+        known = where if where in self.rhino["layers"] else None
+        note = f"{len(skipped)} of {len(items)} items were not baked: see skipped for each one's reason" if skipped else None
+        if not items:
+            return {"success": True, "bakedCount": 0, "itemCount": 0, "layer": known, "objectIds": [], "skipped": None,
+                    "note": "The component's outputs hold no items, so there was nothing to bake. "
+                            "Check gh_inspect(action='status') for errors on the component."}
+        if not geometry:
+            return {"success": False, "error": f"Nothing was baked: none of the {len(items)} items could be baked (see skipped)",
+                    "bakedCount": 0, "itemCount": len(items), "layer": known, "objectIds": [], "skipped": skipped, "note": note}
         self.make_layer(where)
-        made = [self.draw(where, item=item) for items in o.trees[0].values() for item in items]
-        return {"success": True, "bakedCount": len(made), "itemCount": len(made), "layer": where, "objectIds": made,
-                "skipped": None, "note": None}
+        made = [self.draw(where, item=item, kind=kind) for item, kind in geometry]
+        return {"success": True, "bakedCount": len(made), "itemCount": len(items), "layer": where, "objectIds": made,
+                "skipped": skipped or None, "note": note}
+
+    @staticmethod
+    def item_type(o, nick, item):
+        """What an item is, as Grasshopper named it in the live host's bake replies."""
+        if (o.kind.name, nick) in ITEM_TYPES:
+            return ITEM_TYPES[(o.kind.name, nick)]
+        if isinstance(item, (int, float)):
+            return "Integer" if float(item).is_integer() else "Number"
+        text = str(item)
+        if text.startswith(("Circle(", "Line(", "Curve", "Rectangle")):
+            return "Curve"
+        return "Point" if text.startswith("{") else "Text"
 
     # groups
 
@@ -2245,11 +2279,11 @@ class Fake:
             if full not in self.rhino["layers"]:
                 self.rhino["layers"].append(full)
 
-    def draw(self, layer, visible=True, item=None):
+    def draw(self, layer, visible=True, item=None, kind="Point"):
         """One Rhino object; a baked point is where its text says ({x, y, z})."""
         id_ = str(uuid.uuid4())
         numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", str(item))][:3] if item is not None else []
-        self.rhino["objects"][id_] = {"id": id_, "type": "Point", "layer": layer, "name": None, "visible": visible, "selected": False,
+        self.rhino["objects"][id_] = {"id": id_, "type": kind, "layer": layer, "name": None, "visible": visible, "selected": False,
                                       "at": tuple(numbers) if len(numbers) == 3 else (0.0, 0.0, 0.0)}
         return id_
 

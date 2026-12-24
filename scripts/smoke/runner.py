@@ -458,6 +458,12 @@ class Run:
             self.own(reply["id"])
         elif key == ("gh_canvas", "bake"):
             self.rhino_ids += reply["objectIds"]
+            # A bake onto a path that is not there makes each missing layer of it. Those named for this run are its own.
+            parts = (reply.get("layer") or "").split("::")
+            for depth in range(1, len(parts) + 1):
+                path = "::".join(parts[:depth])
+                if parts[depth - 1].startswith("SMK_") and parts[depth - 1].endswith(f"_{self.tag}") and path not in self.layers + [self.marker]:
+                    self.layers.append(path)
         elif key == ("rhino_scene", "place_image"):
             self.rhino_ids.append(reply["objectId"])
         elif key == ("rhino_render", "light_add"):

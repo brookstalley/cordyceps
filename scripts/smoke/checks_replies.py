@@ -1833,3 +1833,44 @@ def benchmark_reference(ctx):
     code, said, _ = play()
     ctx.expect(code == benchmark.EXIT_REFUSED and "Not run: the canvas of" in said and "is not empty" in said, f"{code}: {said[-300:]}")
     ctx.expect(ctx.ok(ctx.canvas("get", id=slider), "get")["value"] == 4, "the benchmark moved the slider")
+
+
+@check("bake-skips", "bake says what it did not bake, makes no layer for nothing, and makes a new nested path",
+       ["050.6"], needs=["rhino"])
+def bake_skips(ctx):
+    from checks_rhino import layers, rhino_objects
+    plus = ctx.add("Maths/Addition", "PLUS")
+    ctx.connect(ctx.add("slider", "A", min=0, max=10, value=2), plus, "A")
+    ctx.connect(ctx.add("slider", "B", min=0, max=10, value=3), plus, "B")
+    ctx.solve()
+    fresh = ctx.n("Fresh")
+    skipped = [{"output": "R", "index": 0, "type": "Integer", "reason": "not geometry, so there is nothing to bake"}]
+    for where in (None, fresh, f"{fresh}::Sub"):
+        reply = ctx.canvas("bake", id=plus, layer=where)
+        ctx.refused(reply, "Nothing was baked: none of the 1 items could be baked (see skipped)", what=f"bake layer={where!r}")
+        ctx.expect((reply.get("itemCount"), reply.get("bakedCount"), reply.get("skipped")) == (1, 0, skipped)
+                   and (where is None or reply.get("layer") is None), f"bake layer={where!r}: {reply.raw[:500]}")
+    ctx.expect(not [p for p in layers(ctx) if p.split("::")[0] == fresh], f"a bake that baked nothing made {fresh}")
+    circle = ctx.add("Curve/Circle", "CIRC")
+    ctx.solve()
+    deep = f"{ctx.n('New')}::{ctx.n('Deep')}"  # named for the run, so the run removes both layers
+    made = ctx.ok(ctx.canvas("bake", id=circle, layer=deep), f"bake layer={deep!r}")
+    objects = rhino_objects(ctx)
+    ctx.expect((made.get("bakedCount"), made.get("layer")) == (1, deep) and {ctx.n("New"), deep} <= set(layers(ctx))
+               and [objects[i]["type"] for i in made["objectIds"]] == ["Curve"], f"bake onto a new path: {made.raw[:400]}")
+    other = ctx.n("Other")
+    ctx.refused(ctx.canvas("bake", id=circle, layer=f"{other}::"), f"Invalid layer path '{other}::': empty segment")
+    ctx.expect(other not in layers(ctx), f"a refused bake made {other}")
+    evaluate = ctx.add("Curve/Analysis/Evaluate Curve", "EV")
+    ctx.connect(circle, evaluate, "C")
+    ctx.connect(ctx.add("slider", "T", min=0, max=1, decimals=2, value=0.5), evaluate, "t")
+    ctx.solve()
+    some = ctx.ok(ctx.canvas("bake", id=evaluate), "bake Evaluate Curve")
+    ctx.expect((some.get("bakedCount"), some.get("itemCount"), len(some.get("objectIds") or [])) == (1, 3, 1)
+               and [(s["output"], s["type"]) for s in some.get("skipped") or []] == [("T", "Vector"), ("A", "Number")]
+               and some.get("note") == "2 of 3 items were not baked: see skipped for each one's reason", f"{some.raw[:600]}")
+    empty = ctx.add("Maths/Addition", "EMPTY")
+    ctx.solve()
+    none = ctx.ok(ctx.canvas("bake", id=empty), "bake an empty output")
+    ctx.expect(none.get("itemCount") == 0 and (none.get("note") or "").startswith(
+        "The component's outputs hold no items, so there was nothing to bake."), f"{none.raw[:400]}")

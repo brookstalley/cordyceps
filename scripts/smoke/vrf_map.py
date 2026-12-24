@@ -291,7 +291,7 @@ STEPS = {
             ("3", "objects refuses a filter it cannot read", None),
             ("4", "layer_create looks where it would make the layer", None),
             ("5", "a refused render setting changes nothing", "Rhino's Undo list is read by eye before and after"),
-            ("6", "bake says what it did not bake", "Rhino's Undo list is read by eye; the replies and the layer count are owed a check"),
+            ("6", "bake says what it did not bake", "Rhino's Undo list is read by eye, a degenerate curve is not made, and Ctrl+Z is pressed in Rhino"),
             ("7", "one failed object is at the top of the reply", None),
             ("8", "connect makes a loop when asked", "a feedback component (HoopSnake) is not installed")],
     "051": [("1", "a dropped callback no longer hangs the bridge", "it runs a script inside Rhino with rhinocode, on two builds, and ends in a Rhino restart on the old one"),
