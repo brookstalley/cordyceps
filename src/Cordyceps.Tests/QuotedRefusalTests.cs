@@ -141,6 +141,12 @@ public class QuotedRefusalTests
             Whole(UpTo(SolvePolicy.CountsNotRead(SolveState.Completed, UiWaitRefusal.NotStarted(
                 new HostStatus { Ui = UiLiveness.Blocked, Solving = true }, Now, BoundedUiInvoker.DefaultStartBound, handedBack: false)),
                 "did not take that read in time")),
+        // A sweep that a refused trip to the UI thread stopped: the guide writes the value as 'V' and
+        // the cause as "(…)".
+        ["sweep stopped: the step for a value not taken"] = () =>
+            SweepBusy(UpTo(SweepPlanTests.BusyStop(3), "was not set"), "2"),
+        ["sweep stopped: the read after a value not taken"] = () =>
+            SweepBusy(UpTo(SweepPlanTests.BusyStop(2), ")"), "1"),
         ["call not started, in the server instructions"] = () =>
         {
             var message = NotStarted(new HostStatus { Ui = UiLiveness.Responsive });
@@ -230,6 +236,14 @@ public class QuotedRefusalTests
     /// <summary>The refusal of a call whose work had not started at the real bound, as an agent reads it.</summary>
     private static string NotStarted(HostStatus status, bool handedBack = false) =>
         UiWaitRefusal.NotStarted(status, Now, BoundedUiInvoker.DefaultStartBound, handedBack).Message;
+
+    /// <summary>
+    /// A sweep's busy stop as the guide writes it: the swept <paramref name="value"/> as 'V', and the
+    /// cause in its brackets as "…", so everything else must be on the line word for word.
+    /// </summary>
+    private static Quote SweepBusy(string message, string value) =>
+        new Quote(Guide, message, new[] { message },
+            m => Regex.Replace(m.Replace($"'{value}'", "'V'"), @"in time \([^)]*\)", "in time (…)"));
 
     /// <summary>A message quoted in the guide as it is, with no names, counts or ids in it.</summary>
     private static Quote Whole(string message) => new Quote(Guide, message, new[] { message });

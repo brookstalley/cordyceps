@@ -29,7 +29,7 @@ namespace Cordyceps.Core
         /// the process shares (<c>.prawduct/artifacts/api-notes-rhinocommon.md</c>).
         /// </summary>
         private static readonly BoundedUiInvoker _ui = new BoundedUiInvoker(
-            new DocumentLock(BoundedUiInvoker.DefaultStartBound),
+            new DocumentLock(),
             work => RhinoApp.InvokeOnUiThread(work),
             SolverState.Shared,
             () => SolverState.Shared.Derive(),

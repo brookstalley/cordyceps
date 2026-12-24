@@ -4,7 +4,7 @@ type: fix
 scope: bounded-ui-wait
 date: 2026-12-24
 title: a call waits for Rhino only so long — a dropped callback costs one call, and a read behind a long solve says so
-closes: [brookstalley/cordyceps#185, brookstalley/cordyceps#216]
+closes: [brookstalley/cordyceps#185, brookstalley/cordyceps#216, brookstalley/cordyceps#240, brookstalley/cordyceps#245]
 ---
 **Why:** every tool call handed its work to Rhino's UI thread with `RhinoApp.InvokeAndWait` and waited
 without limit, holding the document lock. Rhino runs the callbacks queued on that thread in one `try`, so a
@@ -35,6 +35,26 @@ The changelog, the server instructions, the common-errors, best-practices and ge
 connection hints in `Core/SolverState.cs`, `sweep`'s and `bake`'s help, `QuotedRefusalTests` (the guide and
 the instructions quote the refusals as `UiWaitRefusal` builds them), the architecture, API, operational and
 security notes, and the live proof queued as VRF-051, with VRF-001, VRF-014 and VRF-021 corrected.
+
+### Answers to the boundary review (rev-20261224T174352Z-c3e3e933)
+- The shared budget has a test that two budgets would fail: the lock comes free partway through the second
+  call's wait while the UI thread stays held, and the call is refused one bound after it began.
+- `Core/DocumentLock.cs` is `TryEnter` and `Exit` only. `DocumentLock.Run`, its timeout, the `Document is busy`
+  exception constructor and `UiWaitReason.LockHeld` had no caller left in the product and are gone (#240).
+  Consolidation: the tests that exercised only those paths went with them (`DocumentLockTests`:
+  `Run_ReturnsBodyResult_WhenLockFree`, `Run_Action_ExecutesBody_WhenLockFree`, `Run_PropagatesBodyException`,
+  `Run_ReleasesLock_AfterBodyThrows`, `Run_ThrowsDocumentBusy_WhenLockHeldBeyondTimeout`,
+  `Run_AcquiresAfterHolderReleases`, `DocumentBusyException_MessageNamesTimeoutAndRecovery`;
+  `UiWaitRefusalTests`: `TheLockTimeoutRefusal_KeepsItsReason` and the `LockHeld` row of the follow-up causes).
+  `TryEnter_TakesTheLock_WhenItIsExitedDuringTheWait` carries the one behaviour that outlived them.
+- The smoke harness stops a run on the new refusal, where it matched `Document is busy` (#240).
+- The sweep's two busy messages quoted in the common-errors guide are held to `SweepPlan` by
+  `QuotedRefusalTests` (#245). A test that would require every quoted message in the guide to have an entry
+  was not built: well over a hundred of its rows quote messages built in tool classes that need Rhino.
+- `Core/HeartbeatGate.cs`: the heartbeat's one-outstanding-stamp gate, host-free. On macOS a post that returns
+  with its stamp not run means Rhino dropped it, and the gate is released at once, so a call refused after a
+  drop is told Rhino did not run the request and not that a dialog is open. On Windows a returned post is not
+  known to mean that, and the gate still waits out its 30 s (#237 keeps the rest).
 
 ## Consumer note
 Breaking: a call whose work Rhino has not started within 30 s, the wait for another call to let go of the

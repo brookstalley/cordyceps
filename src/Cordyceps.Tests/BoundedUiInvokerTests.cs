@@ -81,6 +81,17 @@ namespace Cordyceps.Tests
                 return gate;
             }
 
+            /// <summary>
+            /// Queue a hold behind whatever is queued now, without waiting for it to start: from a
+            /// callback, it holds the UI thread from the moment that callback ends.
+            /// </summary>
+            public ManualResetEventSlim HoldNext()
+            {
+                var gate = new ManualResetEventSlim(false);
+                _queue.Add(() => gate.Wait(TimeSpan.FromSeconds(30)));
+                return gate;
+            }
+
             /// <summary>Wait until everything posted so far has run.</summary>
             public void Drain()
             {
@@ -93,7 +104,7 @@ namespace Cordyceps.Tests
         }
 
         private static BoundedUiInvoker Invoker(Action<Action> transport, SolverState uiWork = null, Func<HostStatus> status = null, TimeSpan? bound = null) =>
-            new BoundedUiInvoker(new DocumentLock(Ample), transport, uiWork, status, bound ?? Bound);
+            new BoundedUiInvoker(new DocumentLock(), transport, uiWork, status, bound ?? Bound);
 
         private static void WaitIdle(BoundedUiInvoker invoker) =>
             Assert.True(SpinWait.SpinUntil(() => !invoker.Busy, Ample), "the post loop did not go idle");
@@ -266,7 +277,7 @@ namespace Cordyceps.Tests
         {
             using var ui = new FakeUiThread();
             var refuse = true;
-            var invoker = new BoundedUiInvoker(new DocumentLock(Ample), ui.PostAndWait, null, null, Ample, null,
+            var invoker = new BoundedUiInvoker(new DocumentLock(), ui.PostAndWait, null, null, Ample, null,
                 loop =>
                 {
                     if (Volatile.Read(ref refuse)) throw new InvalidOperationException("no threads");
@@ -282,7 +293,7 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
-        public void TheLockWaitAndTheStartWait_ShareOneBound()
+        public void ACallThatNeverGetsTheLock_IsRefusedAtTheBound()
         {
             using var ui = new FakeUiThread();
             var state = new SolverState();
@@ -310,6 +321,83 @@ namespace Cordyceps.Tests
         }
 
         /// <summary>
+        /// The wait for the lock and the wait for the start share one bound, so a call that waited
+        /// for the lock has only what is left of it to wait for its start. Call A's work holds the
+        /// lock and, as it ends, leaves the UI thread held. Call B waits for the lock, gets it half
+        /// way through its bound, and posts behind the held UI thread. One budget refuses B one bound
+        /// after it began; a budget for each wait would refuse it one and a half bounds after.
+        /// </summary>
+        [Fact]
+        public void TheLockWaitAndTheStartWait_ShareOneBound()
+        {
+            // Long, so that thread wake-ups on a loaded machine are small beside the half bound that
+            // tells one budget from two.
+            var bound = TimeSpan.FromSeconds(3);
+            using var ui = new FakeUiThread();
+            var invoker = Invoker(ui.PostAndWait, bound: bound);
+            using var runningA = new ManualResetEventSlim(false);
+            using var releaseA = new ManualResetEventSlim(false);
+            using var startingB = new ManualResetEventSlim(false);
+            ManualResetEventSlim held = null;
+            long startedB = 0;
+            var ranB = 0;
+
+            var a = Task.Run(() => invoker.Run(() =>
+            {
+                runningA.Set();
+                releaseA.Wait(Ample);
+                // Queued behind A's own callback, ahead of B's, which is posted only once A lets go of the lock.
+                held = ui.HoldNext();
+                return 0;
+            }));
+            Task<(bool Refused, TimeSpan Took)> b = null;
+            try
+            {
+                Assert.True(runningA.Wait(Ample), "the first call's work did not start");
+                b = Task.Run(() =>
+                {
+                    Volatile.Write(ref startedB, Stopwatch.GetTimestamp());
+                    startingB.Set();
+                    try
+                    {
+                        invoker.Run(() => Interlocked.Increment(ref ranB));
+                        return (false, Stopwatch.GetElapsedTime(startedB));
+                    }
+                    catch (DocumentBusyException)
+                    {
+                        return (true, Stopwatch.GetElapsedTime(startedB));
+                    }
+                });
+                Assert.True(startingB.Wait(Ample), "the second call did not start");
+
+                Thread.Sleep(bound / 2);
+                var lockFreedAt = Stopwatch.GetElapsedTime(Volatile.Read(ref startedB));
+                releaseA.Set();
+                Assert.True(a.Wait(Ample), "the first call did not end");
+                Assert.True(b.Wait(bound + bound + Ample), "the second call did not end");
+                var (refused, took) = b.Result;
+
+                // Otherwise B never waited for the lock, or got it too late to have a budget left: nothing was tested.
+                Assert.True(lockFreedAt < bound * 0.9, $"the lock came free {lockFreedAt} into the second call's {bound}");
+                Assert.Equal(2, ui.Posts);
+                Assert.True(refused, "the second call ran although the UI thread was held");
+                Assert.InRange(took, bound - TimeSpan.FromMilliseconds(20), bound * 1.3);
+            }
+            finally
+            {
+                releaseA.Set();
+                a.Wait(Ample);
+                Volatile.Read(ref held)?.Set();
+                b?.Wait(bound + bound + Ample);
+            }
+
+            ui.Drain();
+            WaitIdle(invoker);
+            Assert.Equal(0, Volatile.Read(ref ranB));
+            Assert.Null(ui.Escaped);
+        }
+
+        /// <summary>
         /// The start-or-cancel decision under a real race: each callback runs on its own thread after
         /// a delay of its own, some well before the bound, some well after, many within a millisecond
         /// of it. For every call exactly one of "the work ran and the call returned its result" and
@@ -330,7 +418,7 @@ namespace Cordyceps.Tests
             var posted = 0;
             var arrived = 0;
             var next = -1;
-            var invoker = new BoundedUiInvoker(new DocumentLock(Ample), callback =>
+            var invoker = new BoundedUiInvoker(new DocumentLock(), callback =>
             {
                 var delay = delays[Interlocked.Increment(ref next) % calls];
                 Interlocked.Increment(ref posted);

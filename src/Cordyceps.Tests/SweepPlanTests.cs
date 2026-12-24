@@ -1433,6 +1433,18 @@ namespace Cordyceps.Tests
             };
         }
 
+        /// <summary>
+        /// The <c>stopped.message</c> of a sweep of 1, 2 and 5 whose trip to the UI thread number
+        /// <paramref name="refused"/> is refused: 2 is the read after '1', 3 the step for '2'. For
+        /// <see cref="QuotedRefusalTests"/>, which holds it to the guide.
+        /// </summary>
+        internal static string BusyStop(int refused)
+        {
+            var sweep = Run(new FakeHost(Slider(3m)) { BeforeUiCall = RefuseUiCall(refused) }, "1", "2", "5");
+            Assert.Equal(SweepStop.Busy, sweep.Stopped);
+            return (string)sweep.Reply["stopped"]["message"];
+        }
+
         [Fact]
         public void TheReadAfterAValue_RefusedAsBusy_EndsTheSweepAsBusy_WithoutSayingNothingWasDone()
         {

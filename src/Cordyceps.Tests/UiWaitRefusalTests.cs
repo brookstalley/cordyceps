@@ -137,19 +137,12 @@ namespace Cordyceps.Tests
             Assert.False(UiWaitRefusal.ReaderAnswersBusy(null));
         }
 
-        [Fact]
-        public void TheLockTimeoutRefusal_KeepsItsReason()
-        {
-            Assert.Equal(UiWaitReason.LockHeld, new DocumentBusyException(TimeSpan.FromSeconds(30)).Reason);
-        }
-
         [Theory]
         [InlineData(UiWaitReason.Solving, "solve")]
         [InlineData(UiWaitReason.OwnWork, "another Cordyceps operation")]
         [InlineData(UiWaitReason.Dialog, "dialog")]
         [InlineData(UiWaitReason.NotRun, "did not run the request")]
         [InlineData(UiWaitReason.Refused, "refused")]
-        [InlineData(UiWaitReason.LockHeld, "held the document")]
         public void TheCauseOfAFollowUpRefusal_NamesItsReason_AndNeverSaysNothingWasDone(string reason, string phrase)
         {
             var cause = UiWaitRefusal.Cause(new DocumentBusyException(reason, "Nothing was done, so the call is safe to repeat."));

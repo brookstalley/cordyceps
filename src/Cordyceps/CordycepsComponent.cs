@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Cordyceps.Core;
@@ -43,13 +44,19 @@ namespace Cordyceps
         /// <summary>
         /// How long an unrun heartbeat stamp blocks further ones. A wedged UI thread must not
         /// accumulate a stamp per second, but the gate must also expire: if a queued stamp is
-        /// ever dropped (host teardown, a torn-down message loop) an unconditional gate would
+        /// ever dropped where that cannot be seen (host teardown, a torn-down message loop, a
+        /// platform whose post returns before the stamp runs) an unconditional gate would
         /// leave the heartbeat frozen and report a perfectly healthy host as blocked forever.
         /// </summary>
         private static readonly TimeSpan HEARTBEAT_QUEUE_GATE = TimeSpan.FromSeconds(30);
 
-        // Ticks when the outstanding stamp was queued, or 0 when none is outstanding.
-        private static long _heartbeatQueuedTicks;
+        /// <summary>
+        /// At most one stamp outstanding (<see cref="HeartbeatGate"/>). Only on macOS is a returned post
+        /// known to have been processed by the main thread (<c>.prawduct/artifacts/api-notes-rhinocommon.md</c>),
+        /// so only there does a stamp that a post returned without running release the gate at once.
+        /// </summary>
+        private static readonly HeartbeatGate _heartbeatGate = new HeartbeatGate(
+            HEARTBEAT_QUEUE_GATE, returnedPostWasProcessed: RuntimeInformation.IsOSPlatform(OSPlatform.OSX));
 
         // Track which port this instance is using (0 = not running)
         private int _myPort = 0;
@@ -202,15 +209,16 @@ namespace Cordyceps
         /// until the main thread has run the stamp, so the timer thread would otherwise block for as
         /// long as the UI thread is wedged, and every expiry of <see cref="HEARTBEAT_QUEUE_GATE"/>
         /// would block another pool thread. The poster keeps that to one waiting thread and one
-        /// queued stamp. A stamp that cannot be queued releases the gate, so the next tick tries again.
+        /// queued stamp. A stamp that cannot be queued releases the gate, so the next tick tries again,
+        /// and so does one Rhino dropped, where that can be told (<see cref="HeartbeatGate.Carry"/>).
         /// </summary>
         private static readonly CoalescingPoster _heartbeatPoster = new CoalescingPoster(
-            work => RhinoApp.InvokeOnUiThread(work),
+            _heartbeatGate.Carry(work => RhinoApp.InvokeOnUiThread(work)),
             ex => DebugLog.Debug($"Heartbeat stamp failed: {ex.Message}"));
 
         private static void StampRefused(Exception ex)
         {
-            Interlocked.Exchange(ref _heartbeatQueuedTicks, 0);
+            _heartbeatGate.Release();
             DebugLog.Debug($"Heartbeat stamp could not be queued: {ex.Message}");
         }
 
@@ -222,10 +230,7 @@ namespace Cordyceps
         private static void StampHeartbeat()
         {
             // At most one stamp outstanding, but claim expires — see HEARTBEAT_QUEUE_GATE.
-            var now = DateTime.UtcNow.Ticks;
-            var queuedAt = Interlocked.Read(ref _heartbeatQueuedTicks);
-            if (queuedAt != 0 && now - queuedAt < HEARTBEAT_QUEUE_GATE.Ticks) return;
-            if (Interlocked.CompareExchange(ref _heartbeatQueuedTicks, now, queuedAt) != queuedAt) return;
+            if (!_heartbeatGate.TryClaim()) return;
 
             _heartbeatPoster.Request(StampOnUiThread, StampRefused);
         }
@@ -242,7 +247,7 @@ namespace Cordyceps
             }
             finally
             {
-                Interlocked.Exchange(ref _heartbeatQueuedTicks, 0);
+                _heartbeatGate.Release();
             }
         }
 

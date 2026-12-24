@@ -85,7 +85,6 @@ namespace Cordyceps.Core
                 case UiWaitReason.Dialog: return "Rhino's UI thread was held with no solve running, probably by a dialog that needs a human";
                 case UiWaitReason.NotRun: return "Rhino did not run the request";
                 case UiWaitReason.Refused: return "Rhino refused the work; it may be closing";
-                case UiWaitReason.LockHeld: return "another operation held the document";
                 default: return "Rhino's UI thread did not take it";
             }
         }

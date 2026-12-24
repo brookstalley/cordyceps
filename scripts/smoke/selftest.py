@@ -291,7 +291,7 @@ class Faults(Harness):
         def dialog(fake):
             fake.modal = True
         for words, reply, change in (("dialog open", None, dialog),
-                                     ("did not let go", {"success": False, "error": "Document is busy: another operation held it"}, lambda f: None)):
+                                     ("did not start a call in time", {"success": False, "error": "Rhino did not start this call within 30 s: another Cordyceps operation is running on the Rhino UI thread."}, lambda f: None)):
             with self.subTest(words):
                 fake = new_fake()
                 self.after(fake, lambda t, a: a.get("action") == "config", lambda r: change(fake) or reply or r)

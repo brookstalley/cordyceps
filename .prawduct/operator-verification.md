@@ -2310,10 +2310,12 @@ Live proof); the rest has not been run live.
      afterwards.
    - On this branch: the first call fails at about 30 s with `Rhino did not start this call within 30 s: Rhino took
      the request off its queue without running it. …`, and the second succeeds at once. If the heartbeat's own stamp
-     was queued behind the raising callback too, it was dropped with it and the heartbeat stays stale until its
-     30 s gate lets a new stamp through, so the first call may instead say `… a dialog is almost certainly open …`
-     and the 35 s `health` line show `modal_inferred: true` with no dialog open. Record which wording it gave and
-     what the `health` lines said.
+     was queued behind the raising callback too, it was dropped with it; on macOS its post returns without it having
+     run, which releases the heartbeat's gate (`Core/HeartbeatGate.cs`), so the next tick's stamp runs and the 35 s
+     `health` line shows the UI thread responsive. A first call that says `… a dialog is almost certainly open …`, or
+     a 35 s `health` line with `modal_inferred: true` and no dialog open, is a failure of that release. (On Windows a
+     returned post is not known to mean the stamp was dropped, so the gate waits out its 30 s and that wording can
+     still appear.) Record which wording it gave and what the `health` lines said.
    - The drop did not happen (the first call succeeds within seconds, and the `batch` lines show whether the raising
      callback ran): run it again, or raise `HOLD_S` in the script. Record how many runs it took.
 2. **A call behind a long solve is refused at 30 s, and its work never runs later:** add a Python 3 Script
