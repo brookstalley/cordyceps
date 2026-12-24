@@ -122,8 +122,9 @@ forms whether Z is sent or its value.
 - **A port, or an argument name the tool does not have**: it lists the valid ones. Correct the name; do not
   drop it, or what it was meant to set is lost.
 - **`success: false` with `solving: true` beside it**: the call was not run. Wait: poll
-  `gh_inspect(action='connection')` until `grasshopper.solving` is false, then resend. "Document is busy"
-  was not run either.
+  `gh_inspect(action='connection')` until `grasshopper.solving` is false, then resend. "Rhino did not start
+  this call within 30 s: …" was not run either: do what the rest of it says, then resend. A reply with
+  `solve.unread` did solve: read `status` instead of solving again.
 - **`solve.remedy`**: an edit that carries it was made, so do not send the edit again. Do what the remedy
   says, but do not turn on a solver that a person switched off. For `over_budget`, wait as above, then read
   the results.

@@ -104,9 +104,9 @@ is the right answer more often than not.
 | Symptom | Cause it usually means | Recovery |
 |---|---|---|
 | Client cannot connect | Component not on an open canvas, wrong port, or the port is taken | Place the component; read its runtime message; change `HttpPort` |
-| Calls return a busy error after 120 s | Another call holds the document | Wait, or let the other call finish; nothing needs repair |
+| Calls fail after 30 s with "Rhino did not start this call within 30 s: …" | A solve, another call's work or a dialog holds the UI thread, or Rhino dropped the work; the message says which | Do what the message says; nothing was done and nothing needs repair. A call that keeps failing behind work that never ends (a script stuck in a loop) needs Rhino restarted |
 | `modal_inferred: true` in replies | A dialog is open in Rhino | A human dismisses it. The agent should stop and say so, not retry |
-| Server answers `/health` but tool calls never return | UI thread blocked (long solve, hung script) | Wait for the solve, or stop the script; as a last resort, restart Rhino. Unsaved work is the user's to save first |
+| Server answers `/health` but a tool call never returns | The call's own work started on the UI thread and has not ended (a hung script it runs, a dialog it opened); calls behind it fail after 30 s | Wait for it to end, or have a human stop the script or close the dialog; as a last resort, restart Rhino. Unsaved work is the user's to save first |
 | A tool call failed partway | — | Nothing to do: the call rolled back. Read the error and retry |
 | Server will not start after an upgrade | Bad release or incompatible Rhino | Check the Rhino version (8.21+); install the previous version; file an issue |
 

@@ -339,7 +339,7 @@ class Run:
     def focused(self):
         """The focused document's {id, name}. The id comes from a heartbeat, so it is null for a
         moment after the server starts. A dialog holds Rhino's UI, and every call after it would
-        wait two minutes and be refused, so one that stays open ends the run."""
+        wait 30 s and be refused, so one that stays open ends the run."""
         start = time.monotonic()
         while True:
             reply = self.client.call("gh_inspect", "connection")
@@ -381,8 +381,8 @@ class Run:
                 and time.monotonic() < deadline:
             time.sleep(0.2 * self.pace)
             reply = self.client.call(tool, action, **arguments)
-        if not reply.ok and reply.error.startswith("Document is busy"):
-            raise StopRun(f"another operation holds Rhino and did not let go: {reply.error}")
+        if not reply.ok and reply.error.startswith("Rhino did not start this call within"):
+            raise StopRun(f"Rhino did not start a call in time, so every call after it would wait too: {reply.error}")
         self.track(tool, action, arguments, reply)
         return reply
 

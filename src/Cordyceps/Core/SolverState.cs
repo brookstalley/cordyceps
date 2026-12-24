@@ -273,14 +273,16 @@ namespace Cordyceps.Core
         public static readonly TimeSpan DefaultHeartbeatStaleAfter = TimeSpan.FromSeconds(5);
 
         /// <summary>
-        /// How long the UI thread may stay blocked while Cordyceps holds it before the hint says a
-        /// dialog may be waiting for a human. Holding the UI thread hides a dialog from
-        /// <see cref="HostStatus.ModalInferred"/>: one Grasshopper raises inside our own call (an
-        /// "undo failed" assert during a rollback) or one a human already had open while our call
-        /// waits to run. The work Cordyceps does on the UI thread (a bake, a viewport capture, a
-        /// save, a script compile) finishes in seconds, tens of seconds for a large one, so past a
-        /// minute a dialog is the likelier cause; it is still well inside the document lock's
-        /// two-minute wait, so the caller hears it before queued calls start failing.
+        /// How long the UI thread may stay blocked while Cordyceps's work is running on it before the
+        /// hint says a dialog may be waiting for a human. Running work hides a dialog from
+        /// <see cref="HostStatus.ModalInferred"/> when Grasshopper raises one inside our own call (an
+        /// "undo failed" assert during a rollback). A call still waiting for the UI thread does not
+        /// count as work (<see cref="BoundedUiInvoker"/> counts only work that has started), so a
+        /// dialog a human already had open is inferred as usual. The work Cordyceps does on the UI
+        /// thread (a bake, a viewport capture, a save, a script compile) finishes in seconds, tens of
+        /// seconds for a large one, so past a minute a dialog is the likelier cause. Calls queued
+        /// behind it are refused as busy after <see cref="BoundedUiInvoker.DefaultStartBound"/>
+        /// before then, with the reason; this hint is what the probe says once it has gone on longer.
         /// </summary>
         public static readonly TimeSpan UiWorkDialogSuspectedAfter = TimeSpan.FromSeconds(60);
 
@@ -317,9 +319,8 @@ namespace Cordyceps.Core
         private readonly AsyncLocal<Func<StatusInputs>> _requestServer = new AsyncLocal<Func<StatusInputs>>();
 
         /// <summary>
-        /// Depth of Cordyceps's own work currently occupying the UI thread. A depth, not a flag,
-        /// because concurrent HTTP handlers each marshal independently and the last one to finish
-        /// must be the one that clears it.
+        /// Depth of Cordyceps's own work currently running on the UI thread. A depth, not a flag, so
+        /// an unbalanced pair cannot clear it while other work is running; the last to end clears it.
         /// </summary>
         private int _uiWorkDepth;
 
@@ -327,10 +328,11 @@ namespace Cordyceps.Core
         public bool UiWorkInProgress => Volatile.Read(ref _uiWorkDepth) > 0;
 
         /// <summary>
-        /// Mark the start of work that occupies the UI thread. Call from the marshaling choke point
-        /// only, and always pair with <see cref="EndUiWork"/> in a finally — a leaked increment
+        /// Mark the start of work that occupies the UI thread. Called on the UI thread by
+        /// <see cref="BoundedUiInvoker"/> as the work begins, never for a call still waiting its
+        /// turn, and always paired with <see cref="EndUiWork"/> in a finally — a leaked increment
         /// suppresses modal inference for the rest of the session, which is the failure mode this
-        /// counter exists to prevent.
+        /// counter exists to prevent. A call that gave up before its work started never touched it.
         ///
         /// <para>Deliberately NOT called by the connection probe: the probe never touches the UI
         /// thread, so counting it would make the inference report "busy with our own work" during
@@ -701,7 +703,8 @@ namespace Cordyceps.Core
                     return $"The Rhino UI thread has not responded for {FormatAge(status.HeartbeatAgeMs)}, "
                          + "no solution is running, and Cordyceps is not doing anything. "
                          + "A modal dialog is almost certainly open and needs a human to dismiss it — "
-                         + "document-touching calls will block until it is cleared. Do not keep retrying.";
+                         + $"calls that need the UI thread are refused after {FormatAge((int)BoundedUiInvoker.DefaultStartBound.TotalMilliseconds)} "
+                         + "until it is cleared. Do not keep retrying.";
 
                 // The first seconds of every solve read like this: the heartbeat is not stale yet.
                 // An agent refused as busy here must not be told the refusal is a tool error.
@@ -709,16 +712,18 @@ namespace Cordyceps.Core
                     return $"Grasshopper is solving {solvingDoc}. The host is fine but busy: a recompute or sweep "
                          + "refused as busy now is expected, not a tool error. Poll gh_inspect(action='connection') "
                          + "until solving is false, then call again. A read that needs the UI thread (outline, tree, "
-                         + "status) waits for the solve until the UI thread has been held for "
-                         + $"{FormatAge((int)(staleAfter ?? DefaultHeartbeatStaleAfter).TotalMilliseconds)}, "
-                         + "and is refused as busy after that.";
+                         + "status) is refused as busy at once after the UI thread has been held for "
+                         + $"{FormatAge((int)(staleAfter ?? DefaultHeartbeatStaleAfter).TotalMilliseconds)}; "
+                         + $"one sent earlier waits up to {FormatAge((int)BoundedUiInvoker.DefaultStartBound.TotalMilliseconds)} for the solve "
+                         + "and then gets the same busy reply. Any other call whose work has not started by then is refused "
+                         + "as busy, having done nothing.";
 
                 default:
                     return "Healthy: the Rhino UI thread is responsive and no solution is running.";
             }
         }
 
-        private static string FormatAge(int? ageMs)
+        internal static string FormatAge(int? ageMs)
         {
             if (ageMs == null) return "an unknown time";
             var seconds = ageMs.Value / 1000.0;
