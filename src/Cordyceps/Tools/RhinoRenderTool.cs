@@ -94,7 +94,10 @@ namespace Cordyceps.Tools
                     Description = "Get/set background render settings",
                     Optional = new[] { "style", "colorTop", "colorBottom", "transparent" },
                     Example = "action='settings' OR action='settings', style='gradient', colorTop='#87CEEB'",
-                    Tips = new[] { "style: 'solid', 'gradient', or 'environment'" }
+                    Tips = new[] {
+                        "style: 'solid', 'gradient', or 'environment'",
+                        "Every value is checked before any is applied: a refused call changes nothing and names each bad value"
+                    }
                 },
                 ["ground"] = new ActionInfo
                 {
@@ -102,7 +105,10 @@ namespace Cordyceps.Tools
                     Description = "Get/set ground plane settings",
                     Optional = new[] { "groundEnabled", "groundAltitude", "autoAltitude", "shadowOnly", "material" },
                     Example = "action='ground', groundEnabled='true', shadowOnly='true'",
-                    Tips = new[] { "groundAltitude is in model units" }
+                    Tips = new[] {
+                        "groundAltitude is in model units",
+                        "material: a render material's name (material_list). Every value is checked and the material found before any is applied: a refused call changes nothing"
+                    }
                 },
                 ["sun"] = new ActionInfo
                 {
@@ -112,7 +118,8 @@ namespace Cordyceps.Tools
                     Example = "action='sun', sunEnabled='true', azimuth='180', sunAltitude='45'",
                     Tips = new[] {
                         "sunAltitude is in degrees (-90 to 90)",
-                        "azimuth/sunAltitude put the sun in manual mode; latitude/longitude/dateTime (without azimuth/sunAltitude in the same call) switch it back to computed mode — the response reports 'mode'"
+                        "azimuth/sunAltitude put the sun in manual mode; latitude/longitude/dateTime (without azimuth/sunAltitude in the same call) switch it back to computed mode — the response reports 'mode'",
+                        "azimuth (0-360), sunAltitude (-90 to 90), intensity (>= 0), latitude (-90 to 90), longitude (-180 to 180) and dateTime (ISO 8601) are all checked before any is applied: a refused call changes nothing and names each bad value"
                     }
                 },
                 ["skylight"] = new ActionInfo
@@ -120,7 +127,8 @@ namespace Cordyceps.Tools
                     Name = "skylight",
                     Description = "Get/set skylight settings",
                     Optional = new[] { "skylightEnabled", "shadowIntensity", "customEnvironment" },
-                    Example = "action='skylight', skylightEnabled='true'"
+                    Example = "action='skylight', skylightEnabled='true'",
+                    Tips = new[] { "shadowIntensity >= 0; customEnvironment: a render environment's name (env_list). Every value is checked and the environment found before any is applied: a refused call changes nothing" }
                 },
                 ["help"] = new ActionInfo
                 {

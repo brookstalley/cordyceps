@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using Cordyceps.Core;
 using Newtonsoft.Json;
@@ -10,59 +9,58 @@ using Rhino.Render;
 
 namespace Cordyceps.Tools
 {
+    // Each of these actions reads and checks every argument (Core/RenderSettingsInputs.cs) and
+    // resolves every name before it opens the undo record, because every RhinoCommon setter used
+    // here writes through to the document at once: RenderSettings, GroundPlane, Skylight and Sun
+    // each commit through RhinoDoc.RenderSettings' setter on every property set. A refusal
+    // therefore returns before anything is written. A call that only reads opens no undo record.
     public partial class RhinoRenderTool
     {
         #region Settings Actions
 
         private string ActionSettings(string style, string colorTop, string colorBottom, bool? transparent)
         {
-            return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "settings", () =>
+            return _context.ExecuteOnUiThread(() =>
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                var rs = rhinoDoc.RenderSettings;
+                if (!BackgroundSettings.TryParse(style, colorTop, colorBottom, transparent, out var wanted, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
+
                 var modified = new List<string>();
-
-                if (!string.IsNullOrEmpty(style))
+                if (wanted.ChangesAnything)
                 {
-                    BackgroundStyle bgStyle;
-                    switch (style.ToLowerInvariant())
+                    ToolHelpers.WithUndoRecord(rhinoDoc, "settings", () =>
                     {
-                        case "solid": case "solidcolor": bgStyle = BackgroundStyle.SolidColor; break;
-                        case "gradient": bgStyle = BackgroundStyle.Gradient; break;
-                        case "environment": bgStyle = BackgroundStyle.Environment; break;
-                        default: return ResponseHelpers.ErrorResponse($"Invalid style: {style}. Use 'solid', 'gradient', or 'environment'");
-                    }
-                    rs.BackgroundStyle = bgStyle;
-                    modified.Add("style");
+                        var target = rhinoDoc.RenderSettings;
+                        if (wanted.Style.HasValue)
+                        {
+                            target.BackgroundStyle = ToRhinoBackgroundStyle(wanted.Style.Value);
+                            modified.Add("style");
+                        }
+                        if (wanted.ColorTop.HasValue)
+                        {
+                            target.BackgroundColorTop = wanted.ColorTop.Value;
+                            modified.Add("colorTop");
+                        }
+                        if (wanted.ColorBottom.HasValue)
+                        {
+                            target.BackgroundColorBottom = wanted.ColorBottom.Value;
+                            modified.Add("colorBottom");
+                        }
+                        if (wanted.Transparent.HasValue)
+                        {
+                            target.TransparentBackground = wanted.Transparent.Value;
+                            modified.Add("transparent");
+                        }
+                        return null;
+                    });
+                    rhinoDoc.Views.Redraw();
                 }
 
-                if (!string.IsNullOrEmpty(colorTop))
-                {
-                    if (!ParseHelpers.TryParseColor(colorTop, out var color))
-                        return ResponseHelpers.ErrorResponse($"Invalid colorTop: {colorTop}");
-                    rs.BackgroundColorTop = color;
-                    modified.Add("colorTop");
-                }
-
-                if (!string.IsNullOrEmpty(colorBottom))
-                {
-                    if (!ParseHelpers.TryParseColor(colorBottom, out var color))
-                        return ResponseHelpers.ErrorResponse($"Invalid colorBottom: {colorBottom}");
-                    rs.BackgroundColorBottom = color;
-                    modified.Add("colorBottom");
-                }
-
-                if (transparent.HasValue)
-                {
-                    rs.TransparentBackground = transparent.Value;
-                    modified.Add("transparent");
-                }
-
-                rhinoDoc.Views.Redraw();
-
+                var rs = rhinoDoc.RenderSettings;
                 return JsonConvert.SerializeObject(new
                 {
                     success = true,
@@ -72,219 +70,240 @@ namespace Cordyceps.Tools
                     transparentBackground = rs.TransparentBackground,
                     modified
                 });
-            }));
+            });
         }
+
+        private static BackgroundStyle ToRhinoBackgroundStyle(BackgroundChoice choice) => choice switch
+        {
+            BackgroundChoice.SolidColor => BackgroundStyle.SolidColor,
+            BackgroundChoice.Gradient => BackgroundStyle.Gradient,
+            BackgroundChoice.Environment => BackgroundStyle.Environment,
+            _ => throw new ArgumentOutOfRangeException(nameof(choice), choice, null)
+        };
 
         private string ActionGround(bool? enabled, double altitude, bool? autoAltitude, bool? shadowOnly, string material)
         {
-            return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "ground", () =>
+            return _context.ExecuteOnUiThread(() =>
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                var gp = rhinoDoc.RenderSettings.GroundPlane;
+                if (!GroundSettings.TryParse(enabled, altitude, autoAltitude, shadowOnly, material, out var wanted, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
+
+                RenderMaterial groundMaterial = null;
+                if (wanted.Material != null)
+                {
+                    groundMaterial = FindGroundMaterial(rhinoDoc, wanted.Material);
+                    if (groundMaterial == null)
+                        return ResponseHelpers.ErrorResponse($"Material '{wanted.Material}' not found");
+                }
+
                 var modified = new List<string>();
-
-                if (enabled.HasValue)
+                if (wanted.ChangesAnything)
                 {
-                    gp.Enabled = enabled.Value;
-                    modified.Add("groundEnabled");
+                    ToolHelpers.WithUndoRecord(rhinoDoc, "ground", () =>
+                    {
+                        var gp = rhinoDoc.RenderSettings.GroundPlane;
+                        if (wanted.Enabled.HasValue)
+                        {
+                            gp.Enabled = wanted.Enabled.Value;
+                            modified.Add("groundEnabled");
+                        }
+                        if (wanted.Altitude.HasValue)
+                        {
+                            gp.Altitude = wanted.Altitude.Value;
+                            modified.Add("groundAltitude");
+                        }
+                        if (wanted.AutoAltitude.HasValue)
+                        {
+                            gp.AutoAltitude = wanted.AutoAltitude.Value;
+                            modified.Add("autoAltitude");
+                        }
+                        if (wanted.ShadowOnly.HasValue)
+                        {
+                            gp.ShadowOnly = wanted.ShadowOnly.Value;
+                            modified.Add("shadowOnly");
+                        }
+                        if (groundMaterial != null)
+                        {
+                            gp.MaterialInstanceId = groundMaterial.Id;
+                            modified.Add("material");
+                        }
+                        return null;
+                    });
+                    rhinoDoc.Views.Redraw();
                 }
 
-                if (!double.IsNaN(altitude))
-                {
-                    gp.Altitude = altitude;
-                    modified.Add("groundAltitude");
-                }
-
-                if (autoAltitude.HasValue)
-                {
-                    gp.AutoAltitude = autoAltitude.Value;
-                    modified.Add("autoAltitude");
-                }
-
-                if (shadowOnly.HasValue)
-                {
-                    gp.ShadowOnly = shadowOnly.Value;
-                    modified.Add("shadowOnly");
-                }
-
-                if (!string.IsNullOrEmpty(material))
-                {
-                    var mat = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
-                        m.Name.Equals(material, StringComparison.OrdinalIgnoreCase));
-                    if (mat == null)
-                        return ResponseHelpers.ErrorResponse($"Material '{material}' not found");
-                    gp.MaterialInstanceId = mat.Id;
-                    modified.Add("material");
-                }
-
-                rhinoDoc.Views.Redraw();
-
+                var now = rhinoDoc.RenderSettings.GroundPlane;
                 return JsonConvert.SerializeObject(new
                 {
                     success = true,
-                    enabled = gp.Enabled,
-                    altitude = gp.Altitude,
-                    autoAltitude = gp.AutoAltitude,
-                    shadowOnly = gp.ShadowOnly,
+                    enabled = now.Enabled,
+                    altitude = now.Altitude,
+                    autoAltitude = now.AutoAltitude,
+                    shadowOnly = now.ShadowOnly,
                     modified
                 });
-            }));
+            });
+        }
+
+        /// <summary>The render material <c>ground</c> puts on the ground plane, or null when none fits.</summary>
+        private static RenderMaterial FindGroundMaterial(RhinoDoc rhinoDoc, string name)
+        {
+            return rhinoDoc.RenderMaterials.FirstOrDefault(m =>
+                m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         }
 
         private string ActionSun(bool? enabled, double azimuth, double altitude, double intensity, double latitude, double longitude, string dateTime)
         {
-            return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "sun", () =>
+            return _context.ExecuteOnUiThread(() =>
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                var sun = rhinoDoc.Lights.Sun;
+                if (!SunSettings.TryParse(enabled, azimuth, altitude, intensity, latitude, longitude, dateTime, out var wanted, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
+
                 var modified = new List<string>();
-
-                if (enabled.HasValue)
+                if (wanted.ChangesAnything)
                 {
-                    sun.Enabled = enabled.Value;
-                    modified.Add("sunEnabled");
-                }
-
-                if (!double.IsNaN(intensity))
-                {
-                    if (intensity < 0)
-                        return ResponseHelpers.ErrorResponse($"Invalid intensity: {intensity} (must be >= 0)");
-                    sun.Intensity = intensity;
-                    modified.Add("intensity");
-                }
-
-                if (!double.IsNaN(azimuth) || !double.IsNaN(altitude))
-                {
-                    double az = sun.Azimuth, alt = sun.Altitude;
-
-                    if (!double.IsNaN(azimuth))
+                    ToolHelpers.WithUndoRecord(rhinoDoc, "sun", () =>
                     {
-                        if (azimuth < 0 || azimuth > 360)
-                            return ResponseHelpers.ErrorResponse($"Invalid azimuth: {azimuth} (must be 0-360)");
-                        az = azimuth;
-                        modified.Add("azimuth");
-                    }
+                        var sun = rhinoDoc.Lights.Sun;
+                        if (wanted.Enabled.HasValue)
+                        {
+                            sun.Enabled = wanted.Enabled.Value;
+                            modified.Add("sunEnabled");
+                        }
+                        if (wanted.Intensity.HasValue)
+                        {
+                            sun.Intensity = wanted.Intensity.Value;
+                            modified.Add("intensity");
+                        }
 
-                    if (!double.IsNaN(altitude))
-                    {
-                        if (altitude < -90 || altitude > 90)
-                            return ResponseHelpers.ErrorResponse($"Invalid sunAltitude: {altitude}");
-                        alt = altitude;
-                        modified.Add("sunAltitude");
-                    }
+                        if (wanted.SetsPosition)
+                        {
+                            // Both are written together; the one not given keeps its present value.
+                            double az = wanted.Azimuth ?? sun.Azimuth;
+                            double alt = wanted.Altitude ?? sun.Altitude;
+                            sun.ManualControlOn = true;
+                            sun.Azimuth = az;
+                            sun.Altitude = alt;
+                            if (wanted.Azimuth.HasValue) modified.Add("azimuth");
+                            if (wanted.Altitude.HasValue) modified.Add("sunAltitude");
+                            modified.Add("manualControl");
+                        }
+                        else if (wanted.WantsComputedPosition && sun.ManualControlOn)
+                        {
+                            // Latitude, longitude and date drive the sun only while manual control is
+                            // off; given without a position, they would otherwise change nothing.
+                            sun.ManualControlOn = false;
+                            modified.Add("manualControl");
+                        }
 
-                    sun.ManualControlOn = true;
-                    sun.Azimuth = az;
-                    sun.Altitude = alt;
-                    modified.Add("manualControl");
+                        if (wanted.Latitude.HasValue)
+                        {
+                            sun.Latitude = wanted.Latitude.Value;
+                            modified.Add("latitude");
+                        }
+                        if (wanted.Longitude.HasValue)
+                        {
+                            sun.Longitude = wanted.Longitude.Value;
+                            modified.Add("longitude");
+                        }
+                        if (wanted.DateTime.HasValue)
+                        {
+                            sun.SetDateTime(wanted.DateTime.Value, DateTimeKind.Local);
+                            modified.Add("dateTime");
+                        }
+                        return null;
+                    });
+                    rhinoDoc.Views.Redraw();
                 }
 
-                // Latitude/longitude/dateTime only affect the sun position while manual control
-                // is OFF. When they are provided without azimuth/altitude in the same call, the
-                // caller wants the computed position — switch manual control off so the values
-                // take effect instead of being silent no-ops.
-                bool hasManual = !double.IsNaN(azimuth) || !double.IsNaN(altitude);
-                bool hasComputed = !double.IsNaN(latitude) || !double.IsNaN(longitude) || !string.IsNullOrEmpty(dateTime);
-                if (hasComputed && !hasManual && sun.ManualControlOn)
-                {
-                    sun.ManualControlOn = false;
-                    modified.Add("manualControl");
-                }
-
-                if (!double.IsNaN(latitude))
-                {
-                    if (latitude < -90 || latitude > 90)
-                        return ResponseHelpers.ErrorResponse($"Invalid latitude: {latitude}");
-                    sun.Latitude = latitude;
-                    modified.Add("latitude");
-                }
-
-                if (!double.IsNaN(longitude))
-                {
-                    if (longitude < -180 || longitude > 180)
-                        return ResponseHelpers.ErrorResponse($"Invalid longitude: {longitude}");
-                    sun.Longitude = longitude;
-                    modified.Add("longitude");
-                }
-
-                if (!string.IsNullOrEmpty(dateTime))
-                {
-                    if (!DateTime.TryParse(dateTime, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt))
-                        return ResponseHelpers.ErrorResponse($"Invalid dateTime: {dateTime}");
-                    sun.SetDateTime(dt, DateTimeKind.Local);
-                    modified.Add("dateTime");
-                }
-
-                rhinoDoc.Views.Redraw();
-
+                var now = rhinoDoc.Lights.Sun;
                 return JsonConvert.SerializeObject(new
                 {
                     success = true,
-                    enabled = sun.Enabled,
-                    manualControl = sun.ManualControlOn,
-                    mode = sun.ManualControlOn ? "manual" : "computed",
-                    azimuth = sun.Azimuth,
-                    altitude = sun.Altitude,
-                    intensity = sun.Intensity,
+                    enabled = now.Enabled,
+                    manualControl = now.ManualControlOn,
+                    mode = now.ManualControlOn ? "manual" : "computed",
+                    azimuth = now.Azimuth,
+                    altitude = now.Altitude,
+                    intensity = now.Intensity,
                     modified
                 });
-            }));
+            });
         }
 
         private string ActionSkylight(bool? enabled, double shadowIntensity, string customEnvironment)
         {
-            return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(RhinoDoc.ActiveDoc, "skylight", () =>
+            return _context.ExecuteOnUiThread(() =>
             {
                 var rhinoDoc = RhinoDoc.ActiveDoc;
                 if (rhinoDoc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                var rs = rhinoDoc.RenderSettings;
-                var skylight = rs.Skylight;
+                if (!SkylightSettings.TryParse(enabled, shadowIntensity, customEnvironment, out var wanted, out var error))
+                    return ResponseHelpers.ErrorResponse(error);
+
+                RenderEnvironment skylightEnvironment = null;
+                if (wanted.CustomEnvironment != null)
+                {
+                    skylightEnvironment = FindSkylightEnvironment(rhinoDoc, wanted.CustomEnvironment);
+                    if (skylightEnvironment == null)
+                        return ResponseHelpers.ErrorResponse($"Environment '{wanted.CustomEnvironment}' not found");
+                }
+
                 var modified = new List<string>();
-
-                if (enabled.HasValue)
+                if (wanted.ChangesAnything)
                 {
-                    skylight.Enabled = enabled.Value;
-                    modified.Add("skylightEnabled");
+                    ToolHelpers.WithUndoRecord(rhinoDoc, "skylight", () =>
+                    {
+                        var rs = rhinoDoc.RenderSettings;
+                        var skylight = rs.Skylight;
+                        if (wanted.Enabled.HasValue)
+                        {
+                            skylight.Enabled = wanted.Enabled.Value;
+                            modified.Add("skylightEnabled");
+                        }
+                        if (wanted.ShadowIntensity.HasValue)
+                        {
+                            skylight.ShadowIntensity = wanted.ShadowIntensity.Value;
+                            modified.Add("shadowIntensity");
+                        }
+                        if (skylightEnvironment != null)
+                        {
+                            rs.SetRenderEnvironment(RenderSettings.EnvironmentUsage.Skylighting, skylightEnvironment);
+                            rs.SetRenderEnvironmentOverride(RenderSettings.EnvironmentUsage.Skylighting, true);
+                            modified.Add("customEnvironment");
+                        }
+                        return null;
+                    });
+                    rhinoDoc.Views.Redraw();
                 }
 
-                if (!double.IsNaN(shadowIntensity))
-                {
-                    if (shadowIntensity < 0)
-                        return ResponseHelpers.ErrorResponse($"Invalid shadowIntensity: {shadowIntensity} (must be >= 0)");
-                    skylight.ShadowIntensity = shadowIntensity;
-                    modified.Add("shadowIntensity");
-                }
-
-                if (!string.IsNullOrEmpty(customEnvironment))
-                {
-                    var env = rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
-                        e.Name.Equals(customEnvironment, StringComparison.OrdinalIgnoreCase));
-                    if (env == null)
-                        return ResponseHelpers.ErrorResponse($"Environment '{customEnvironment}' not found");
-                    rs.SetRenderEnvironment(RenderSettings.EnvironmentUsage.Skylighting, env);
-                    rs.SetRenderEnvironmentOverride(RenderSettings.EnvironmentUsage.Skylighting, true);
-                    modified.Add("customEnvironment");
-                }
-
-                rhinoDoc.Views.Redraw();
-
+                var nowSettings = rhinoDoc.RenderSettings;
+                var nowSkylight = nowSettings.Skylight;
                 return JsonConvert.SerializeObject(new
                 {
                     success = true,
-                    enabled = skylight.Enabled,
-                    shadowIntensity = skylight.ShadowIntensity,
-                    customEnvironmentOn = rs.RenderEnvironmentOverride(RenderSettings.EnvironmentUsage.Skylighting),
+                    enabled = nowSkylight.Enabled,
+                    shadowIntensity = nowSkylight.ShadowIntensity,
+                    customEnvironmentOn = nowSettings.RenderEnvironmentOverride(RenderSettings.EnvironmentUsage.Skylighting),
                     modified
                 });
-            }));
+            });
+        }
+
+        /// <summary>The render environment <c>skylight</c> lights the scene with, or null when none fits.</summary>
+        private static RenderEnvironment FindSkylightEnvironment(RhinoDoc rhinoDoc, string name)
+        {
+            return rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
+                e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         }
 
         #endregion
