@@ -101,7 +101,10 @@ sum with each member's position), `view`, `capture_region`, and batch steps (`Co
 
 Names of canvas objects, groups,
 ports and component types follow `data-model.md` → Entities: exact match or a refusal with
-candidates, never a guess.
+candidates, never a guess. Rhino layer, material and environment names follow `data-model.md` →
+Direction (`Core/RhinoNames.cs`): a layer by full path or a short name only one layer has, a material
+or environment by id or a name only one has, case ignored; a name several share is refused with every
+one it fits listed in the sentence (full paths; name and id), and with no `code`.
 
 **Outputs.** A `tools/call` result is one text content item holding a JSON object:
 
@@ -127,7 +130,12 @@ candidates, never a guess.
   On a slider with its own expression, `config`'s `value` is the expression's result, as `get`'s is,
   and both add `expression` and `sliderValue`, the number the slider holds; `requested` and `note`
   compare the request with that number.
-- Per-id actions return per-id results, and `success:false` overall when any id failed.
+- Per-id actions return per-id results, and `success:false` overall when any id failed. A
+  `gh_canvas` `delete`, `move`, `preview` or `enable` that named one object and failed also has that
+  entry's `error`, and a refused name's `code` and `candidates`, at the top.
+- `gh_wire connect` given `allowLoop=true` makes a wire that closes a loop, and its reply then has
+  `loop`, a sentence naming the loop; without the argument the wire is refused, and `loop` is never
+  present.
 - There is no pagination. Long listings are capped where they are (`outline` problems at 10,
   `tree` at 50 ids per call); `status` is not capped.
 
@@ -154,7 +162,9 @@ refused name, and on a call refused because of the document; `rolledBack` (boole
 the reason) with `success: false` on a `layer_delete deleteObjects=true` refused before it changed
 anything, and `skipped` (at most 50 ids, each with where the object is now) with a `note` on a
 `layer_delete` that ran and could not delete or move every object, whose `success` says whether the layer went; `notApplied` (names of settings) with
-`success: false` on a `layer_set` Rhino ignored part of;
+`success: false` on a `layer_set` Rhino ignored part of; `skipped` (`[{output, index, type, reason}]`,
+at most 50) with `itemCount` and a `note` on a `bake` that left items out, `success: false` with an
+`error` when the outputs held items and none was baked;
 per-id result entries on bulk canvas actions; `notMoved`
 (`[{id, error}]`) on a `group_move` that left a listed id behind, with `success` still true when
 that id is no longer on the canvas; `notOnCanvas` (array of ids) on a `group_remove` that dropped a
@@ -193,12 +203,15 @@ on: a value never changes meaning. This table is every code a tool reply can car
   `sourceId` or `targetId`, `control` or `read`. So does each entry of a batch's `failed`.
 - In a batch a candidate can be an object the batch itself creates. It has no id yet, so `id` is null
   and `step` and `ref` say which it is.
-- `code` belongs to the `error` beside it. In a per-id reply it is on each failed entry, and not at the
-  top, where `error` (when there is one) only counts the failures. `gh_inspect tree`, whose `errors`
+- `code` belongs to the `error` beside it. In a per-id reply it is on each failed entry. At the top it
+  is there only when the call named one object (`delete`, `move`, `preview`, `enable`), beside that
+  entry's own `error`; with several, the top `error` (when there is one) only counts the failures. `gh_inspect tree`, whose `errors`
   are sentences, has `unresolved` for the names it could not resolve.
 - A type is passed back as a spelling and an object as an id, so `matches` and `suggestions` carry
   `use` and `candidates` carry `id`.
-- A failure with no `code` is about neither a name, the document nor an unused argument: a port, a value, a busy host.
+- A failure with no `code` is about neither a canvas object's, group's or type's name, the document nor an
+  unused argument: a port, a value, a busy host, or a Rhino layer, material or environment name, whose
+  refusal lists its candidates in the sentence.
   Those are sentences only. Whether they get codes too is undecided.
 - An object of Cordyceps's own reads as `unknown_object`, like any id that names nothing.
 
@@ -256,8 +269,8 @@ What the project actually does, from the CHANGELOG:
   otherwise (`project-preferences.md`, owner norm 2026-11-09). Adding an action or an optional
   parameter is non-breaking.
 - **Breaking changes ship in ordinary releases**, including patch and minor versions, each flagged
-  `**Breaking:**` in `CHANGELOG.md` with what changed and what to call instead (the Unreleased
-  section has 25 at the time of writing). There is no deprecation window and no in-band
+  `**Breaking:**` in `CHANGELOG.md` with what changed and what to call instead (each release's
+  `### Changed` section lists them). There is no deprecation window and no in-band
   deprecation warning.
 - Most breaking changes so far made the server **stricter** (refuse what it used to guess at),
   which breaks callers that relied on the guess, not callers using the documented form.
@@ -313,7 +326,9 @@ never a stack trace. Two actions execute code by design (`gh_script set`/`config
   (1–300 s). Past it, the reply says `over_budget` and the solve keeps running; the caller polls
   `gh_inspect(action='connection')` until `solving` is false. Nothing is held open longer.
 - **Concurrency:** calls may arrive concurrently; document work is serialized on the Rhino UI
-  thread, and a caller waiting more than 120 s for it gets a busy error. There are no conditional
+  thread, and a call whose work has not started within 30 s (the wait for the document lock
+  included) gets a busy error, having done nothing; work that has started is waited for until it
+  ends. The error has no `code`: the status block is what a client branches on. There are no conditional
   writes (no ETag); a human editing the same canvas is the expected concurrent writer.
 - **Correlation:** the JSON-RPC `id` is echoed exactly (including `"id": null`). No separate request
   id.

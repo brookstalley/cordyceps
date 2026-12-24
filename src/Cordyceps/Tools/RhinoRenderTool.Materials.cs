@@ -31,6 +31,43 @@ namespace Cordyceps.Tools
 
         #region Material Actions
 
+        /// <summary>
+        /// The render material a caller names, by id or by a name only one has (case ignored). Every
+        /// by-name render-material lookup in the tools goes through here.
+        /// </summary>
+        internal static RhinoNameMatch<RenderMaterial> FindRenderMaterial(RhinoDoc doc, string wanted) =>
+            RhinoNames.Content("material", wanted, doc.RenderMaterials, m => m.Id, m => m.Name);
+
+        /// <summary>
+        /// The material a caller names: a render material first, then, when no render material fits,
+        /// a legacy material of the table, by the same rule. Exactly one of the two is set on success;
+        /// the error otherwise. A name two materials share is refused, never resolved to either.
+        /// The two tables are asked in turn and never pooled: a render material that is in use has
+        /// an entry of the same name in the legacy table, so pooling them would make its name fit
+        /// two entries, and the render material is the one the caller sees in <c>material_list</c>.
+        /// </summary>
+        private static string ResolveMaterial(RhinoDoc doc, string wanted, out RenderMaterial render, out Material legacy)
+        {
+            render = null;
+            legacy = null;
+            var rendered = FindRenderMaterial(doc, wanted);
+            if (rendered.Found)
+            {
+                render = rendered.Match;
+                return null;
+            }
+            if (rendered.Ambiguous)
+                return rendered.Error;
+
+            var table = RhinoNames.Content("material", wanted, doc.Materials.Where(m => !m.IsDeleted), m => m.Id, m => m.Name);
+            if (table.Found)
+            {
+                legacy = table.Match;
+                return null;
+            }
+            return table.Ambiguous ? table.Error : rendered.Error;
+        }
+
         private string ActionMaterialList()
         {
             return _context.ExecuteOnUiThread(() =>
@@ -103,10 +140,12 @@ namespace Cordyceps.Tools
                     return ResponseHelpers.ErrorResponse($"Unknown slot: '{slot}'. Valid slots: {string.Join(", ", PbrSlotMap.Keys)}");
                 }
 
-                var renderMaterial = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
-                    m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (renderMaterial == null)
-                    return ResponseHelpers.ErrorResponse($"Material '{name}' not found. Use material_list to see available materials.");
+                var found = FindRenderMaterial(rhinoDoc, name);
+                if (!found.Found)
+                    return ResponseHelpers.ErrorResponse(found.Ambiguous
+                        ? found.Error
+                        : $"{found.Error}. Use material_list to see available materials.");
+                var renderMaterial = found.Match;
 
                 bool isRemove = string.IsNullOrEmpty(path);
 
@@ -259,9 +298,10 @@ namespace Cordyceps.Tools
 
                 var materialName = !string.IsNullOrEmpty(name) ? name : $"{type} Material";
 
-                var existing = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
-                    m.Name.Equals(materialName, StringComparison.OrdinalIgnoreCase));
-                if (existing != null)
+                var already = RhinoNames.ExistingContent("material", materialName, rhinoDoc.RenderMaterials, m => m.Id, m => m.Name);
+                if (already.Ambiguous)
+                    return ResponseHelpers.ErrorResponse(already.Error);
+                if (already.Match is { } existing)
                 {
                     return JsonConvert.SerializeObject(new
                     {
@@ -331,9 +371,10 @@ namespace Cordyceps.Tools
                 if (!ParseHelpers.TryParseOptionalColor(emission, out var emissionColor, out var emissionError))
                     return ResponseHelpers.ErrorResponse($"{emissionError} (emission)");
 
-                var existing = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
-                    m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (existing != null)
+                var already = RhinoNames.ExistingContent("material", name, rhinoDoc.RenderMaterials, m => m.Id, m => m.Name);
+                if (already.Ambiguous)
+                    return ResponseHelpers.ErrorResponse(already.Error);
+                if (already.Match is { } existing)
                 {
                     return JsonConvert.SerializeObject(new
                     {
@@ -448,20 +489,11 @@ namespace Cordyceps.Tools
                 if (!ParseHelpers.TryParseGuidArray(objectIds, out var guids, out var parseError))
                     return ResponseHelpers.ErrorResponse(parseError);
 
-                RenderMaterial renderMaterial = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
-                    m.Name.Equals(material, StringComparison.OrdinalIgnoreCase));
-
-                int materialIndex = -1;
-                if (renderMaterial == null)
-                {
-                    // Legacy materials: resolve by name first (same lookup material_delete
-                    // uses), then fall back to a numeric-index string.
-                    materialIndex = rhinoDoc.Materials.Find(material, true);
-                    if (materialIndex < 0 && int.TryParse(material, out var idx) && idx >= 0 && idx < rhinoDoc.Materials.Count)
-                        materialIndex = idx;
-                    if (materialIndex < 0)
-                        return ResponseHelpers.ErrorResponse($"Material '{material}' not found");
-                }
+                // A material is named by id or name, never by table index: a name that reads as a
+                // number is a name.
+                var materialError = ResolveMaterial(rhinoDoc, material, out var renderMaterial, out var legacyMaterial);
+                if (materialError != null)
+                    return ResponseHelpers.ErrorResponse(materialError);
 
                 var outcome = new BulkOutcome(BulkAction.MaterialApply);
                 outcome.Apply(guids, guid =>
@@ -476,14 +508,14 @@ namespace Cordyceps.Tools
                     if (renderMaterial != null)
                         attrs.RenderMaterial = renderMaterial;
                     else
-                        attrs.MaterialIndex = materialIndex;
+                        attrs.MaterialIndex = legacyMaterial.Index;
 
                     return BulkOutcome.Changed(rhinoDoc.Objects.ModifyAttributes(obj, attrs, true));
                 });
 
                 rhinoDoc.Views.Redraw();
 
-                return outcome.Reply(renderMaterial?.Name ?? material);
+                return outcome.Reply(renderMaterial?.Name ?? legacyMaterial.Name);
             }));
         }
 
@@ -495,33 +527,37 @@ namespace Cordyceps.Tools
                 if (rhinoDoc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                var renderMaterial = rhinoDoc.RenderMaterials.FirstOrDefault(m =>
-                    m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                var materialError = ResolveMaterial(rhinoDoc, name, out var renderMaterial, out var legacyMaterial);
+                if (materialError != null)
+                    return ResponseHelpers.ErrorResponse(materialError);
 
                 if (renderMaterial != null)
                 {
-                    var deleted = rhinoDoc.RenderMaterials.Remove(renderMaterial);
-                    if (!deleted)
-                        return ResponseHelpers.ErrorResponse($"Failed to delete material '{name}' — it may be in use by objects or layers; unassign it first");
-                    return JsonConvert.SerializeObject(new { success = true, name, deleted = true });
+                    var materialName = renderMaterial.Name;
+                    var materialId = renderMaterial.Id.ToString();
+                    if (!rhinoDoc.RenderMaterials.Remove(renderMaterial))
+                        return ResponseHelpers.ErrorResponse($"Failed to delete material '{materialName}' — it may be in use by objects or layers; unassign it first");
+                    return JsonConvert.SerializeObject(new { success = true, name = materialName, id = materialId, deleted = true });
                 }
 
-                var materialIndex = rhinoDoc.Materials.Find(name, true);
-                if (materialIndex >= 0)
-                {
-                    var deleted = rhinoDoc.Materials.DeleteAt(materialIndex);
-                    if (!deleted)
-                        return ResponseHelpers.ErrorResponse($"Failed to delete legacy material '{name}' — it may be in use by objects or layers; unassign it first");
-                    return JsonConvert.SerializeObject(new { success = true, name, deleted = true });
-                }
-
-                return ResponseHelpers.ErrorResponse($"Material '{name}' not found");
+                var legacyName = legacyMaterial.Name;
+                var legacyId = legacyMaterial.Id.ToString();
+                if (!rhinoDoc.Materials.DeleteAt(legacyMaterial.Index))
+                    return ResponseHelpers.ErrorResponse($"Failed to delete legacy material '{legacyName}' — it may be in use by objects or layers; unassign it first");
+                return JsonConvert.SerializeObject(new { success = true, name = legacyName, id = legacyId, deleted = true });
             }));
         }
 
         #endregion
 
         #region Environment Actions
+
+        /// <summary>
+        /// The render environment a caller names, by id or by a name only one has (case ignored).
+        /// Every by-name environment lookup in the tools goes through here.
+        /// </summary>
+        internal static RhinoNameMatch<RenderEnvironment> FindEnvironment(RhinoDoc doc, string wanted) =>
+            RhinoNames.Content("environment", wanted, doc.RenderEnvironments, e => e.Id, e => e.Name);
 
         private string ActionEnvList()
         {
@@ -593,20 +629,15 @@ namespace Cordyceps.Tools
                 if (rhinoDoc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                RenderEnvironment targetEnv = null;
-
-                if (Guid.TryParse(environment, out var guid))
-                    targetEnv = rhinoDoc.RenderEnvironments.FirstOrDefault(e => e.Id == guid);
-
-                if (targetEnv == null)
-                    targetEnv = rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
-                        e.Name.Equals(environment, StringComparison.OrdinalIgnoreCase));
-
-                if (targetEnv == null)
+                var foundEnv = FindEnvironment(rhinoDoc, environment);
+                if (!foundEnv.Found)
                 {
+                    if (foundEnv.Ambiguous)
+                        return ResponseHelpers.ErrorResponse(foundEnv.Error);
                     var available = string.Join(", ", rhinoDoc.RenderEnvironments.Select(e => e.Name));
-                    return ResponseHelpers.ErrorResponse($"Environment '{environment}' not found. Available: {available}");
+                    return ResponseHelpers.ErrorResponse($"{foundEnv.Error}. Available: {available}");
                 }
+                var targetEnv = foundEnv.Match;
 
                 var rs = rhinoDoc.RenderSettings;
                 var modified = new List<string>();
@@ -664,9 +695,10 @@ namespace Cordyceps.Tools
                 if (!ParseHelpers.TryParseColor(color, out var bgColor))
                     return ResponseHelpers.ErrorResponse($"Invalid color format: {color}");
 
-                var existing = rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
-                    e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (existing != null)
+                var already = RhinoNames.ExistingContent("environment", name, rhinoDoc.RenderEnvironments, e => e.Id, e => e.Name);
+                if (already.Ambiguous)
+                    return ResponseHelpers.ErrorResponse(already.Error);
+                if (already.Match is { } existing)
                 {
                     return JsonConvert.SerializeObject(new
                     {
@@ -707,18 +739,18 @@ namespace Cordyceps.Tools
                 if (rhinoDoc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                var env = rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
-                    e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                var found = FindEnvironment(rhinoDoc, name);
+                if (!found.Found)
+                    return ResponseHelpers.ErrorResponse(found.Error);
 
-                if (env == null)
-                    return ResponseHelpers.ErrorResponse($"Environment '{name}' not found");
-
+                var env = found.Match;
+                var envName = env.Name;
                 var envId = env.Id.ToString();
                 var deleted = rhinoDoc.RenderEnvironments.Remove(env);
                 if (!deleted)
-                    return ResponseHelpers.ErrorResponse($"Failed to delete environment '{name}' — it may be in use (e.g. assigned as background, skylight, or reflection environment)");
+                    return ResponseHelpers.ErrorResponse($"Failed to delete environment '{envName}' — it may be in use (e.g. assigned as background, skylight, or reflection environment)");
 
-                return JsonConvert.SerializeObject(new { success = true, name, id = envId, deleted = true });
+                return JsonConvert.SerializeObject(new { success = true, name = envName, id = envId, deleted = true });
             }));
         }
 

@@ -323,7 +323,14 @@ namespace Cordyceps.Tools
                 void Idle(object sender, EventArgs e)
                 {
                     RhinoApp.Idle -= Idle;
-                    work();
+                    try
+                    {
+                        work();
+                    }
+                    catch (Exception ex) // prawduct:allow prawduct/broad-except -- runs inside Rhino's Idle event: the pinned RhinoCommon raises every handler inside one try, so a throw would stop the other plugins' handlers after this one (Rhino 8.38 guards each handler, and only reports to its own debug output); the restore it carries answers its own failures, so this is the last guard
+                    {
+                        DebugLog.Error($"sweep: work run when Rhino was idle failed: {ex}");
+                    }
                 }
                 RhinoApp.Idle += Idle;
             }

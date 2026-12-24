@@ -13,35 +13,25 @@ namespace Cordyceps.Tools
         #region Layer Actions
 
         /// <summary>
-        /// Resolve an existing layer by name: exact full path ("Parent::Child") wins, then a
-        /// case-insensitive short-name match. A short name shared by multiple layers (under
-        /// different parents) is ambiguous and yields an error listing the candidate full paths
-        /// instead of nondeterministically picking the first. Returns the layer index, or -1
-        /// with <paramref name="error"/> set; <paramref name="ambiguous"/> separates "several
-        /// layers have this name" from "none does", which a caller that creates missing layers
-        /// must not confuse. Shared by layer_set, layer_delete and <see cref="DocLayers"/>.
+        /// The existing layer a name stands for, by <see cref="RhinoNames.Layer"/>: a full path
+        /// that fits one layer, else a leaf name that fits one. Deleted layers are not candidates;
+        /// reference (linked) layers are, as Rhino lists them. Every by-name layer lookup in the
+        /// tools goes through here.
+        /// </summary>
+        internal static RhinoNameMatch<Layer> FindLayer(RhinoDoc doc, string name) =>
+            RhinoNames.Layer(name, doc.Layers.Where(l => !l.IsDeleted), l => l.FullPath, l => l.Name);
+
+        /// <summary>
+        /// <see cref="FindLayer"/> as an index: -1 with <paramref name="error"/> set when the name
+        /// fits no layer or several; <paramref name="ambiguous"/> separates the two, which a caller
+        /// that creates missing layers must not confuse.
         /// </summary>
         private static int ResolveLayerIndex(RhinoDoc doc, string name, out string error, out bool ambiguous)
         {
-            error = null;
-            ambiguous = false;
-
-            var layerIndex = doc.Layers.FindByFullPath(name, -1);
-            if (layerIndex >= 0)
-                return layerIndex;
-
-            var matches = doc.Layers
-                .Where(l => !l.IsDeleted && l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            if (matches.Count == 1)
-                return matches[0].Index;
-
-            ambiguous = matches.Count > 1;
-            error = ambiguous
-                ? $"Layer name '{name}' is ambiguous — multiple layers share it. Use a full path: {string.Join(", ", matches.Select(l => l.FullPath))}"
-                : $"Layer '{name}' not found";
-            return -1;
+            var found = FindLayer(doc, name);
+            error = found.Error;
+            ambiguous = found.Ambiguous;
+            return found.Match?.Index ?? -1;
         }
 
         private string ActionLayers()
@@ -80,44 +70,49 @@ namespace Cordyceps.Tools
                 if (string.IsNullOrEmpty(name))
                     return ResponseHelpers.ErrorResponse("Layer name is required");
 
-                var existingIndex = doc.Layers.FindByFullPath(name, -1);
-                if (existingIndex >= 0)
+                // Every input is read before the existing-layer answer, so a bad one is refused
+                // whether or not the layer is there.
+                System.Drawing.Color? parsedColor = null;
+                if (!string.IsNullOrEmpty(color))
                 {
-                    var existing = doc.Layers[existingIndex];
+                    if (!ParseHelpers.TryParseColor(color, out var c))
+                        return ResponseHelpers.ErrorResponse($"Invalid color: {color}");
+                    parsedColor = c;
+                }
+
+                Layer parentLayer = null;
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    var foundParent = FindLayer(doc, parent);
+                    if (!foundParent.Found)
+                        return ResponseHelpers.ErrorResponse(foundParent.Ambiguous
+                            ? $"parent: {foundParent.Error}"
+                            : $"Parent layer '{parent}' not found");
+                    parentLayer = foundParent.Match;
+                }
+
+                // The layer already exists when a layer has the full path it would get: under the
+                // parent when one is given, never a same-named layer elsewhere.
+                var wantedPath = parentLayer == null ? name : $"{parentLayer.FullPath}::{name}";
+                var existing = RhinoNames.Single(wantedPath, doc.Layers.Where(l => !l.IsDeleted), l => l.FullPath);
+                if (existing != null)
+                {
                     return JsonConvert.SerializeObject(new
                     {
                         success = true,
                         created = false,
                         alreadyExists = true,
-                        index = existingIndex,
+                        index = existing.Index,
                         name = existing.Name,
                         fullPath = existing.FullPath
                     });
                 }
 
                 var layer = new Layer { Name = name, IsVisible = visible };
-
-                if (!string.IsNullOrEmpty(color))
-                {
-                    if (ParseHelpers.TryParseColor(color, out var parsedColor))
-                        layer.Color = parsedColor;
-                    else
-                        return ResponseHelpers.ErrorResponse($"Invalid color: {color}");
-                }
-
-                if (!string.IsNullOrEmpty(parent))
-                {
-                    var parentIndex = doc.Layers.FindByFullPath(parent, -1);
-                    if (parentIndex < 0)
-                    {
-                        var parentLayer = doc.Layers.FirstOrDefault(l =>
-                            l.Name.Equals(parent, StringComparison.OrdinalIgnoreCase));
-                        parentIndex = parentLayer?.Index ?? -1;
-                    }
-                    if (parentIndex < 0)
-                        return ResponseHelpers.ErrorResponse($"Parent layer '{parent}' not found");
-                    layer.ParentLayerId = doc.Layers[parentIndex].Id;
-                }
+                if (parsedColor.HasValue)
+                    layer.Color = parsedColor.Value;
+                if (parentLayer != null)
+                    layer.ParentLayerId = parentLayer.Id;
 
                 var index = doc.Layers.Add(layer);
                 if (index < 0)

@@ -1419,5 +1419,68 @@ namespace Cordyceps.Tests
         }
 
         #endregion
+
+        #region A trip to the UI thread that is refused
+
+        private static Action RefuseUiCall(int which)
+        {
+            var calls = 0;
+            return () =>
+            {
+                if (++calls == which)
+                    throw UiWaitRefusal.NotStarted(new HostStatus { Ui = UiLiveness.Blocked, ModalInferred = true, HeartbeatAgeMs = 31000 },
+                        DateTime.UtcNow, TimeSpan.FromSeconds(30), handedBack: false);
+            };
+        }
+
+        /// <summary>
+        /// The <c>stopped.message</c> of a sweep of 1, 2 and 5 whose trip to the UI thread number
+        /// <paramref name="refused"/> is refused: 2 is the read after '1', 3 the step for '2'. For
+        /// <see cref="QuotedRefusalTests"/>, which holds it to the guide.
+        /// </summary>
+        internal static string BusyStop(int refused)
+        {
+            var sweep = Run(new FakeHost(Slider(3m)) { BeforeUiCall = RefuseUiCall(refused) }, "1", "2", "5");
+            Assert.Equal(SweepStop.Busy, sweep.Stopped);
+            return (string)sweep.Reply["stopped"]["message"];
+        }
+
+        [Fact]
+        public void TheReadAfterAValue_RefusedAsBusy_EndsTheSweepAsBusy_WithoutSayingNothingWasDone()
+        {
+            var host = new FakeHost(Slider(3m)) { BeforeUiCall = RefuseUiCall(2) };
+
+            var sweep = Run(host, "1", "2");
+
+            Assert.Equal(SweepStop.Busy, sweep.Stopped);
+            var row = sweep.Reply["steps"][0];
+            Assert.Equal("1", (string)row["value"]);
+            Assert.Equal("completed", (string)row["solve"]["state"]);
+            Assert.Null(row["read"]);
+            Assert.StartsWith("The results were not read: Rhino did not take the read in time (", (string)row["unread"]);
+            Assert.Equal(new[] { "2" }, sweep.NotRun);
+            Assert.DoesNotContain("Nothing was done", sweep.Reply.ToString());
+            AssertBackAt(3m, host, sweep);
+        }
+
+        [Fact]
+        public void TheStepForALaterValue_RefusedAsBusy_KeepsTheRowsThatRan_AndSaysThatValueWasNotSet()
+        {
+            var host = new FakeHost(Slider(3m)) { BeforeUiCall = RefuseUiCall(3) };
+
+            var sweep = Run(host, "1", "2", "5");
+
+            Assert.Equal(SweepStop.Busy, sweep.Stopped);
+            Assert.Single(sweep.Reply["steps"]);
+            Assert.Equal("10", (string)sweep.Reply["steps"][0]["read"][0]["result"]);
+            Assert.Contains("the step for '2'", (string)sweep.Reply["stopped"]["message"]);
+            Assert.Contains("that value was not set", (string)sweep.Reply["stopped"]["message"]);
+            Assert.Equal(new[] { "2", "5" }, sweep.NotRun);
+            Assert.DoesNotContain("Nothing was done", sweep.Reply.ToString());
+            AssertBackAt(3m, host, sweep);
+        }
+
+        #endregion
+
     }
 }

@@ -122,8 +122,9 @@ forms whether Z is sent or its value.
 - **A port, or an argument name the tool does not have**: it lists the valid ones. Correct the name; do not
   drop it, or what it was meant to set is lost.
 - **`success: false` with `solving: true` beside it**: the call was not run. Wait: poll
-  `gh_inspect(action='connection')` until `grasshopper.solving` is false, then resend. "Document is busy"
-  was not run either.
+  `gh_inspect(action='connection')` until `grasshopper.solving` is false, then resend. "Rhino did not start
+  this call within 30 s: …" was not run either: do what the rest of it says, then resend. A reply with
+  `solve.unread` did solve: read `status` instead of solving again.
 - **`solve.remedy`**: an edit that carries it was made, so do not send the edit again. Do what the remedy
   says, but do not turn on a solver that a person switched off. For `over_budget`, wait as above, then read
   the results.
@@ -161,8 +162,10 @@ Ask as well before you:
 You cannot undo. A person can, with Ctrl+Z in Grasshopper: tell them the step named in `undo`.
 
 **Before you stop, leave the canvas whole**: no half-wired block, the solver as you found it, and the pin
-cleared if you set it. If you bake only to look, bake onto a layer that did not exist before
-(`rhino_scene(action='layers')` lists them; `gh_canvas(action='bake', id='...', layer='NEW NAME')` makes it).
+cleared if you set it. If you bake only to look, bake onto a layer that did not exist before, under a name
+no layer has as a full path or a short name (`rhino_scene(action='layers')` lists them;
+`gh_canvas(action='bake', id='...', layer='NEW NAME')` makes it; a short name that one nested layer has
+is that layer).
 Then `rhino_scene(action='layer_delete', name='NEW NAME', deleteObjects=true)` removes what you baked; on a
 layer already in use it would delete the person's objects too. Last, say what is done, what is not, and
 exactly what you need from them.

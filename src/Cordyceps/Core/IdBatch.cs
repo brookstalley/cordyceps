@@ -193,6 +193,69 @@ namespace Cordyceps.Core
         }
 
         /// <summary>
+        /// A call that named one object and failed has its <c>error</c>, and a refused name's
+        /// <c>code</c> and <c>candidates</c>, at the top of the reply, where an agent reads a single
+        /// failure, whatever the action. The entry in <c>results</c> keeps them too. Adds nothing to a
+        /// call that named several objects, or one that succeeded.
+        /// </summary>
+        public static JObject AddSingleFailure(JObject reply, EntryReport report)
+        {
+            if (reply == null) throw new ArgumentNullException(nameof(reply));
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            if (report.Results.Count != 1 || report.FirstFailure == null) return reply;
+            reply["error"] = report.FirstError;
+            report.FirstFailure.AddTo(reply);
+            return reply;
+        }
+
+        /// <summary>
+        /// The reply of <c>move</c>. A call that moved one object and succeeded answers with that
+        /// entry alone; every other call answers with the counts and one result per entry, and one
+        /// object that failed also has its error at the top (<see cref="AddSingleFailure"/>).
+        /// </summary>
+        public static string MoveReply(EntryReport report)
+        {
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            if (report.Results.Count == 1 && report.Succeeded == 1)
+                return JsonConvert.SerializeObject(report.Results[0]);
+
+            var reply = new JObject
+            {
+                ["success"] = report.Failed == 0,
+                ["total"] = report.Results.Count,
+                ["succeeded"] = report.Succeeded,
+                ["failed"] = report.Failed
+            };
+            AddSingleFailure(reply, report);
+            reply["results"] = JArray.FromObject(report.Results);
+            return reply.ToString(Formatting.None);
+        }
+
+        /// <summary>
+        /// The reply of <c>preview</c> and <c>enable</c>: the state asked for, the counts and one result
+        /// per entry. <c>error</c> says how many failed; for one object it is that object's own error,
+        /// with a refused name's <c>code</c> and <c>candidates</c> beside it.
+        /// </summary>
+        /// <param name="flagField">The name of the state asked for (<c>previewEnabled</c>, <c>enabled</c>).</param>
+        /// <param name="flag">The state asked for.</param>
+        public static string ToggleReply(EntryReport report, string flagField, bool flag)
+        {
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            if (string.IsNullOrEmpty(flagField)) throw new ArgumentException("a field name is required", nameof(flagField));
+
+            var reply = new JObject
+            {
+                ["success"] = report.Failed == 0,
+                [flagField] = flag,
+                ["changedCount"] = report.Applied.Count,
+                ["failedCount"] = report.Failed,
+                ["results"] = JArray.FromObject(report.Results),
+                ["error"] = report.Failed > 0 ? $"{report.Failed} of {report.Results.Count} id(s) failed — see results" : null
+            };
+            return AddSingleFailure(reply, report).ToString(Formatting.None);
+        }
+
+        /// <summary>
         /// The reply of <c>delete</c>. One id answers with what became of it, a refused name's code
         /// and candidates included; several answer with one result each.
         /// </summary>
@@ -206,10 +269,9 @@ namespace Cordyceps.Core
                 {
                     ["success"] = report.Succeeded == 1,
                     ["deleted"] = deletedIds.FirstOrDefault(),
-                    ["error"] = report.FirstError
+                    ["error"] = null
                 };
-                report.FirstFailure?.AddTo(reply);
-                return reply.ToString(Formatting.None);
+                return AddSingleFailure(reply, report).ToString(Formatting.None);
             }
             return JsonConvert.SerializeObject(new { success = report.Failed == 0, total = report.Results.Count, succeeded = report.Succeeded, failed = report.Failed, deletedIds, results = report.Results });
         }

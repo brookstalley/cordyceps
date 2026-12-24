@@ -264,6 +264,22 @@ STEPS = {
             ("2", "the same on Windows", "it needs a Windows machine"),
             ("3", "a call answers behind a dialog", "open a Save dialog by hand and call connection"),
             ("4", "a file that is not a picture is refused", "image-replace decides the refusal as 007.image; the rest needs real .tga, .hdr and .exr files")],
+    "050": [("1", "a material or environment name means one", "two materials of one name are made in Rhino's Materials panel, and a legacy-only one in its Python editor"),
+            ("2", "a layer name means one layer", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("3", "objects refuses a filter it cannot read", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("4", "layer_create looks where it would make the layer", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("5", "a refused render setting changes nothing", "Rhino's Undo list is read by eye before and after"),
+            ("6", "bake says what it did not bake", "Rhino's Undo list is read by eye; the replies and the layer count are owed a check"),
+            ("7", "one failed object is at the top of the reply", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("8", "connect makes a loop when asked", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change")],
+    "051": [("1", "a dropped callback no longer hangs the bridge", "it runs a script inside Rhino with rhinocode, on two builds, and ends in a Rhino restart on the old one"),
+            ("2", "a call behind a long solve is refused at 30 s and never runs later", "no check drives it yet; tool calls can, and Grasshopper's Undo list is read by eye"),
+            ("3", "a read sent early in a long solve answers busy at 30 s", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("4", "a call behind another long call names it", "it runs a Python file through Rhino's _-RunPythonScript, and whether that holds the UI thread is to be seen"),
+            ("5", "a call behind a dialog is refused with the dialog wording", "a person opens and closes a dialog in Rhino"),
+            ("6", "solve.unread when the count is refused", "no way is known to make a second solve take the UI thread at that moment; unit tests cover it"),
+            ("7", "the probe answers throughout", "it is timed during steps 1 to 5, which need a person"),
+            ("8", "the same on Windows", "it needs a Windows machine")],
 }
 
 
