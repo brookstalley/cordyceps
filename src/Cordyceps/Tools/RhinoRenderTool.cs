@@ -107,7 +107,7 @@ namespace Cordyceps.Tools
                     Example = "action='ground', groundEnabled='true', shadowOnly='true'",
                     Tips = new[] {
                         "groundAltitude is in model units",
-                        "material: a render material's name (material_list). Every value is checked and the material found before any is applied: a refused call changes nothing"
+                        "material: a render material's id, or a name only one material has (material_list); a name several share is refused with each listed. Every value is checked and the material found before any is applied: a refused call changes nothing"
                     }
                 },
                 ["sun"] = new ActionInfo
@@ -128,7 +128,7 @@ namespace Cordyceps.Tools
                     Description = "Get/set skylight settings",
                     Optional = new[] { "skylightEnabled", "shadowIntensity", "customEnvironment" },
                     Example = "action='skylight', skylightEnabled='true'",
-                    Tips = new[] { "shadowIntensity >= 0; customEnvironment: a render environment's name (env_list). Every value is checked and the environment found before any is applied: a refused call changes nothing" }
+                    Tips = new[] { "shadowIntensity >= 0; customEnvironment: a render environment's id, or a name only one environment has (env_list); a name several share is refused with each listed. Every value is checked and the environment found before any is applied: a refused call changes nothing" }
                 },
                 ["help"] = new ActionInfo
                 {
@@ -370,7 +370,7 @@ namespace Cordyceps.Tools
             // Skylight parameters
             [Description("Enable skylight (true/false; use WITH sun for realistic shadows)")] string skylightEnabled = null,
             [Description("Shadow intensity")] double shadowIntensity = double.NaN,
-            [Description("Custom environment name")] string customEnvironment = null,
+            [Description("Custom environment: its id, or a name only one environment has")] string customEnvironment = null,
             // Material parameters
             [Description("Material or object name")] string name = null,
             [Description("Built-in material type")] string type = null,
@@ -380,7 +380,7 @@ namespace Cordyceps.Tools
             [Description("Transparency 0-1")] double transparency = 0,
             [Description("Emission color")] string emission = null,
             [Description("IOR (glass=1.5)")] double ior = 1.0,
-            [Description("Material name to apply")] string material = null,
+            [Description("Material: its id, or a name only one material has")] string material = null,
             // Texture parameters
             [Description("File path for texture image")] string path = null,
             [Description("UV repeat as 'u,v' (e.g., '4,4')")] string repeat = null,

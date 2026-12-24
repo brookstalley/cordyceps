@@ -196,7 +196,7 @@ namespace Cordyceps.Tools
                     Example = "action='bake', id='abc-123', layer='Baked'",
                     Tips = new[] {
                         "Creates permanent Rhino objects from component output",
-                        "Specify layer to organize baked geometry; it is created if it does not exist. Without it, objects go on the document's current layer. The reply's layer is the full path of the one used",
+                        "Specify layer to organize baked geometry: a full path 'Parent::Child', or a short name only one layer has. A short name several layers share is refused with their full paths. A name no layer has is created as a new top-level layer, and only when something is baked onto it. Without layer, objects go on the document's current layer. The reply's layer is the full path of the one used, or null when a new layer was named and nothing was baked",
                         "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake",
                         "Every item of every output is tried. The reply has bakedCount, objectIds and itemCount (how many items the outputs held); an item that was not baked is listed in skipped as {output, index, type, reason} (index is its 0-based position among that output's items, nulls not counted), and note counts them. At most 50 are listed",
                         "success is false, with an error, when the outputs held items and none was baked: they are not geometry (numbers, text, vectors), the geometry is not valid, or Rhino refused to add it. If some were baked, success is true: read skipped to see what was left out. An empty component bakes nothing and succeeds with itemCount 0 and a note"
@@ -1071,7 +1071,7 @@ namespace Cordyceps.Tools
 
         private string ActionBake(string id, string layer, string name)
         {
-            return _context.ExecuteOnUiThread(() => ToolHelpers.WithUndoRecord(Rhino.RhinoDoc.ActiveDoc, "bake", () =>
+            return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetUnprotectedComponent(_context, id, out var component, out var error))
                     return ResponseHelpers.ErrorResponse(error);
@@ -1083,39 +1083,89 @@ namespace Cordyceps.Tools
                 if (rhinoDoc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
-                // Find or create the layer; with none named, the current one, where Rhino puts any new object.
+                // Which layer: with none named, the current one, where Rhino puts any new object; a
+                // named one by the rule every Rhino layer name follows, so a short name that fits one
+                // nested layer is that layer and one that fits several is refused; a name that fits
+                // none is a layer to create.
                 int layerIndex = rhinoDoc.Layers.CurrentLayerIndex;
+                bool createLayer = false;
                 if (!string.IsNullOrEmpty(layer))
                 {
-                    layerIndex = rhinoDoc.Layers.FindByFullPath(layer, -1);
-                    if (layerIndex < 0)
+                    var found = RhinoSceneTool.FindLayer(rhinoDoc, layer);
+                    if (found.Found)
+                        layerIndex = found.Match.Index;
+                    else if (found.Ambiguous)
+                        return ResponseHelpers.ErrorResponse(found.Error);
+                    else
+                        createLayer = true;
+                }
+
+                var items = new List<(string Output, int Index, Grasshopper.Kernel.Types.IGH_Goo Item)>();
+                foreach (var output in ghComp.Params.Output)
+                {
+                    int index = 0;
+                    foreach (var item in output.VolatileData.AllData(true))
+                        items.Add((output.NickName, index++, item));
+                }
+
+                var outcome = new BakeOutcome();
+
+                // With no geometry among the items nothing can be added, so the document is not
+                // touched at all: no layer is created and no undo record is opened.
+                if (!items.Any(entry => IsBakeGeometry(entry.Item)))
+                {
+                    foreach (var entry in items)
+                        outcome.Record(entry.Output, entry.Index, BakeTypeName(entry.Item), BakeStep.NotGeometry);
+                    return outcome.Reply(createLayer ? null : rhinoDoc.Layers[layerIndex].FullPath);
+                }
+
+                return ToolHelpers.WithUndoRecord(rhinoDoc, "bake", () =>
+                {
+                    if (createLayer)
                     {
                         layerIndex = rhinoDoc.Layers.Add(layer, System.Drawing.Color.Black);
                         if (layerIndex < 0)
                             return ResponseHelpers.ErrorResponse($"Layer '{layer}' does not exist and Rhino could not create it, so nothing was baked. Create it with rhino_scene(action='layer_create', name='...'), one level at a time with parent='...' when it is nested, then bake again.");
                     }
-                }
 
-                var outcome = new BakeOutcome();
-                var attr = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layerIndex };
-                if (!string.IsNullOrEmpty(name)) attr.Name = name;
+                    var attr = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layerIndex };
+                    if (!string.IsNullOrEmpty(name)) attr.Name = name;
 
-                foreach (var output in ghComp.Params.Output)
-                {
-                    int index = 0;
-                    foreach (var item in output.VolatileData.AllData(true))
+                    foreach (var entry in items)
                     {
-                        var step = BakeItem(rhinoDoc, item, attr, out var objId, out var whyInvalid);
-                        outcome.Record(output.NickName, index++, item?.TypeName ?? item?.GetType().Name,
+                        var step = BakeItem(rhinoDoc, entry.Item, attr, out var objId, out var whyInvalid);
+                        outcome.Record(entry.Output, entry.Index, BakeTypeName(entry.Item),
                             step, objId == Guid.Empty ? null : objId.ToString(), whyInvalid);
                     }
-                }
 
-                rhinoDoc.Views.Redraw();
+                    string layerPath = rhinoDoc.Layers[layerIndex].FullPath;
 
-                return outcome.Reply(rhinoDoc.Layers[layerIndex].FullPath);
-            }));
+                    // A layer made for this bake that received nothing is taken away again, so a
+                    // call that answers "nothing was baked" leaves the model as it found it. The
+                    // reply then names no layer, because none was used.
+                    if (createLayer && outcome.BakedCount == 0)
+                    {
+                        rhinoDoc.Layers.Delete(layerIndex, true);
+                        layerPath = null;
+                    }
+
+                    rhinoDoc.Views.Redraw();
+
+                    return outcome.Reply(layerPath);
+                });
+            });
         }
+
+        /// <summary>The name a skipped item's <c>type</c> carries in the reply.</summary>
+        private static string BakeTypeName(Grasshopper.Kernel.Types.IGH_Goo item) =>
+            item?.TypeName ?? item?.GetType().Name;
+
+        /// <summary>
+        /// Whether an item is geometry, so that baking it can add something to the document. Every
+        /// type <see cref="BakeItem"/> adds by a call of its own is geometric goo.
+        /// </summary>
+        private static bool IsBakeGeometry(Grasshopper.Kernel.Types.IGH_Goo item) =>
+            item is Grasshopper.Kernel.Types.IGH_GeometricGoo;
 
         /// <summary>
         /// Add one item of a component's output to the Rhino document and say what became of it. The
@@ -1172,7 +1222,7 @@ namespace Cordyceps.Tools
             }
 
             // A type with a call of its own is geometry whatever else it derives from.
-            bool isGeometry = matchedType || item is Grasshopper.Kernel.Types.IGH_GeometricGoo;
+            bool isGeometry = matchedType || IsBakeGeometry(item);
             bool valid = item != null && item.IsValid;
             if (!valid && isGeometry)
             {

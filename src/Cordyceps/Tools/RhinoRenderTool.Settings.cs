@@ -95,9 +95,10 @@ namespace Cordyceps.Tools
                 RenderMaterial groundMaterial = null;
                 if (wanted.Material != null)
                 {
-                    groundMaterial = FindGroundMaterial(rhinoDoc, wanted.Material);
-                    if (groundMaterial == null)
-                        return ResponseHelpers.ErrorResponse($"Material '{wanted.Material}' not found");
+                    var foundMaterial = FindRenderMaterial(rhinoDoc, wanted.Material);
+                    if (!foundMaterial.Found)
+                        return ResponseHelpers.ErrorResponse(foundMaterial.Error);
+                    groundMaterial = foundMaterial.Match;
                 }
 
                 var modified = new List<string>();
@@ -147,13 +148,6 @@ namespace Cordyceps.Tools
                     modified
                 });
             });
-        }
-
-        /// <summary>The render material <c>ground</c> puts on the ground plane, or null when none fits.</summary>
-        private static RenderMaterial FindGroundMaterial(RhinoDoc rhinoDoc, string name)
-        {
-            return rhinoDoc.RenderMaterials.FirstOrDefault(m =>
-                m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         }
 
         private string ActionSun(bool? enabled, double azimuth, double altitude, double intensity, double latitude, double longitude, string dateTime)
@@ -253,9 +247,10 @@ namespace Cordyceps.Tools
                 RenderEnvironment skylightEnvironment = null;
                 if (wanted.CustomEnvironment != null)
                 {
-                    skylightEnvironment = FindSkylightEnvironment(rhinoDoc, wanted.CustomEnvironment);
-                    if (skylightEnvironment == null)
-                        return ResponseHelpers.ErrorResponse($"Environment '{wanted.CustomEnvironment}' not found");
+                    var foundEnvironment = FindEnvironment(rhinoDoc, wanted.CustomEnvironment);
+                    if (!foundEnvironment.Found)
+                        return ResponseHelpers.ErrorResponse(foundEnvironment.Error);
+                    skylightEnvironment = foundEnvironment.Match;
                 }
 
                 var modified = new List<string>();
@@ -297,13 +292,6 @@ namespace Cordyceps.Tools
                     modified
                 });
             });
-        }
-
-        /// <summary>The render environment <c>skylight</c> lights the scene with, or null when none fits.</summary>
-        private static RenderEnvironment FindSkylightEnvironment(RhinoDoc rhinoDoc, string name)
-        {
-            return rhinoDoc.RenderEnvironments.FirstOrDefault(e =>
-                e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         }
 
         #endregion
