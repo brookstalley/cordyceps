@@ -215,6 +215,9 @@ def wire_refusals(ctx):
     loop = f"This wire closes a loop: {n('SUM')} (Addition) → {n('SUM2')} (Addition) → {n('SUM')} (Addition)"
     reply = ctx.wire("connect", **back)
     ctx.refused(reply, loop, what="the wire that closes the loop")
+    # Since PR #229 every loop refusal ends by offering the wire with allowLoop.
+    ctx.expect(reply.error.endswith("If you want the loop, gh_wire(action='connect') makes it with allowLoop=true"),
+               f"the loop refusal's end: {reply.error!r}")
     refusals["5"] = (back, reply.error)
 
     ctx.at("028.6")
@@ -852,6 +855,8 @@ def positions(ctx):
     entry = (moved.get("results") or [{}])[0]
     ctx.expect(entry.get("code") == "wrong_kind" and "Move the members with gh_canvas(action='group_move'" in entry.get("error", ""),
                f"move a group: {moved.raw[:400]}")
+    # Since PR #229 a single failed id also puts its error and code at the top of the reply.
+    ctx.expect(moved.get("code") == "wrong_kind" and moved.get("error") == entry.get("error"), f"move a group, the top: {moved.raw[:300]}")
     ctx.expect(x_of(ctx, panel) == x, "the refused move moved the panel")
     ctx.ok(ctx.canvas("group_move", id=group, dx=50, dy=0), "group_move")
     ctx.expect(x_of(ctx, panel) == x + 50, "group_move did not move the panel 50 to the right")

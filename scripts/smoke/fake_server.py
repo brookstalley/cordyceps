@@ -853,7 +853,16 @@ class Fake:
         ok = good == len(entries) or "silent-ids" in self.faults
         return {"success": ok, "total": len(entries), "succeeded": good, "failed": len(entries) - good, "results": entries,
                 "changedCount": sum(thing is not None for _, thing in results), "failedCount": len(entries) - good,
-                **({} if ok else {"error": next(e["error"] for e in entries if not e["success"])})}
+                **({} if ok else self.failure_summary(entries))}
+
+    @staticmethod
+    def failure_summary(entries):
+        """As the merged build replies: one id that failed puts its error, code and candidates at the
+        top; several say how many failed."""
+        failed = [e for e in entries if not e["success"]]
+        if len(entries) == 1:
+            return {k: failed[0][k] for k in ("error", "code", "candidates") if k in failed[0]}
+        return {"error": f"{len(failed)} of {len(entries)} id(s) failed \u2014 see results"}
 
     def specs(self, a):
         return json.loads(a["ids"]) if a.get("ids") else [a["id"]]
@@ -1040,12 +1049,12 @@ class Fake:
             except Refusal as ex:
                 results.append({"success": False, "id": m["id"], **ex.reply})
         good = sum(r["success"] for r in results)
-        # As the product replies: a single move that worked is its one result; otherwise every entry is
-        # listed and a failure is only in its own entry, with no top-level error.
+        # As the merged build replies: a single move that worked is its one result; otherwise every entry
+        # is listed, and one id that failed also puts its error and code at the top.
         if len(results) == 1 and good == 1:
             return results[0]
         return {"success": good == len(results), "total": len(results), "succeeded": good, "failed": len(results) - good,
-                "results": results}
+                **(self.failure_summary(results) if len(results) == 1 else {}), "results": results}
 
     @edits
     def gh_canvas__rename(self, a):
@@ -1216,7 +1225,8 @@ class Fake:
         where = a.get("layer") or self.rhino["current"]
         self.make_layer(where)
         made = [self.draw(where) for items in o.trees[0].values() for _ in items]
-        return {"success": True, "bakedCount": len(made), "layer": where, "objectIds": made}
+        return {"success": True, "bakedCount": len(made), "itemCount": len(made), "layer": where, "objectIds": made,
+                "skipped": None, "note": None}
 
     # groups
 
@@ -1570,16 +1580,18 @@ class Fake:
             raise Refusal(f"Source: '{s.nick}' is a {s.kind.name}, which gives no output wire (it has no output grip on the canvas). "
                           "Wire from the object that feeds it instead", availableOutputs=[])
         si, ti = self.port(s, c.get("sourceParam"), False, "Source: "), self.port(t, c.get("targetParam"), True, "Target: ")
-        unsolvable = "Grasshopper cannot solve an object that depends on itself."
-        if s.id == t.id:
-            raise Refusal(f"This wire would feed {t.nick} ({t.kind.name}) its own output. {unsolvable} Wire from a different object")
-        path = self.downstream_path(t.id, s.id)
+        unsolvable = "Grasshopper reports an object that depends on itself as a cyclical data stream error when it solves."
+        offer = "If you want the loop, gh_wire(action='connect') makes it with allowLoop=true"
+        loops = str(c.get("allowLoop")).lower() == "true"
+        if s.id == t.id and not loops:
+            raise Refusal(f"This wire would feed {t.nick} ({t.kind.name}) its own output. {unsolvable} Wire from a different object. {offer}")
+        path = None if loops else self.downstream_path(t.id, s.id)
         if path:
             names = " → ".join(f"{(labels or {}).get(i, self.objects[i].nick)} ({self.objects[i].kind.name})" for i in path + [t.id])
             ours = " (part of it is wired by earlier entries of this call)" if any(
                 (path[k], path[k + 1]) in made for k in range(len(path) - 1)) else ""
             raise Refusal(f"This wire closes a loop: {names}{ours}. {unsolvable} Wire from an object that is not downstream of "
-                          "the target, or disconnect a wire of the loop first")
+                          f"the target, or disconnect a wire of the loop first. {offer}")
         if apply and (s.id, si) not in t.inputs[ti]["sources"]:
             t.inputs[ti]["sources"] = t.inputs[ti]["sources"] + [(s.id, si)]
             # Grasshopper's own handler: a Merge whose last input gets a wire grows another input.
