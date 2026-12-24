@@ -87,6 +87,8 @@ CATALOGUE = [
     ("Panel", "Params", "Input", "Panel", None, None, False),
     ("Boolean Toggle", "Params", "Input", "Toggle", None, None, False),
     ("Value List", "Params", "Input", "List", None, None, False),
+    ("Button", "Params", "Input", "Button", None, None, False),
+    ("Quick Graph", "Display", "Graphs", "Graph", "Data/D", "", False),
     *[(n, "Params", "Geometry", k, None, None, False) for n, k in
       (("Point", "Pt"), ("Curve", "Crv"), ("Circle", "Circle"), ("Line", "Line"), ("Rectangle", "Rec"), ("Box", "Box"))],
     *[(n, "Params", "Primitive", k, None, None, False) for n, k in
@@ -144,6 +146,9 @@ ALIAS = {"python": "Python 3 Script", "python script": "Python 3 Script", "ghpyt
          "num": "Number", "int": "Integer", "bool": "Boolean", "str": "Text", "string": "Text", "filter": "Stream Filter",
          "streamfilter": "Stream Filter"}
 SCRIPTS = ("C# Script", "Script", "Python 3 Script")
+# As the live host refused them: these have no input grip, and a Quick Graph has no output grip.
+NO_INPUT_GRIP = ("Number Slider", "Boolean Toggle", "Value List", "Button")
+NO_OUTPUT_GRIP = ("Quick Graph",)
 VARIABLE = SCRIPTS + ("Merge",)
 
 
@@ -466,6 +471,10 @@ class Fake:
             # As the live host did: Grasshopper raises the maximum to the minimum as it is set.
             target = self.objects[inverted.group(1)]
             target.low = target.high = target.value = 10.0
+        fed = re.search(r'Guid\("([0-9a-f-]+)"\).*Guid\("([0-9a-f-]+)"\).*t\.AddSource\(f\)', obj.source, re.S)
+        if fed and fed.group(1) in self.objects and fed.group(2) in self.objects:
+            sources = self.objects[fed.group(1)].inputs[0]["sources"]
+            sources.append((fed.group(2), 0)) if (fed.group(2), 0) not in sources else None
         if "CordycepsComponent" in obj.source:
             return [{(0,): [self.bridge]} if p["name"] == "a" else {} for p in obj.outputs]
         alone = re.fullmatch(r"a = (\w+);", obj.source.strip())
@@ -589,9 +598,15 @@ class Fake:
         side = obj.inputs if inputs else (obj.outputs or obj.inputs)
         word = "input" if inputs else "output"
         spec = "" if spec is None else str(spec)
-        if not spec:
-            if obj.kind.is_param:
+        if obj.kind.is_param:
+            # ParamSpecLookup on a free-floating parameter, as the live host answered.
+            if spec in ("", "0") or spec.lower() in (obj.kind.name.lower(), obj.nick.lower()):
                 return 0
+            own = f"'{obj.nick}', a free-floating parameter that is its own single port. Available: 0, '{obj.kind.name}', '{obj.nick}'"
+            if re.fullmatch(r"-?\d+", spec):
+                raise Refusal(f"{prefix}Parameter index {spec} is out of range for {own}")
+            raise Refusal(f"{prefix}Parameter '{spec}' not found on {own}")
+        if not spec:
             raise Refusal(f"{prefix}'{'targetParam' if inputs else 'sourceParam'}' is required for a component — name a port")
         listing = ", ".join(f"{i} {p['nick']} ({p['name']})" for i, p in enumerate(side))
         if re.fullmatch(r"-?\d+", spec):
@@ -1096,7 +1111,7 @@ class Fake:
                     if depth:
                         raise Refusal("depth only applies when id names an object; this id is a group, so omit depth")
                     return self.group_detail([thing["id"]])
-                return {"success": True, "around": self.label(thing), "depth": depth or 1, "objects": [self.line(thing)]}
+                return {"success": True, "around": self.label(thing), "depth": depth or 2, "objects": self.around(thing, depth or 2)}
             if a.get("group"):
                 text = str(a["group"])
                 return self.group_detail(json.loads(text) if text.startswith("[") else [text])
@@ -1115,6 +1130,20 @@ class Fake:
                     "disabled": [self.line(o) for o in things if not o.enabled],
                     "problems": [self.line(o) for o in things if o.message],
                     "ungrouped": [self.line(o) for o in things if o.enabled and o.kind.name != "Number Slider"], "next": "…"}
+
+    def around(self, thing, depth):
+        """The objects within `depth` wires of one, each line naming what feeds it, as the live host printed them."""
+        near, edge = {thing.id}, {thing.id}
+        for _ in range(depth):
+            edge = {s for o in edge for p in self.objects[o].inputs for s, _ in p["sources"] if s in self.objects} \
+                | {t.id for t in self.objects.values() for p in t.inputs for s, _ in p["sources"] if s in edge}
+            near |= edge
+        lines = []
+        for o in self.objects.values():
+            if o.id in near:
+                sources = [self.label(self.objects[s]) for p in o.inputs for s, _ in p["sources"] if s in self.objects]
+                lines.append(self.line(o) + (f" · ← {', '.join(sources)}" if sources else ""))
+        return lines
 
     def ref(self, o):
         count = sum(len(v) for v in o.trees[0].values()) if o.trees else 0
@@ -1185,34 +1214,81 @@ class Fake:
 
     # ---- gh_wire ----
 
-    def join(self, c):
+    def join(self, c, made=(), apply=True):
+        """One wire, refused as WireRules refused it on the live host. `made` holds the wires earlier
+        entries of this call added."""
         ends = []
         for word, key, inputs in (("Source: ", "source", False), ("Target: ", "target", True)):
             try:
                 o = self.find(c[f"{key}Id"])
             except Refusal as ex:
                 raise Refusal(word + str(ex)) from ex
-            ends.append((o, self.port(o, c.get(f"{key}Param"), inputs, word)))
-        (s, si), (t, ti) = ends
-        if (s.id, si) not in t.inputs[ti]["sources"]:
+            ends.append(o)
+        s, t = ends
+        if t.kind.name in NO_INPUT_GRIP:
+            raise Refusal(f"Target: '{t.nick}' is a {t.kind.name}, which takes no input wire (it has no input grip on the canvas). "
+                          "Wire from it instead, or if it is a slider, toggle or value list set it with gh_canvas(action='set')",
+                          availableInputs=[])
+        if s.kind.name in NO_OUTPUT_GRIP:
+            raise Refusal(f"Source: '{s.nick}' is a {s.kind.name}, which gives no output wire (it has no output grip on the canvas). "
+                          "Wire from the object that feeds it instead", availableOutputs=[])
+        si, ti = self.port(s, c.get("sourceParam"), False, "Source: "), self.port(t, c.get("targetParam"), True, "Target: ")
+        unsolvable = "Grasshopper cannot solve an object that depends on itself."
+        if s.id == t.id:
+            raise Refusal(f"This wire would feed {t.nick} ({t.kind.name}) its own output. {unsolvable} Wire from a different object")
+        path = self.downstream_path(t.id, s.id)
+        if path:
+            names = " → ".join(f"{self.objects[i].nick} ({self.objects[i].kind.name})" for i in path + [t.id])
+            ours = " (part of it is wired by earlier entries of this call)" if any(
+                (path[k], path[k + 1]) in made for k in range(len(path) - 1)) else ""
+            raise Refusal(f"This wire closes a loop: {names}{ours}. {unsolvable} Wire from an object that is not downstream of "
+                          "the target, or disconnect a wire of the loop first")
+        if apply and (s.id, si) not in t.inputs[ti]["sources"]:
             t.inputs[ti]["sources"] = t.inputs[ti]["sources"] + [(s.id, si)]
             # Grasshopper's own handler: a Merge whose last input gets a wire grows another input.
             if t.kind.name == "Merge" and ti == len(t.inputs) - 1:
                 t.inputs.append(new_port(f"Data {len(t.inputs) + 1}", f"D{len(t.inputs) + 1}"))
-        return {"success": True, "source": {"id": s.id}, "target": {"id": t.id}}
+        sp = (s.outputs or s.inputs)[si]["name"]
+        return {"success": True, "source": {"id": s.id, "name": s.nick, "param": sp},
+                "target": {"id": t.id, "name": t.nick, "param": t.inputs[ti]["name"]}}
+
+    def downstream_path(self, start, goal):
+        """The objects from `start` along wires to `goal`, or None when it is not downstream."""
+        seen, queue = {start: None}, [start]
+        while queue:
+            at = queue.pop(0)
+            if at == goal:
+                path = []
+                while at is not None:
+                    path.append(at)
+                    at = seen[at]
+                return path[::-1]
+            for o in self.objects.values():
+                if o.id not in seen and any(src == at for p in o.inputs for src, _ in p["sources"]):
+                    seen[o.id] = at
+                    queue.append(o.id)
+        return None
 
     @edits
     def gh_wire__connect(self, a):
         if not a.get("connections"):
             return self.join(a)
-        results = []
+        results, made = [], set()
         for c in json.loads(a["connections"]):
             try:
-                results.append(self.join(c))
+                results.append(self.join(c, made))
+                made.add((results[-1]["source"]["id"], results[-1]["target"]["id"]))
             except Refusal as ex:
                 results.append({"success": False, "error": str(ex)})
-        ok = all(r["success"] for r in results)
-        return {"success": ok, "results": results, **({} if ok else {"error": "some connections failed"})}
+        good = sum(r["success"] for r in results)
+        # As the live host replied: a bulk call's failures are only in its entries.
+        return {"success": good == len(results), "total": len(results), "succeeded": good, "failed": len(results) - good,
+                "results": results}
+
+    @reads
+    def gh_wire__validate(self, a):
+        reply = self.join(a, apply=False)
+        return {**reply, "valid": True, "compatibility": {"level": "exact", "message": "Types match exactly"}}
 
     @edits
     def gh_wire__disconnect(self, a):
@@ -1333,6 +1409,36 @@ class Fake:
         return {"success": True, "id": o.id, "name": o.nick, "outputs": [
             {"name": n, "type": "Data", "count": sum(map(len, t.values())), "branches": len(t),
              "preview": [show(i) for v in t.values() for i in v][:10], "truncated": False} for n, t in found]}
+
+    @reads
+    def gh_inspect__trace(self, a):
+        """TraceView: depth-first, port by port, each object once, as the live host listed them."""
+        direction = (a.get("direction") or "upstream").lower()
+        if direction not in ("upstream", "downstream"):
+            raise Refusal(f"Invalid direction '{a['direction']}'. Use 'upstream' or 'downstream'")
+        start = self.find(a["id"])
+        found, seen = [], {start.id}
+
+        def name(o, index, inputs):
+            side = o.inputs if inputs or not o.outputs else o.outputs
+            return side[index]["name"] if index < len(side) else "?"
+
+        def walk(o, depth):
+            if direction == "upstream":
+                steps = [(self.objects[s], f"{name(self.objects[s], si, False)}->{p['name']}")
+                         for p in o.inputs for s, si in p["sources"] if s in self.objects]
+            else:
+                steps = [(t, f"{name(o, si, False)}->{p['name']}") for t in self.objects.values()
+                         for p in t.inputs for s, si in p["sources"] if s == o.id]
+            for other, via in steps:
+                if other.id in seen:
+                    continue
+                seen.add(other.id)
+                found.append({"id": other.id, "name": other.kind.name, "depth": depth, "via": via})
+                walk(other, depth + 1)
+        walk(start, 1)
+        return {"success": True, "start": {"id": start.id, "name": start.kind.name}, "direction": direction,
+                "count": len(found), "trace": found}
 
     @reads
     def gh_inspect__geometry(self, a):

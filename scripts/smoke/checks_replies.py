@@ -135,3 +135,149 @@ def per_entry(ctx):
                and "results" not in one, f"move: {one.raw[:200]}")
     twice = ctx.ok(ctx.canvas("delete", ids=[slider, slider]), "delete one object twice")
     ctx.expect(twice.get("succeeded") == 2 and twice.get("deletedIds") == [slider], f"delete twice: {twice.raw[:300]}")
+
+
+# ---- wires that cannot work (VRF-028) ----
+
+# A wire made by code, as a script or an older build could: Grasshopper itself never refuses it.
+FEED = """var doc = Grasshopper.Instances.ActiveCanvas.Document;
+var t = doc.FindObject(new System.Guid("%s"), false) as Grasshopper.Kernel.IGH_Param;
+var f = doc.FindObject(new System.Guid("%s"), false) as Grasshopper.Kernel.IGH_Param;
+doc.ScheduleSolution(5, d => { t.AddSource(f); t.ExpireSolution(false); });
+a = "fed";"""
+
+
+def feed_by_script(ctx, target, source):
+    """Wire `source` into `target` from a script, then remove the script."""
+    script = ctx.add("C# Script")
+    ctx.ok(ctx.script("set", id=script, code=FEED % (target, source)), "set the script that makes the wire")
+    ctx.solve()
+    ctx.settle()
+    ctx.ok(ctx.canvas("delete", id=script), "delete the script")
+    if not ctx.ok(ctx.canvas("info", id=target), "info").get("sourceCount"):
+        raise Unclear("the script did not make the wire")
+
+
+def wires(ctx):
+    return ctx.ok(ctx.wire("list"), "wire list")["count"]
+
+
+@check("wire-refusals", "connect and validate refuse a wire that cannot work, and change nothing",
+       ["028.1", "028.2", "028.3", "028.4", "028.5", "028.6", "028.7"])
+def wire_refusals(ctx):
+    n = ctx.n
+    r, p, c1 = ctx.add("slider", "R"), ctx.add("Panel", "P"), ctx.add("Curve/Circle", "C1")
+    total, total2 = ctx.add("Addition", "SUM"), ctx.add("Addition", "SUM2")
+    ctx.add("Quick Graph", "QG")
+    ctx.add("Params/Point", "PT")
+    refusals = {}
+
+    ctx.at("028.1")
+    for type_, word in (("slider", "Number Slider"), ("Boolean Toggle", "Boolean Toggle"), ("Value List", "Value List"),
+                        ("Button", "Button")):
+        target = n("R") if type_ == "slider" else ctx.n(type_.split()[0])
+        if type_ != "slider":
+            ctx.add(type_, type_.split()[0])
+        args = {"sourceId": n("C1"), "sourceParam": "C", "targetId": target}
+        reply = ctx.wire("connect", **args)
+        ctx.refused(reply, f"Target: '{target}' is a {word}, which takes no input wire", what=f"a wire into a {word}")
+        ctx.expect(reply.get("availableInputs") == [] and "undo" not in reply, f"a wire into a {word}: {reply.raw[:300]}")
+        refusals.setdefault("1", (args, reply.error))
+    ctx.expect(wires(ctx) == 0, "a refused wire was made")
+
+    ctx.at("028.2")
+    ctx.ok(ctx.wire("connect", sourceId=n("C1"), sourceParam="C", targetId=n("P")), "a wire into a panel")
+    ctx.expect(ctx.ok(ctx.canvas("info", id=p), "info")["sourceCount"] == 1, "the panel has no wire")
+
+    ctx.at("028.3")
+    args = {"sourceId": n("QG"), "targetId": n("P")}
+    reply = ctx.wire("connect", **args)
+    ctx.refused(reply, f"Source: '{n('QG')}' is a Quick Graph, which gives no output wire")
+    ctx.expect(reply.get("availableOutputs") == [], f"from a Quick Graph: {reply.raw[:300]}")
+    refusals["3"] = (args, reply.error)
+
+    ctx.at("028.4")
+    args = {"sourceId": n("SUM"), "sourceParam": "R", "targetId": n("SUM"), "targetParam": "A"}
+    reply = ctx.wire("connect", **args)
+    ctx.refused(reply, f"This wire would feed {n('SUM')} (Addition) its own output")
+    refusals["4"] = (args, reply.error)
+    ctx.refused(ctx.wire("connect", sourceId=n("PT"), targetId=n("PT")), f"This wire would feed {n('PT')} (Point) its own output",
+                what="a parameter into itself")
+
+    ctx.at("028.5")
+    forward = {"sourceId": n("SUM"), "sourceParam": "R", "targetId": n("SUM2"), "targetParam": "A"}
+    back = {"sourceId": n("SUM2"), "sourceParam": "R", "targetId": n("SUM"), "targetParam": "A"}
+    ctx.ok(ctx.wire("connect", **forward), "SUM into SUM2")
+    loop = f"This wire closes a loop: {n('SUM')} (Addition) → {n('SUM2')} (Addition) → {n('SUM')} (Addition)"
+    reply = ctx.wire("connect", **back)
+    ctx.refused(reply, loop, what="the wire that closes the loop")
+    refusals["5"] = (back, reply.error)
+
+    ctx.at("028.6")
+    ctx.ok(ctx.wire("disconnect", **forward), "disconnect")
+    both = ctx.wire("connect", connections=[forward, back])
+    ctx.refused(both, what="both wires of a loop in one call")
+    entries = both.get("results") or [{}, {}]
+    ctx.expect((both.get("succeeded"), both.get("failed"), entries[0].get("success")) == (1, 1, True)
+               and entries[0]["target"]["id"] == total2, f"a loop in one call: {both.raw[:500]}")
+    ctx.expect(loop + " (part of it is wired by earlier entries of this call)" in (entries[1].get("error") or "")
+               and both.get("undo"), f"the loop's entry: {both.raw[:500]}")
+    ctx.expect(ctx.ok(ctx.canvas("info", id=total2), "info")["inputs"][0]["sourceCount"] == 1, "entry 0 was not wired")
+
+    ctx.at("028.7")
+    before = wires(ctx)
+    for step, (args, error) in sorted(refusals.items()):
+        said = ctx.wire("validate", **args)
+        ctx.refused(said, what=f"validate step {step}'s wire")
+        ctx.expect(said.error == error, f"validate step {step}: {said.error!r}, connect said {error!r}")
+    good = ctx.ok(ctx.wire("validate", sourceId=r, targetId=c1, targetParam="R"), "validate a good wire")
+    ctx.expect(good.get("valid") is True, f"validate a good wire: {good.raw[:200]}")
+    ctx.expect(wires(ctx) == before, "validate changed the wires")
+
+
+@check("wire-specs", "a wire made by code can be removed; a free parameter's port specs; lost wires reconnect",
+       ["028.8", "028.9", "028.11", "031.7"])
+def wire_specs(ctx):
+    n = ctx.n
+    r, source, c1 = ctx.add("slider", "R"), ctx.add("slider", "SRC"), ctx.add("Curve/Circle", "C1")
+    pt = ctx.add("Params/Point", "PT")
+
+    ctx.at("028.8", more=True)
+    feed_by_script(ctx, r, source)
+    ctx.at("031.7")
+    up = ctx.ok(ctx.inspect("trace", id=r, direction="upstream"), "trace upstream from the slider")
+    ctx.expect([t["id"] for t in up["trace"]] == [source], f"trace from the fed slider: {up.raw[:300]}")
+    around = ctx.ok(ctx.canvas("outline", id=r), "outline around the slider")
+    ctx.expect(any(line.startswith(n("R")) and f"← {n('SRC')}" in line for line in around["objects"]),
+               f"outline around the fed slider: {around.raw[:300]}")
+    ctx.at("028.8")
+    ctx.ok(ctx.wire("clear", id=n("R")), "clear the slider")
+    ctx.expect(wires(ctx) == 0, "clear left the wire into the slider")
+    feed_by_script(ctx, r, source)
+    ctx.ok(ctx.wire("disconnect", sourceId=source, sourceParam="0", targetId=n("R"), targetParam="0"), "disconnect it")
+    ctx.expect(wires(ctx) == 0, "disconnect left the wire into the slider")
+
+    ctx.at("028.9")
+    for spec in ("0", n("R"), "Number Slider", None):
+        ctx.ok(ctx.wire("connect", sourceId=n("R"), sourceParam=spec, targetId=n("C1"), targetParam="R"), f"sourceParam {spec!r}")
+        ctx.expect(ctx.ports(c1)[1]["sourceCount"] == 1, f"sourceParam {spec!r} made no wire")
+        ctx.ok(ctx.wire("clear", id=c1), "clear")
+    for spec in ("7", "NoSuchPort"):
+        reply = ctx.wire("connect", sourceId=n("R"), sourceParam=spec, targetId=n("C1"), targetParam="R")
+        ctx.refused(reply, "a free-floating parameter that is its own single port", f"Available: 0, 'Number Slider', '{n('R')}'",
+                    what=f"sourceParam {spec!r}")
+    ctx.refused(ctx.canvas("modifier", id=n("PT"), param="NoSuchPort", mapping="graft"),
+                f"Parameter 'NoSuchPort' not found on '{n('PT')}', a free-floating parameter", what="modifier with param=NoSuchPort")
+    ctx.expect(ctx.ok(ctx.canvas("info", id=pt), "info")["modifiers"]["mapping"] == "none", "the refused modifier changed it")
+    ctx.ok(ctx.canvas("modifier", id=n("PT"), mapping="graft"), "modifier without param")
+    ctx.expect(ctx.ok(ctx.canvas("info", id=pt), "info")["modifiers"]["mapping"] == "graft", "the modifier did not apply")
+
+    ctx.at("028.11")
+    script = ctx.add("C# Script")
+    ctx.connect(source, script, "x")
+    renamed = ctx.ok(ctx.script("set", id=script, code="private void RunScript(object q, object y, ref object a)\n{\n  a = q;\n}"),
+                     "set, renaming x to q")
+    lost = renamed.get("lostConnections") or []
+    ctx.need(len(lost) == 1 and lost[0].get("targetParam") == "x", f"the rename's lostConnections: {renamed.raw[:400]}")
+    ctx.ok(ctx.wire("connect", connections=[{**lost[0], "targetParam": "q"}]), "reconnect with the new name")
+    ctx.expect(ctx.ports(script)[0]["sourceCount"] == 1, "the slider is not wired into q")
