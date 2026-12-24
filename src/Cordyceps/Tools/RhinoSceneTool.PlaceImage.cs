@@ -140,9 +140,8 @@ namespace Cordyceps.Tools
             public Layer FindChild(Layer parent, string name)
             {
                 var parentId = parent?.Id ?? Guid.Empty;
-                return _doc.Layers.FirstOrDefault(l =>
-                    !l.IsDeleted && l.ParentLayerId == parentId &&
-                    l.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                return RhinoNames.Single(name,
+                    _doc.Layers.Where(l => !l.IsDeleted && l.ParentLayerId == parentId), l => l.Name);
             }
 
             public bool IsValidName(string name) => ModelComponent.IsValidComponentName(name);

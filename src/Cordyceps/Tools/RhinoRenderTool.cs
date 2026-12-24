@@ -224,7 +224,8 @@ namespace Cordyceps.Tools
                     Tips = new[]
                     {
                         "A color that does not parse is refused and nothing is created",
-                        "A color the material type does not accept is reported as notApplied=['color']: the material exists without it. Use material_create for that color."
+                        "A color the material type does not accept is reported as notApplied=['color']: the material exists without it. Use material_create for that color.",
+                        "A material of that name already there returns alreadyExists=true unchanged; a name several materials already share is refused, listing each with its id"
                     }
                 },
                 ["material_create"] = new ActionInfo
@@ -238,7 +239,7 @@ namespace Cordyceps.Tools
                     {
                         "A color or emission that does not parse is refused and nothing is created",
                         "PBR params that can't be applied through the SDK are reported in a 'notApplied' array — check it before trusting the material.",
-                        "If a material with the same name already exists, returns alreadyExists=true without modifying it."
+                        "If a material with the same name already exists, returns alreadyExists=true without modifying it. A name several materials already share is refused, listing each with its id."
                     }
                 },
                 ["material_texture"] = new ActionInfo
@@ -252,7 +253,8 @@ namespace Cordyceps.Tools
                     Tips = new[] {
                         "slots: base-color, roughness, metallic, bump, opacity, emission, displacement, ambient-occlusion, clearcoat, clearcoat-roughness",
                         "Omit path to remove texture from slot",
-                        "repeat as 'u,v' (default '1,1'). amount 0-100 (default 100)"
+                        "repeat as 'u,v' (default '1,1'). amount 0-100 (default 100)",
+                        "name: A material is named by its id or by a name only one material has (case ignored); a name several share is refused, listing each with its id"
                     }
                 },
                 ["material_apply"] = new ActionInfo
@@ -262,7 +264,7 @@ namespace Cordyceps.Tools
                     Required = new[] { "ids", "material" },
                     Example = "action='material_apply', ids='[\"abc\"]', material='Red Metal'",
                     Tips = new[] {
-                        "material accepts a render material name, a legacy material name, or a legacy material table index",
+                        "material is a render material's id or name, else a legacy material's id or name. A material is named by its id or by a name only one material has (case ignored); a name several share is refused, listing each with its id. A number is a name, never a table index",
                         "Ids that name nothing are in notFound, objects Rhino refused to change in failed; success:false with an error when any id is in either, and the others keep the material. succeeded counts them, total the distinct ids given"
                     }
                 },
@@ -271,7 +273,8 @@ namespace Cordyceps.Tools
                     Name = "material_delete",
                     Description = "Delete a material",
                     Required = new[] { "name" },
-                    Example = "action='material_delete', name='Red Metal'"
+                    Example = "action='material_delete', name='Red Metal'",
+                    Tips = new[] { "name: A material is named by its id or by a name only one material has (case ignored); a name several share is refused, listing each with its id. The reply gives the deleted material's name and id" }
                 },
                 // Environment actions (from rhino_environment)
                 ["env_list"] = new ActionInfo
@@ -292,21 +295,24 @@ namespace Cordyceps.Tools
                     Description = "Set the current render environment",
                     Required = new[] { "environment" },
                     Optional = new[] { "usage" },
-                    Example = "action='env_set', environment='Studio', usage='all'"
+                    Example = "action='env_set', environment='Studio', usage='all'",
+                    Tips = new[] { "An environment is named by its id or by a name only one environment has (case ignored); a name several share is refused, listing each with its id" }
                 },
                 ["env_create"] = new ActionInfo
                 {
                     Name = "env_create",
                     Description = "Create a solid-color environment",
                     Required = new[] { "name", "color" },
-                    Example = "action='env_create', name='Blue Sky', color='#87CEEB'"
+                    Example = "action='env_create', name='Blue Sky', color='#87CEEB'",
+                    Tips = new[] { "An environment of that name already there returns alreadyExists=true unchanged; a name several environments already share is refused, listing each with its id" }
                 },
                 ["env_delete"] = new ActionInfo
                 {
                     Name = "env_delete",
                     Description = "Delete an environment",
                     Required = new[] { "name" },
-                    Example = "action='env_delete', name='Blue Sky'"
+                    Example = "action='env_delete', name='Blue Sky'",
+                    Tips = new[] { "An environment is named by its id or by a name only one environment has (case ignored); a name several share is refused, listing each with its id" }
                 }
             },
             Notes = new[]
