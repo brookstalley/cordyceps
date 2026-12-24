@@ -514,6 +514,17 @@ class Safety(Harness):
         self.assertEqual((1, PASS, 1), (code, self.status(result, "select"), len(kept)))
         self.assertIn(next(iter(kept)), " ".join(result["leftovers"]))
 
+    def test_a_skipped_object_listed_on_a_layer_it_is_not_on_fails_the_check(self):
+        # layer_delete lists what it could not move as "<id>: on layer '<path>'". The check has to read that shape:
+        # read as anything else, no entry is looked at and a reply naming the wrong layer passes.
+        _, result, _, _ = self.go("--only", "layer-delete-kept", fake=new_fake("misplaced-skip"))
+        told = " ".join(next(c for c in result["checks"] if c["check"] == "layer-delete-kept")["detail"])
+        self.assertIn("layer_delete deleteObjects='false':", told)
+        self.assertIn("SMK_nowhere", told)
+        _, clean, _, _ = self.go("--only", "layer-delete-kept")
+        self.assertNotIn("layer_delete deleteObjects='false':",
+                         " ".join(next(c for c in clean["checks"] if c["check"] == "layer-delete-kept")["detail"]))
+
     def test_a_check_that_forgets_what_it_deleted_keeps_an_earlier_leftover(self):
         # select leaves an object Rhino refused to delete on the run's list; a later check that deletes its own
         # objects must take only those off it, or the run reports nothing left while the object is still there.

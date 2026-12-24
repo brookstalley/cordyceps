@@ -1539,7 +1539,7 @@ def rhino_booleans(ctx):
     ctx.expect(home in layers(ctx) and point in rhino_objects(ctx), "a refused layer_delete changed the model")
     gone = ctx.ok(ctx.scene("layer_delete", name=home, deleteObjects="yes"), "layer_delete deleteObjects='yes'")
     ctx.expect(gone.get("objectsDeleted") == 10 and home not in layers(ctx) and point not in rhino_objects(ctx), f"layer_delete: {gone.raw[:300]}")
-    forget(ctx, points)
+    forget(ctx, [i for i in points if i not in rhino_objects(ctx)])
     ctx.run.layers = [p for p in ctx.run.layers if p != home]
     ctx.refused(ctx.render("ground", groundEnabled="maybe"), "Invalid 'groundEnabled' value: 'maybe'.")
     ctx.refused(ctx.doc("capture_canvas", fit="maybe"), "Invalid 'fit' value: 'maybe'.")
@@ -2098,7 +2098,7 @@ def layer_delete_kept(ctx):
         ctx.ok(ctx.scene("layer_set", name=d, locked="false"), "unlock the layer")
         gone = ctx.ok(ctx.scene("layer_delete", name=d, deleteObjects="true"), "layer_delete once nothing is kept")
         ctx.expect(gone.get("objectsDeleted") == 3 and d not in layers(ctx), f"layer_delete: {gone.raw[:300]}")
-        forget(ctx, [free, locked, hidden])
+        forget(ctx, [i for i in (free, locked, hidden) if i not in rhino_objects(ctx)])
 
         e = layer(ctx, ctx.n("E"))
         free, locked, hidden = points[3:6]
@@ -2108,8 +2108,13 @@ def layer_delete_kept(ctx):
         moving = ctx.scene("layer_delete", name=e, deleteObjects="false")
         now = where()
         skipped = moving.get("skipped") or []
-        ctx.expect(moving.ok == (e not in layers(ctx)) and all(str(now.get(s.get("id"))) in str(s) for s in skipped if isinstance(s, dict)),
-                   f"layer_delete deleteObjects='false': {moving.raw[:500]}")
+
+        def placed(entry):
+            # "<id>: on layer '<path>'", or "<id>: no longer in the document" for one the model has lost.
+            id_, _, text = str(entry).partition(": ")
+            return id_ in (locked, hidden) and (f"'{now[id_]}'" in text if id_ in now else "no longer in the document" in text)
+        ctx.expect(moving.ok == (e not in layers(ctx)) and all(placed(s) for s in skipped),
+                   f"layer_delete deleteObjects='false': {moving.raw[:500]}; the objects are on {[now.get(i) for i in (locked, hidden)]}")
         ctx.note(f"deleteObjects='false' on a locked and a hidden object: {brief(moving)}, moved {moving.get('objectsMoved')}, "
                  f"skipped {skipped}; they are now on {[now.get(i) for i in (locked, hidden)]}")
         ctx.ok(ctx.scene("script", cmd="_Unlock"), "unlock")

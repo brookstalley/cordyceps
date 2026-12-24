@@ -2549,6 +2549,9 @@ class Fake:
             self.rhino["current"] = target
         done = {"objectsDeleted": len(moved) if removing else 0, "objectsMoved": 0 if removing else len(moved),
                 "movedToLayer": target if moved and not removing else None, "failed": None, "skipped": None, "note": None}
+        if "misplaced-skip" in self.faults and moved and not removing:
+            # A planted fault: an object is listed as skipped, in the product's shape, on a layer it is not on.
+            done.update(objectsMoved=len(moved) - 1, skipped=[f"{moved[-1]['id']}: on layer 'SMK_nowhere'"])
         if below:
             # As the live host answered (a known product difference): Rhino deleted the layer and the ones below it,
             # and the reply says the layer table rejected the delete.
