@@ -2510,7 +2510,11 @@ not its callback ran (`otool` on `RhCommon.framework`), and whether a dialog's m
 The cause each refusal names comes from the live heartbeat and solve state, which only a running Rhino produces.
 The Windows native side of `RhinoApp.InvokeOnUiThread` was not read. Steps 1, 2 and 4 and part of 7 were run
 once by the builder on macOS, Rhino 8.38, on 2026-12-24 (what was seen is in `build-plan-bounded-ui-wait.md`, under
-Live proof); the rest has not been run live.
+Live proof). Step 5 was run once the same day on the merged `develop` build with a dialog made for it (an Eto
+modal dialog shown by a script, which closed itself after 45 s): `list`, `outline` and `add` each answered in under
+0.1 s while it was open, `add` changed the canvas, and `modal_inferred` stayed false in all 47 one-second polls. That
+is the second outcome step 5 allows on macOS (the dialog's run loop runs posted work). Rhino's own Options dialog,
+opened by hand, was not tried. Steps 3, 6 and 8 have not been run live.
 
 **Verify:**
 
