@@ -95,8 +95,8 @@ duration below is an upper bound and the last items could not be run at all.
 
 ## Status
 
-- [ ] Chunk 01: the wait for the UI thread is bounded, and a late callback does nothing
-- [ ] Chunk 02: live proof and records
+- [x] Chunk 01: the wait for the UI thread is bounded, and a late callback does nothing
+- [x] Chunk 02: live proof and records
 
 ### Chunk 01: the wait for the UI thread is bounded, and a late callback does nothing
 
