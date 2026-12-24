@@ -452,3 +452,84 @@ def name_errors(ctx):
     ctx.ok(ctx.canvas("delete", id=add), "delete the Addition by its id")
     listed = next(g for g in ctx.ok(ctx.canvas("group_list"), "group_list")["groups"] if g["id"] == posts)
     ctx.expect(add in listed["memberIds"] and listed.get("notOnCanvas") == [add], f"group_list: {listed}")
+
+
+# ---- bake's layer, a slider's expression, a bound that rounds (VRF-044) ----
+
+@check("bake-current-layer", "bake with no layer uses Rhino's current layer, and one named creates it", ["044.1"],
+       needs=["rhino"])
+def bake_current_layer(ctx):
+    circle = ctx.add("Curve/Circle")
+    ctx.solve()
+    # A bake with no layer says which layer is current, so it can be put back.
+    old = ctx.ok(ctx.canvas("bake", id=circle), "bake with no layer")["layer"]
+    walls = ctx.ok(ctx.scene("layer_create", name=ctx.n("Walls")), "layer_create")["fullPath"]
+    inner = ctx.ok(ctx.scene("layer_create", name=ctx.n("Inner"), parent=walls), "layer_create")["fullPath"]
+    baked = ctx.n("Baked")
+    try:
+        ctx.ok(ctx.scene("script", cmd=f'_-Layer _Current "{inner}" _Enter'), "make the inner layer current")
+        first = ctx.ok(ctx.canvas("bake", id=circle), "bake with no layer")
+        ctx.expect(first["layer"] == inner and first["bakedCount"] == 1, f"bake with no layer: {first.raw[:300]}")
+        on = {o["id"]: o["layer"] for o in ctx.ok(ctx.scene("objects"), "objects")["objects"]}
+        ctx.expect(on.get(first["objectIds"][0]) == ctx.n("Inner"), f"the circle is on {on.get(first['objectIds'][0])!r}")
+        named = ctx.canvas("bake", id=circle, layer=baked)
+        if named.ok:
+            ctx.run.layers.append(baked)
+        ctx.ok(named, "bake to a layer that is not there yet")
+        ctx.expect(named.get("layer") == baked and baked in {e["fullPath"] for e in ctx.scene("layers")["layers"]},
+                   f"bake layer={baked}: {named.raw[:300]}")
+        ctx.expect(ctx.ok(ctx.canvas("bake", id=circle), "bake with no layer")["layer"] == inner,
+                   "baking to a named layer changed the current layer")
+    finally:
+        ctx.ok(ctx.scene("script", cmd=f'_-Layer _Current "{old}" _Enter'), "put the current layer back")
+    ctx.expect(ctx.ok(ctx.canvas("bake", id=circle), "bake with no layer")["layer"] == old, "the current layer was not put back")
+
+
+@check("slider-expression", "a slider's own expression is set, read back and cleared", ["044.2"])
+def slider_expression(ctx):
+    slider = ctx.add("slider", "S", min=0, max=10, decimals=1)
+    ctx.ok(ctx.canvas("set", id=slider, value="5"), "set the slider to 5")
+    made = ctx.ok(ctx.canvas("modifier", id=slider, expression="x*2"), "modifier expression='x*2'")
+    ctx.expect(made.get("changed") == ["expression"] and made.get("undo") == "Cordyceps: gh_canvas modifier",
+               f"modifier: {made.raw[:300]}")
+    ctx.solve()
+    ctx.expect(ctx.outputs(slider, "Number Slider").get("preview") == ["10"], "the slider does not output 10")
+    for action, extra in (("get", {}), ("config", {"decimals": 1})):
+        reply = ctx.ok(ctx.canvas(action, id=slider, **extra), action)
+        ctx.expect((reply.get("value"), reply.get("expression"), reply.get("sliderValue")) == (10, "x*2", 5),
+                   f"{action}: {reply.raw[:300]}")
+    info = ctx.ok(ctx.canvas("info", id=slider), "info")
+    ctx.expect((info.get("modifiers") or {}).get("expression") == "x*2", f"info: {info.raw[:400]}")
+    ctx.ok(ctx.canvas("modifier", id=slider, expression=""), "modifier expression=''")
+    got = ctx.ok(ctx.canvas("get", id=slider), "get")
+    ctx.expect(got.get("value") == 5 and "expression" not in got and "sliderValue" not in got, f"get after clearing: {got.raw[:300]}")
+
+
+# Body-only C#: no tool sets a slider's type (config says so), so a script does, after the solution.
+KIND = """
+var s = (Grasshopper.Kernel.Special.GH_NumberSlider)Grasshopper.Instances.ActiveCanvas.Document.FindObject(new System.Guid("{target}"), true);
+Grasshopper.Instances.ActiveCanvas.Document.ScheduleSolution(5, d => {{
+  s.Slider.Type = Grasshopper.GUI.Base.GH_SliderAccuracy.{kind}; s.Slider.Minimum = {low}; s.Slider.Maximum = {high}; s.Slider.Value = {low};
+  s.ExpireSolution(false); }});
+a = 1;
+"""
+
+
+@check("slider-bound-rounds", "a bound that rounds to what the slider holds changes nothing and has no undo", ["044.3"])
+def slider_bound_rounds(ctx):
+    slider = ctx.add("slider", "S", min=0, max=10, decimals=1)
+    same = ctx.ok(ctx.canvas("config", id=slider, max=10.04), "config max=10.04")
+    ctx.expect(same.get("max") == 10 and "undo" not in same, f"config max=10.04: {same.raw[:300]}")
+    up = ctx.ok(ctx.canvas("config", id=slider, max=12), "config max=12")
+    ctx.expect(up.get("max") == 12 and up.get("undo"), f"config max=12: {up.raw[:300]}")
+    for kind, high, word in (("Even", 4, "even"), ("Integer", 3, "whole")):
+        typed = ctx.add("slider", kind)
+        script = ctx.add("C# Script")
+        ctx.ok(ctx.script("set", id=script, code=KIND.format(target=typed, kind=kind, low=2, high=high)), f"make a slider of type {kind}")
+        ctx.solve()
+        held = ctx.ok(ctx.canvas("config", id=typed), "config")
+        ctx.need((held.get("min"), held.get("max")) == (2, high), f"the script did not set the {kind} slider: {held.raw[:300]}")
+        kept = ctx.ok(ctx.canvas("config", id=typed, max=2), f"config max=2 on a {kind} slider")
+        ctx.expect(kept.get("max") == high and "undo" not in kept, f"config max=2 on a {kind} slider: {kept.raw[:300]}")
+        odd = ctx.ok(ctx.canvas("config", id=typed, value=3 if kind == "Even" else 2.5), f"config an odd value on a {kind} slider")
+        ctx.expect(f"holds only {word} numbers" in (odd.get("note") or ""), f"the {kind} slider's note: {odd.raw[:400]}")

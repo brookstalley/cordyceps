@@ -406,7 +406,9 @@ class Fake:
                         obj.level, obj.message = "Error", "Data conversion failed from Text to Number"
                         return [{}]
                 return [tree]
-            if name in ("Number Slider", "Boolean Toggle"):
+            if name == "Number Slider":
+                return [one(self.slid(obj))]
+            if name == "Boolean Toggle":
                 return [one(obj.value)]
             if name == "Value List":
                 return [one(obj.items[obj.selected]["value"])]
@@ -471,6 +473,13 @@ class Fake:
                 value = first.get(text)
             elif re.fullmatch(r"\w+( \+ \w+)+", text):
                 value = sum(float(first.get(n) or 0) for n in text.split(" + "))
+        typed = re.search(r'Guid\("([0-9a-f-]+)"\).*GH_SliderAccuracy\.(\w+); s\.Slider\.Minimum = ([\d.]+); '
+                          r's\.Slider\.Maximum = ([\d.]+);', obj.source, re.S)
+        if typed and typed.group(1) in self.objects:
+            target = self.objects[typed.group(1)]
+            target.numbers = typed.group(2)
+            target.low, target.high = float(typed.group(3)), float(typed.group(4))
+            target.value = target.low
         inverted = re.search(r'Guid\("([0-9a-f-]+)"\).*Slider\.Minimum = 10; s\.Slider\.Maximum = 1', obj.source, re.S)
         if inverted and inverted.group(1) in self.objects:
             # As the live host did: Grasshopper raises the maximum to the minimum as it is set.
@@ -692,7 +701,20 @@ class Fake:
 
     @staticmethod
     def mods(p):
-        return {k: p[k] for k in ("mapping", "simplify", "reverse")}
+        return {**{k: p[k] for k in ("mapping", "simplify", "reverse")}, "expression": p.get("expression", "")}
+
+    @staticmethod
+    def slid(o):
+        """A slider's number after its own expression, which calls the slider's number x."""
+        expression = o.inputs[0].get("expression") if o.inputs else ""
+        return float(eval(expression, {"__builtins__": {}}, {"x": o.value})) if expression else o.value  # noqa: S307 - the checks' own text
+
+    def with_expression(self, o, reply):
+        """SliderConfig.AddExpression: value is the expression's result, and the reply says so."""
+        expression = o.inputs[0].get("expression") if o.inputs else ""
+        if expression:
+            reply.update(value=self.slid(o), expression=expression, sliderValue=o.value)
+        return reply
 
     @edits
     def gh_canvas__add(self, a):
@@ -722,13 +744,22 @@ class Fake:
         value = float(a["value"]) if given else o.value
         if given and low <= high and not low <= value <= high:
             raise Refusal(f"Value {digits(value)} out of range [{digits(held(low, decimals))}, {digits(held(high, decimals))}]")
-        o.low, o.high, o.decimals = held(low, decimals), held(high, decimals), decimals
-        o.value = 0.5 if "slider-value" in self.faults and "min" in a else min(max(held(value, decimals), o.low), o.high)
+        kind = getattr(o, "numbers", "Float")
+        places = 0 if kind != "Float" else decimals
+        o.low, o.high, o.decimals = held(low, places), held(high, places), decimals
+        if kind != "Float":
+            # GH_SliderBase.FixDomain, as the live host held it: a whole-number slider keeps its maximum
+            # one above its minimum, an even one two.
+            o.high = max(o.high, o.low + (1 if kind == "Integer" else 2))
+        kept = held(value, places) if kind != "Even" else 2 * (value // 2)
+        o.value = 0.5 if "slider-value" in self.faults and "min" in a else min(max(kept, o.low), o.high)
         reply = {"success": True, "id": o.id, "type": "slider", "min": o.low, "max": o.high, "value": o.value, "decimals": o.decimals}
         if given and o.value != value:
-            reply.update(requested=str(a["value"]), note=f"Requested {a['value']}, but the slider holds {digits(o.value)}: "
-                                                         "a slider keeps only what its range and precision allow.")
-        return reply
+            why = ("a slider keeps only what its range and precision allow." if kind == "Float" else
+                   f"its slider type in Grasshopper holds only {'even' if kind == 'Even' else 'whole'} numbers, whatever its "
+                   "decimals. action='config' cannot change the type; use the number it holds, or add a new slider, which holds decimals.")
+            reply.update(requested=str(a["value"]), note=f"Requested {a['value']}, but the slider holds {digits(o.value)}: {why}")
+        return self.with_expression(o, reply)
 
     @edits
     def gh_canvas__constant(self, a):
@@ -859,7 +890,8 @@ class Fake:
     def gh_canvas__get(self, a):
         o = self.find(a["id"])
         value = o.items[o.selected]["name"] if o.kind.name == "Value List" else o.value
-        return {"success": True, "id": o.id, "name": o.kind.name, "nickname": o.nick, "valueType": "slider", "value": value}
+        reply = {"success": True, "id": o.id, "name": o.kind.name, "nickname": o.nick, "valueType": "slider", "value": value}
+        return self.with_expression(o, reply) if o.kind.name == "Number Slider" else reply
 
     @edits
     def gh_canvas__set(self, a):
@@ -908,12 +940,15 @@ class Fake:
         o = self.find(a["id"])
         inputs = a.get("side") != "output"
         p = (o.inputs if inputs or o.kind.is_param else o.outputs)[self.port(o, a.get("param"), inputs)]
-        write = {k: a[k] for k in ("mapping", "simplify", "reverse") if k in a}
+        write = {k: a[k] for k in ("mapping", "simplify", "reverse", "expression") if k in a}
+        previous = self.mods(p)
         for k, v in write.items():
-            p[k] = v if k == "mapping" else v == "true"
+            p[k] = v if k in ("mapping", "expression") else v == "true"
         if "partial-resets" in self.faults and write and "mapping" not in write:
             p["mapping"] = "none"
-        return {"success": True, "id": o.id, "param": p["name"], "mode": "write" if write else "read", "modifiers": self.mods(p)}
+        changed = [k for k in previous if previous[k] != self.mods(p)[k]]
+        return {"success": True, "id": o.id, "param": p["name"], "mode": "write" if write else "read",
+                **({"changed": changed, "previous": previous} if write else {}), "modifiers": self.mods(p)}
 
     @edits
     def gh_canvas__zoomable(self, a):
@@ -964,9 +999,11 @@ class Fake:
     def gh_canvas__bake(self, a):
         o = self.find(a["id"])
         self.save_rhino()
-        self.make_layer(a.get("layer") or "Default")
-        made = [self.draw(a.get("layer") or "Default") for items in o.trees[0].values() for _ in items]
-        return {"success": True, "bakedCount": len(made), "layer": a.get("layer") or "Default", "objectIds": made}
+        # As the live host baked: with no layer, onto Rhino's current layer, which a named one leaves alone.
+        where = a.get("layer") or self.rhino["current"]
+        self.make_layer(where)
+        made = [self.draw(where) for items in o.trees[0].values() for _ in items]
+        return {"success": True, "bakedCount": len(made), "layer": where, "objectIds": made}
 
     # groups
 
