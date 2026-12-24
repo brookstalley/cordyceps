@@ -2183,6 +2183,16 @@ runtime; the native macOS setter was not read), whether `Objects.Add*` returns a
 macOS, and what `IGH_Goo.IsValid`, `IsValidWhyNot` and `TypeName` give. That Grasshopper accepts a wire that closes a
 loop and reports it at the next solve was read in its source, not seen; no feedback component (HoopSnake) was tried.
 
+**Run once by the builder (2026-12-24, macOS, Rhino 8.38, the merged `develop` build, by MCP calls with the screen
+locked):** steps 2, 3, 4, 7 and 8 as written; of step 1, a made material applied twice and made again
+(`alreadyExists: true`, one material listed), not the two-of-one-name cases, which need the panels; of step 5, every
+refusal and that the settings read back unchanged, not the Undo list; of step 6, the numbers-only, `New::Deep`,
+`Other::`, mixed-output and empty-output cases, not the Undo list, Ctrl+Z or the invalid item. All answered as written
+here, after one correction: a looped component reports `Recursive data stream found, this component depends on
+itself`, where step 8 and the guides named only the parameter's `Cyclical data stream detected…`. One `recompute`
+sent straight after a `connect` answered `success: false` with no `solve`; its error was not captured and eight
+further tries succeeded. The entry stays pending for what needs a person: the panels, the Undo list, and HoopSnake.
+
 **Verify:**
 
 1. **A material or environment name means one (#227):** in Rhino's Materials panel make two materials named `Twin`
@@ -2271,8 +2281,9 @@ loop and reports it at the next solve was read in its source, not seen; no feedb
      false`, `This wire closes a loop: …`, ending `If you want the loop, gh_wire(action='connect') makes it with
      allowLoop=true`; nothing is wired. `validate` with the same ends answers the same error.
    - The same `connect` with `allowLoop=true` succeeds, with `loop` naming both objects and ending where it
-     started. After `gh_document(action='recompute')`, `gh_inspect(action='status')` shows `Cyclical data stream
-     detected, parameter … is recursive.` on the loop, and the next calls keep answering.
+     started. After `gh_document(action='recompute')`, `gh_inspect(action='status')` shows `Recursive data
+     stream found, this component depends on itself` on `P` (a loop through a parameter shows `Cyclical data stream
+     detected, parameter … is recursive.` on the parameter instead), and the next calls keep answering.
    - `validate` with `allowLoop=true` is refused with `code: "unused_argument"`.
    - A Number parameter `N`: `connect sourceId='N', targetId='N', allowLoop=true` is refused, the error ending
      `Grasshopper ignores a wire from a parameter to itself, so none can be made`.
