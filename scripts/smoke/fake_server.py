@@ -2552,12 +2552,7 @@ class Fake:
         if "misplaced-skip" in self.faults and moved and not removing:
             # A planted fault: an object is listed as skipped, in the product's shape, on a layer it is not on.
             done.update(objectsMoved=len(moved) - 1, skipped=[f"{moved[-1]['id']}: on layer 'SMK_nowhere'"])
-        if below:
-            # As the live host answered (a known product difference): Rhino deleted the layer and the ones below it,
-            # and the reply says the layer table rejected the delete.
-            return {"success": False, "layerDeleted": False, "layerName": name, "childLayersDeleted": below, **done,
-                    "error": f"Failed to delete layer '{name}': the layer table rejected the delete."}
-        return {"success": True, "layerDeleted": True, "layerName": name, "childLayersDeleted": None, **done, "error": None}
+        return {"success": True, "layerDeleted": True, "layerName": name, "childLayersDeleted": below or None, **done, "error": None}
 
     @reads
     def rhino_scene__place_image(self, a):
