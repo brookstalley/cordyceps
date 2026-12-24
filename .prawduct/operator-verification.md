@@ -2181,7 +2181,8 @@ keeps two materials of one name, whether `Materials` lists legacy materials as r
 `RenderSettings`, `GroundPlane`, `Skylight` and `Sun` setter writes through at once (read in the decompiled SDK and
 runtime; the native macOS setter was not read), whether `Objects.Add*` returns an empty id for geometry it refuses on
 macOS, and what `IGH_Goo.IsValid`, `IsValidWhyNot` and `TypeName` give. That Grasshopper accepts a wire that closes a
-loop and reports it at the next solve was read in its source, not seen; no feedback component (HoopSnake) was tried.
+loop and reports it at the next solve was read in its source and then seen once (below); no feedback component
+(HoopSnake) was tried.
 
 **Run once by the builder (2026-12-24, macOS, Rhino 8.38, the merged `develop` build, by MCP calls with the screen
 locked):** steps 2, 3, 4, 7 and 8 as written; of step 1, a made material applied twice and made again
