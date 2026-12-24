@@ -421,5 +421,68 @@ namespace Cordyceps.Tests
         {
             Assert.Equal(expected, SolvePolicy.WaitsForSolve(action, enabled));
         }
+
+        private static DocumentBusyException BusyAtTheBound() =>
+            UiWaitRefusal.NotStarted(new HostStatus { Ui = UiLiveness.Blocked, Solving = true, SolvingDocumentName = "next.gh" },
+                DateTime.UtcNow, TimeSpan.FromSeconds(30), handedBack: false);
+
+        [Fact]
+        public void CountAfter_ARefusedCount_KeepsTheCompletedSolve_AndSaysTheCountsAreMissing()
+        {
+            var refusal = BusyAtTheBound();
+            var solved = new SolveOutcome(SolveState.Completed, 1200, 1100);
+
+            var outcome = SolvePolicy.CountAfter(solved, () => throw refusal);
+            var reply = JObject.Parse(SolvePolicy.RecomputeReply(outcome));
+
+            Assert.True((bool)reply["success"]);
+            Assert.True((bool)reply["recomputed"]);
+            Assert.Null(reply["error"]);
+            Assert.Equal("completed", (string)reply["solve"]["state"]);
+            Assert.Null(reply["solve"]["errors"]);
+            var unread = (string)reply["solve"]["unread"];
+            Assert.StartsWith("The errors and warnings were not counted: Rhino did not take that read in time (a Grasshopper solve was holding Rhino's UI thread).", unread);
+            Assert.Contains("no reason to run it again", unread);
+            Assert.Contains("gh_inspect(action='status')", unread);
+            // The refusal says nothing was done; here the solve ran, so none of it may reach the reply.
+            Assert.DoesNotContain(refusal.Message, reply.ToString());
+            Assert.DoesNotContain("Nothing was done", reply.ToString());
+        }
+
+        [Fact]
+        public void CountAfter_AnAbortedSolve_NamesItsState_InTheMissingCountsNote()
+        {
+            var outcome = SolvePolicy.CountAfter(new SolveOutcome(SolveState.Aborted, 500), () => throw BusyAtTheBound());
+
+            Assert.Equal(SolveState.Aborted, outcome.State);
+            Assert.Contains("The solve itself ended (aborted)", outcome.Unread);
+        }
+
+        [Fact]
+        public void CountAfter_ACountThatRuns_IsTheReply_WithNoNote()
+        {
+            var solved = new SolveOutcome(SolveState.Completed, 1200, 1100);
+
+            var outcome = SolvePolicy.CountAfter(solved, () => solved.WithCounts(2, 1));
+
+            Assert.Equal(2, outcome.Errors);
+            Assert.Null(outcome.Unread);
+            Assert.Null(outcome.ToField()["unread"]);
+        }
+
+        [Fact]
+        public void CountAfter_AnyOtherFailure_IsNotItsToAnswer()
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                SolvePolicy.CountAfter(new SolveOutcome(SolveState.Completed), () => throw new InvalidOperationException("a reader bug")));
+        }
+
+        [Fact]
+        public void WithCounts_KeepsTheMissingCountsNote()
+        {
+            var noted = new SolveOutcome(SolveState.Completed).WithUnread("why");
+            Assert.Equal("why", noted.WithCounts(0, 0).Unread);
+        }
+
     }
 }

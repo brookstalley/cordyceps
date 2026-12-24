@@ -44,8 +44,10 @@ Two runtimes, one machine:
  │                              │ POST /mcp│  │ 127.0.0.1 + localhost:26929  │ threads    │
  │                              │ ◄─────── │  └──────────────┬───────────────┘            │
  └──────────────────────────────┘  JSON    │                 │ GrasshopperContext          │
-                                           │                 │ (DocumentLock, 120 s acquire)│
-                                           │                 ▼ RhinoApp.InvokeAndWait      │
+                                           │                 │ (BoundedUiInvoker: 30 s to  │
+                                           │                 │  start, lock wait included) │
+                                           │                 ▼ RhinoApp.InvokeOnUiThread   │
+                                           │                 │ (one background poster)     │
                                            │  ┌──────────────────────────────┐            │
                                            │  │ Rhino UI thread              │            │
                                            │  │ Grasshopper documents,       │            │
@@ -85,7 +87,7 @@ separate because MCP clients are separate applications.
 |---|---|---|---|---|
 | Client → server | HTTP/1.1 `POST /mcp`, JSON-RPC 2.0, MCP `2025-06-18` Streamable HTTP in stateless mode; JSON responses only (no SSE stream; `GET`/`DELETE /mcp` answer 405) | request/response | sync | **Trust boundary**: any local process can reach it. See `security-model.md` |
 | Client → server | `GET /` or `/health`: cached status JSON | request/response | sync | same |
-| Server worker → UI thread | `RhinoApp.InvokeAndWait`, behind `DocumentLock` (one holder at a time, waiters fail after 120 s with `DocumentBusyException`) | call | sync, uncancellable once started | in-process |
+| Server worker → UI thread | `RhinoApp.InvokeOnUiThread` from one background poster (`Core/BoundedUiInvoker.cs`), behind `DocumentLock` (one holder at a time); the worker waits on its own signal | call | sync; a call whose work has not started within 30 s, the lock wait included, fails with `DocumentBusyException` and its work never runs; started work is waited for and cannot be cancelled | in-process |
 | Grasshopper → `SolutionWatcher` | Solution start/end events on the UI thread | push | async | in-process |
 | Server → filesystem | Capture images (temp dir or caller path), `.gh` save (caller path) | write | sync | see `security-model.md` |
 
@@ -115,7 +117,7 @@ Contracts: the MCP surface is in `api-contract.md`; host behaviours are in `boun
 
 | Failure | What the rest sees | Intended |
 |---|---|---|
-| UI thread busy (long solve, slow call) | Later calls queue on `DocumentLock`; after 120 s a waiter fails with a busy error. `gh_inspect(action='connection')` and `/health` still answer from cached state | Degraded, never hung |
+| UI thread busy (long solve, slow call) | Later calls queue on `DocumentLock` and on the UI thread; a call whose work has not started after 30 s fails with a busy error that says why and that it did nothing. A refused follow-up read after work that ran (the message count after a solve, a sweep's read) is reported in that reply, not as nothing done. `gh_inspect(action='connection')` and `/health` still answer from cached state | Degraded, never hung |
 | Modal dialog open in Rhino | Same as above; `status.modal_inferred` tells the client a human must act | Hard stop that is reported, not hidden |
 | A tool throws partway | The edit rolls back; reply `success:false, rolledBack:true` | Recovered |
 | Rollback itself fails | `rolledBack:false` + `rollbackFailures`; Grasshopper may show its own dialog | Reported; human checks the canvas |

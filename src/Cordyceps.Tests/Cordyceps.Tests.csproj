@@ -24,6 +24,8 @@
   <ItemGroup>
     <Compile Include="..\Cordyceps\Core\JsonTypeConverter.cs" Link="JsonTypeConverter.cs" />
     <Compile Include="..\Cordyceps\Core\DocumentLock.cs" Link="DocumentLock.cs" />
+    <Compile Include="..\Cordyceps\Core\BoundedUiInvoker.cs" Link="BoundedUiInvoker.cs" />
+    <Compile Include="..\Cordyceps\Core\UiWaitRefusal.cs" Link="UiWaitRefusal.cs" />
     <Compile Include="..\Cordyceps\Core\InFlightRequests.cs" Link="InFlightRequests.cs" />
     <Compile Include="..\Cordyceps\Core\AcceptBackoff.cs" Link="AcceptBackoff.cs" />
     <Compile Include="..\Cordyceps\Core\CommandStats.cs" Link="CommandStats.cs" />

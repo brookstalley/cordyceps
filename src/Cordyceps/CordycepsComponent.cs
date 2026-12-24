@@ -279,8 +279,10 @@ namespace Cordyceps
                         needsRestart = _myPort == 0
                             || !(_servers.TryGetValue(_myPort, out var s) && s.IsRunning);
                     }
+                    // Through SafeExpire: the callback runs inside Grasshopper's solution scheduler,
+                    // where a throw would surface in the scheduler instead of here.
                     if (needsRestart && document != null)
-                        document.ScheduleSolution(10, d => ExpireSolution(false));
+                        document.ScheduleSolution(10, d => SafeExpire(this));
                     break;
             }
         }

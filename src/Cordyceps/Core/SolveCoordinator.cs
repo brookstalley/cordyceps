@@ -152,8 +152,12 @@ namespace Cordyceps.Core
             if (!SolvePolicy.ReadsMessages(outcome.State))
                 return outcome;
 
-            var counts = context.ExecuteOnUiThread(() => CountRuntimeMessages(ticket.DocumentId));
-            return counts == null ? outcome : outcome.WithCounts(counts.Errors, counts.Warnings, counts.Unreadable);
+            // The solve has run: a refusal of this read must say so, not "nothing was done".
+            return SolvePolicy.CountAfter(outcome, () =>
+            {
+                var counts = context.ExecuteOnUiThread(() => CountRuntimeMessages(ticket.DocumentId));
+                return counts == null ? outcome : outcome.WithCounts(counts.Errors, counts.Warnings, counts.Unreadable);
+            });
         }
 
         /// <summary>
