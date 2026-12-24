@@ -18,8 +18,10 @@ fake server (`scripts/smoke/fake_server.py`) answers as the host answered, and e
 expectation put back wrong. `scripts/smoke/vrf_map.py` gives, for every step left to a person, the reason (the
 Undo list, the panels, a second bridge, real GitHub, a feedback plugin). `ctx.differs` in
 `scripts/smoke/runner.py` marks an expectation the queue states and the host does not meet: it fails, and the
-run lists it apart as a known product difference. Two are marked, both filed: the script-trap warning that
-says no error is reported when one is (#243), and `group_move` naming an unnamed object as `''` (#244). The
+run lists it apart as a known product difference. Two are marked and filed: the script-trap warning that
+says no error is reported when one is (#243), and `group_move` naming an unnamed object as `''` (#244); a third,
+`layer_delete` answering failure for a layer with child layers that it deleted, was found by a check added for
+the boundary review and is fixed on the branch that follows this one. The
 runner also tracks the layers a bake makes under a run's own names, so a run that stops leaves none behind.
 
 Queue steps the live run showed to be wrong were reworded where the product is right: a slider's inverted range
