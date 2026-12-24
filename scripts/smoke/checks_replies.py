@@ -5,6 +5,7 @@ code. Where the host and a queue step disagree and the product is at fault, the 
 the step says with ctx.differs, so the run lists it as a known product difference.
 """
 
+import time
 import uuid
 
 from runner import Unclear, check
@@ -533,3 +534,240 @@ def slider_bound_rounds(ctx):
         ctx.expect(kept.get("max") == high and "undo" not in kept, f"config max=2 on a {kind} slider: {kept.raw[:300]}")
         odd = ctx.ok(ctx.canvas("config", id=typed, value=3 if kind == "Even" else 2.5), f"config an odd value on a {kind} slider")
         ctx.expect(f"holds only {word} numbers" in (odd.get("note") or ""), f"the {kind} slider's note: {odd.raw[:400]}")
+
+
+# ---- a batch is all or nothing, and matches the single actions (VRF-045) ----
+
+def batch(ctx, steps, **more):
+    """gh_canvas batch; what it made is the run's to remove."""
+    reply = ctx.canvas("batch", steps=steps, **more)
+    for entry in reply.get("results") or [] if reply.ok else []:
+        if entry["action"] in ("add", "group_create"):
+            ctx.run.own(entry["id"])
+    return reply
+
+
+def w_and_m(ctx):
+    """The entry's canvas: a slider W (0 to 10) feeding a Multiplication M."""
+    w, m = ctx.add("slider", "W", min=0, max=10), ctx.add("Multiplication", "M")
+    ctx.connect(w, m, "A")
+    return w, m
+
+
+def unchanged(ctx, before, what):
+    now = ({o["id"] for o in ctx.objects()}, ctx.canvas("group_list")["count"])
+    ctx.expect(now == before, f"{what} changed the canvas")
+
+
+@check("batch-done", "a batch adds, wires, sets, moves and groups in one call", ["045.1", "045.3"])
+def batch_done(ctx):
+    ctx.at("045.1")
+    w, m = w_and_m(ctx)
+    ring = ctx.n("Ring")
+    done = batch(ctx, [
+        {"action": "add", "type": "Number Slider", "x": 0, "y": 300, "max": 10, "value": 4, "ref": "r"},
+        {"action": "add", "type": "Curve/Circle", "x": 250, "y": 300, "ref": "c"},
+        {"action": "connect", "from": "r", "to": "c.Radius"},
+        {"action": "set", "id": ctx.n("W"), "value": 7},
+        {"action": "move", "id": ctx.n("M"), "x": 400, "y": 0},
+        {"action": "group_create", "name": ring, "ids": ["r", "c"]}], timeout=30)
+    ctx.ok(done, "the batch")
+    results = done.get("results") or []
+    ctx.expect([(e["step"], e["action"]) for e in results] == list(enumerate(["add", "add", "connect", "set", "move", "group_create"])),
+               f"results: {done.raw[:600]}")
+    ctx.expect((done.get("solve") or {}).get("state") == "completed" and done.get("undo") == "Cordyceps: gh_canvas batch",
+               f"the batch's solve and undo: {done.get('solve')}, {done.get('undo')}")
+    if len(results) == 6:
+        slider, circle, group = results[0]["id"], results[1]["id"], results[5]["id"]
+        ids = {o["id"] for o in ctx.objects()}
+        ctx.expect({slider, circle} <= ids and results[3]["id"] == w and results[4]["id"] == m, f"the results' ids: {results}")
+        ctx.expect(results[0].get("value") == 4, f"the slider's result: {results[0]}")
+        ctx.expect(ctx.outputs(circle).get("preview") == ["Circle(R:4.00 mm)"], "the circle's radius is not 4")
+        ctx.expect(ctx.canvas("get", id=w).get("value") == 7, "W does not hold 7")
+        ctx.expect(ctx.canvas("info", id=m).get("x") == 400, "M did not move to x=400")
+        listed = next((g for g in ctx.canvas("group_list")["groups"] if g["id"] == group), {})
+        ctx.expect(listed.get("name") == ring and sorted(listed.get("memberIds") or []) == sorted([slider, circle]), f"the group: {listed}")
+        wired = {(c["source"]["componentId"], c["target"]["componentId"], c["target"]["param"])
+                 for c in ctx.wire("list")["connections"]}
+        ctx.expect((slider, circle, "Radius") in wired, f"the batch's wire: {wired}")
+
+    ctx.at("045.3")
+    first = batch(ctx, [{"action": "add", "type": "Curve/Circle", "x": 600, "y": 300, "ref": "c"},
+                        {"action": "add", "type": "Number Slider", "x": 400, "y": 300, "ref": "r"},
+                        {"action": "connect", "from": "r", "to": "c.Radius"}])
+    ctx.ok(first, "a batch that adds the target first")
+    made = [e.get("id") for e in first.get("results") or []]
+    wired = {(c["source"]["componentId"], c["target"]["componentId"]) for c in ctx.wire("list")["connections"]}
+    ctx.expect(len(made) == 3 and (made[1], made[0]) in wired, f"the wire into the circle added first: {first.raw[:400]}")
+
+
+@check("batch-nothing", "a batch with mistakes changes nothing and lists every fault", ["045.4"])
+def batch_nothing(ctx):
+    w_and_m(ctx)
+    before = ({o["id"] for o in ctx.objects()}, ctx.canvas("group_list")["count"])
+    wrong = ctx.n("W") + "x"
+    bad = batch(ctx, [
+        {"action": "add", "type": "Number Slider", "x": 0, "y": 300, "max": 10, "value": 4, "ref": "r"},
+        {"action": "add", "type": "Circle", "x": 250, "y": 300, "ref": "c"},
+        {"action": "connect", "from": "r", "to": "c.Radius"},
+        {"action": "set", "id": wrong, "value": 7},
+        {"action": "move", "id": ctx.n("M"), "x": 400, "y": 0},
+        {"action": "group_create", "name": ctx.n("Ring"), "ids": ["r", "c"]}], timeout=30)
+    ctx.refused(bad, "Nothing was changed: 2 of 6 step(s) cannot be done (failed). 2 more step(s) were not checked",
+                what="a batch with two mistakes")
+    failed = bad.get("failed") or []
+    ctx.expect([(f["step"], f.get("argument"), f.get("code")) for f in failed] == [(1, "type", "ambiguous_name"), (3, "id", "unknown_object")],
+               f"failed: {bad.raw[:800]}")
+    if failed:
+        ctx.expect([x["use"] for x in failed[0].get("matches") or []] == ["Curve/Circle", "Params/Circle"], f"the matches: {failed[0]}")
+    ctx.expect(bad.get("notChecked") == [{"step": 2, "action": "connect", "dependsOn": [1]},
+                                         {"step": 5, "action": "group_create", "dependsOn": [1]}], f"notChecked: {bad.get('notChecked')}")
+    ctx.expect("undo" not in bad, "the refused batch names an undo step")
+    unchanged(ctx, before, "the refused batch")
+
+
+@check("batch-order", "a batch's steps run in order, and a later one is checked against the earlier", ["045.5", "045.6"])
+def batch_order(ctx):
+    ctx.at("045.5")
+    done = batch(ctx, [{"action": "add", "type": "Number Slider", "x": 0, "y": 500, "max": 10, "ref": "s"},
+                       {"action": "set", "id": "s", "value": 8}, {"action": "set", "id": "s", "value": 3}])
+    ctx.ok(done, "add, set 8, set 3")
+    if done.ok:
+        ctx.expect(ctx.canvas("get", id=done["results"][0]["id"]).get("value") == 3, "the slider does not hold 3")
+    before = ({o["id"] for o in ctx.objects()}, ctx.canvas("group_list")["count"])
+    over = batch(ctx, [{"action": "add", "type": "Number Slider", "x": 0, "y": 600, "max": 10, "ref": "s"},
+                       {"action": "set", "id": "s", "value": 50}])
+    ctx.refused(over, "Nothing was changed: 1 of 2 step(s) cannot be done (failed).", what="a set beyond the slider the batch adds")
+    ctx.expect([(f["step"], f.get("argument"), f["error"]) for f in over.get("failed") or []] == [(1, "value", "Value 50 out of range [0, 10]")],
+               f"failed: {over.raw[:400]}")
+    unchanged(ctx, before, "the refused batch")
+
+    ctx.at("045.6")
+    loop = batch(ctx, [{"action": "add", "type": "Multiplication", "x": 0, "y": 700, "ref": "a"},
+                       {"action": "add", "type": "Multiplication", "x": 200, "y": 700, "ref": "b"},
+                       {"action": "connect", "from": "a", "to": "b.A"}, {"action": "connect", "from": "b", "to": "a.A"}])
+    ctx.refused(loop, "Nothing was changed: 1 of 4 step(s) cannot be done (failed).", what="a loop the batch makes")
+    failed = loop.get("failed") or [{}]
+    ctx.expect(len(failed) == 1 and failed[0].get("step") == 3 and "argument" not in failed[0] and failed[0].get("error", "").startswith(
+        "This wire closes a loop: a (Multiplication) → b (Multiplication) → a (Multiplication) (part of it is wired by earlier entries of this call)"),
+        f"failed: {loop.raw[:500]}")
+    unchanged(ctx, before, "the refused loop")
+
+
+@check("batch-existing", "a batch wires a new object into one already there", ["045.7"])
+def batch_existing(ctx):
+    w, m = w_and_m(ctx)
+    done = batch(ctx, [{"action": "add", "type": "Number Slider", "x": 0, "y": 800, "ref": "q"},
+                       {"action": "connect", "from": "q", "to": ctx.n("M") + ".B"}], timeout=30)
+    ctx.ok(done, "add a slider and wire it to M.B")
+    ctx.expect((done.get("solve") or {}).get("state") == "completed", f"the batch's solve: {done.get('solve')}")
+    wires = {(c["source"]["componentId"], c["target"]["param"]) for c in ctx.wire("list", id=m)["connections"]}
+    q = (done.get("results") or [{}])[0].get("id")
+    ctx.expect(wires == {(w, "A"), (q, "B")}, f"M's wires: {wires}")
+    ctx.expect(ctx.outputs(m).get("preview") == ["0.25"], "M did not recompute to 0.5 × 0.5")
+
+
+@check("batch-scheduled", "a batch without timeout returns before the solve; with the solver off it says so", ["045.8"])
+def batch_scheduled(ctx):
+    slider = ctx.add("slider", "D", min=0, max=60, value=0, decimals=0)
+    slow = ctx.add("C# Script")
+    ctx.ok(ctx.script("set", id=slow, code="System.Threading.Thread.Sleep((int)(System.Convert.ToDouble(x) * 1000)); a = x;"),
+           "set the slow script")
+    ctx.connect(slider, slow, "x")
+    ctx.solve()
+    start = time.monotonic()
+    quick = batch(ctx, [{"action": "set", "id": slider, "value": 3}])
+    took = time.monotonic() - start
+    ctx.ok(quick, "a batch with no timeout")
+    ctx.expect((quick.get("solve") or {}).get("state") == "scheduled", f"the batch's solve: {quick.get('solve')}")
+    ctx.expect(took < 3 * ctx.run.pace, f"the batch took {took:.2f} s, as long as the 3 s solve it scheduled")
+    ctx.settle()
+    ctx.expect(ctx.outputs(slow, "a").get("preview") == ["3"], "the scheduled solve did not run")
+    ctx.ok(ctx.canvas("set", id=slider, value="0"), "put the delay back")
+    ctx.solve()
+    ctx.ok(ctx.doc("solver", enabled="false"), "solver off")
+    try:
+        off = batch(ctx, [{"action": "add", "type": "Panel", "x": 0, "y": 900}])
+        ctx.ok(off, "a batch with the solver off")
+        ctx.expect((off.get("solve") or {}).get("state") == "solver_disabled", f"the batch's solve: {off.get('solve')}")
+    finally:
+        ctx.ok(ctx.doc("solver", enabled="true"), "solver on")
+
+
+@check("batch-busy", "a batch of 200 adds, and how long it holds Rhino", ["045.9"])
+def batch_busy(ctx):
+    steps = [{"action": "add", "type": "Panel", "x": 200 * (i % 20), "y": 2000 + 150 * (i // 20)} for i in range(200)]
+    start = time.monotonic()
+    done = batch(ctx, steps, timeout=60)
+    took = time.monotonic() - start
+    ctx.ok(done, "200 adds")
+    ctx.expect(len(done.get("results") or []) == 200, f"{len(done.get('results') or [])} results, not 200")
+    ctx.note(f"200 adds held the call {took * 1000:.0f} ms; the solve after them took {(done.get('solve') or {}).get('elapsedMs')} ms")
+
+
+@check("single-actions", "the single actions still answer as before, beside the batch", ["045.10"])
+def single_actions(ctx):
+    slider = ctx.add("slider", "S", max=10, value=4)
+    ctx.expect(ctx.canvas("get", id=slider).get("value") == 4, "the slider does not hold 4")
+    ctx.refused(ctx.canvas("add", type="slider", x=0, y=900, max=10, value=50), "Value 50 out of range [0, 10]",
+                what="add with a value beyond its range")
+    panel = ctx.add("Panel")
+    where = ctx.ok(ctx.canvas("info", id=panel), "info")
+    same = ctx.ok(ctx.canvas("move", id=panel, x=where["x"], y=where["y"]), "move to where it is")
+    ctx.expect("undo" not in same, f"a move to where it is: {same.raw[:200]}")
+    moved = ctx.ok(ctx.canvas("move", id=panel, x=where["x"] + 10, y=where["y"]), "move")
+    ctx.expect(moved.get("undo") == "Cordyceps: gh_canvas move" and moved.get("x") == where["x"] + 10, f"move: {moved.raw[:200]}")
+    made = ctx.ok(ctx.canvas("group_create", name=ctx.n("G"), ids=[panel], color="#ff0000"), "group_create with a colour")
+    ctx.expect(made.get("color") == "#FF0000" and made.get("memberIds") == [panel], f"group_create: {made.raw[:300]}")
+    # The queue step said a group's move is not refused; the product refuses it on purpose (VRF-046 step 5).
+    alone = ctx.canvas("move", id=made["id"], x=100, y=100)
+    ctx.refused(alone, what="move a group")
+    entry = (alone.get("results") or [{}])[0]
+    ctx.expect(entry.get("code") == "wrong_kind" and "Move the members with gh_canvas(action='group_move'" in entry.get("error", ""),
+               f"move a group: {alone.raw[:400]}")
+    together = batch(ctx, [{"action": "group_create", "name": ctx.n("G2"), "ids": [panel], "color": "#0000ff", "ref": "g"},
+                           {"action": "move", "id": "g", "x": 10, "y": 0}])
+    ctx.refused(together, what="group_create and move it, in a batch")
+    failed = together.get("failed") or [{}]
+    ctx.expect([(f.get("step"), f.get("argument"), f.get("code")) for f in failed] == [(1, "id", "wrong_kind")]
+               and failed[0].get("error", "").startswith(f"'{ctx.n('G2')}' (g) is a group; Grasshopper draws it around its members"),
+               f"the batch: {together.raw[:500]}")
+    a, b = ctx.add("Addition", "A1"), ctx.add("Addition", "A2")
+    ctx.connect(a, b, "A", "R")
+    ctx.refused(ctx.wire("connect", sourceId=b, targetId=a, sourceParam="R", targetParam="A"), "This wire closes a loop",
+                what="a connect that closes a loop")
+    ctx.expect(ctx.ok(ctx.wire("validate", sourceId=slider, targetId=a, targetParam="B"), "validate").get("valid") is True,
+               "validate refused a good wire")
+    ctx.expect((ctx.solve().get("solve") or {}).get("state") == "completed", "recompute does not report its solve")
+
+
+@check("delete-wired", "deleting a wired component leaves no error, and what it fed recomputes", ["045.11"], needs=["empty"])
+def delete_wired(ctx):
+    slider, times, panel = ctx.add("slider"), ctx.add("Multiplication"), ctx.add("Panel")
+    ctx.connect(slider, times, "A")
+    ctx.connect(times, panel, "0", "R")
+    ctx.solve()
+    ctx.expect(ctx.outputs(panel).get("preview") == ["0.5"], "the panel does not show what the multiplication gives")
+    errors = lambda: [e for e in ctx.ok(ctx.inspect("log"), "log")["entries"] if e["level"] == "ERROR"]
+    known = len(errors())
+    ctx.ok(ctx.canvas("delete", id=times), "delete the multiplication")
+    ctx.settle()
+    ctx.expect(len(errors()) == known, f"the delete logged an error: {errors()[known:]}")
+    ctx.expect(ctx.outputs(panel).get("preview") == ["Double click to edit panel content…"], "the panel did not recompute")
+
+
+@check("batch-both-ends", "a connect step with both ends wrong names both; gh_wire names the source", ["045.12"])
+def batch_both_ends(ctx):
+    w_and_m(ctx)
+    both = batch(ctx, [{"action": "connect", "from": "nobody", "to": ctx.n("M") + ".Zed"}])
+    ctx.refused(both, what="a connect step with both ends wrong")
+    failed = both.get("failed") or []
+    ctx.expect([(f["step"], f.get("argument"), f.get("code")) for f in failed] == [(0, "from", "unknown_object"), (0, "to", None)],
+               f"failed: {both.raw[:600]}")
+    if len(failed) == 2:
+        ctx.expect(failed[0]["error"] == "Source: No object named 'nobody'." and failed[1].get("availableInputs") == ["A", "B"]
+                   and failed[1]["error"].startswith(f"Target: Parameter 'Zed' not found on the input side of '{ctx.n('M')}'"),
+                   f"failed: {failed}")
+    one = ctx.wire("connect", sourceId="nobody", targetId=ctx.n("M"), targetParam="Zed")
+    ctx.refused(one, "Source: No object named 'nobody'.", what="gh_wire connect with both ends wrong")
+    ctx.expect(one.get("argument") == "sourceId" and "Target" not in one.error, f"gh_wire connect: {one.raw[:300]}")

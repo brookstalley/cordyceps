@@ -2014,7 +2014,9 @@ compiled and were read in decompiled Grasshopper. None has run.
 10. **The single actions still work**, each undone by one Ctrl+Z: `add` a slider with `max` and `value`,
     and one with `value` outside the range (refused); `move` one object, and one to where it already is
     (no `undo` in the reply); `group_create` with a colour and members; `move` that group, then the same two
-    as one batch with a ref for the group (both answer alike, neither is refused); `gh_wire` `connect`, a connect
+    as one batch with a ref for the group: both answer alike, and both are refused with `code: "wrong_kind"` and
+    the `group_move` advice, since a group has no position of its own (VRF-046 step 5; the smoke run of
+    2026-12-24 saw it so, and the refusal is deliberate, `IdBatch.GroupHasNoPosition`); `gh_wire` `connect`, a connect
     that closes a loop (refused), and `validate`; `gh_document(action='recompute')` reports its solve.
 11. **Deleting still works:** add and wire a component, then `delete` it. No error appears in `gh_inspect(action='log')`,
     and what it fed recomputes.

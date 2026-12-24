@@ -109,6 +109,7 @@ CATALOGUE = [
     ("Partition List", "Sets", "List", "Partition", "List/L Size/S", "Chunks/C", False),
     ("Cross Reference", "Sets", "List", "CrossRef", "List_(A)/A List_(B)/B", "List_(A)/A List_(B)/B", False),
     ("Addition", "Maths", "Operators", "A+B", "A/A B/B", "Result/R", False),
+    ("Multiplication", "Maths", "Operators", "A×B", "A/A B/B", "Result/R", False),
     ("Addition", "Maths", "Operators", "Add", "A/A B/B", "Result/R", True),
     ("C# Script", "Maths", "Script", "C#", "x/x y/y", "out/out a/a", False),
     ("Script", "Maths", "Script", "Script", "x/x y/y", "out/out a/a", False),
@@ -412,7 +413,10 @@ class Fake:
                 return [one(obj.value)]
             if name == "Value List":
                 return [one(obj.items[obj.selected]["value"])]
-            return [one(obj.value)] if name == "Panel" and obj.value else [{}]
+            if name == "Panel":
+                # A panel with nothing wired gives its own text: Grasshopper's placeholder until one is set.
+                return [one(obj.value if obj.value else "Double click to edit panel content…")]
+            return [{}]
         if name == "Series":
             # Item access: the one list a solve makes sits one level below its inputs' {0}.
             got = [next(iter(t.values()))[0] if t else d for t, d in zip(trees, (0.0, 1.0, 10.0))]
@@ -428,7 +432,9 @@ class Fake:
             return [out]
         if name == "Addition" and all(trees):
             return [matched(trees[0], trees[1], lambda p, q: (number(p) or 0) + (number(q) or 0))]
-        if name == "Addition" and any(trees):
+        if name == "Multiplication" and all(trees):
+            return [matched(trees[0], trees[1], lambda p, q: (number(p) or 0) * (number(q) or 0))]
+        if name in ("Addition", "Multiplication") and any(trees):
             # One operand alone passes through.
             return [{p: [number(i) for i in v] for p, v in next(t for t in trees if t).items()}]
         if name == "Construct Point":
@@ -446,7 +452,8 @@ class Fake:
                 return [{}, {}]
             return [matched(trees[0], trees[1] or {(0,): ["z"]}, lambda p, q: f"{p}+{q}"), {}]
         if name == "Circle":
-            return [{p: [f"Circle(R:{show(i)})" for i in v] for p, v in (trees[1] or {(0,): [1.0]}).items()}]
+            # As the live host previewed one, in a model whose units are millimetres.
+            return [{p: [f"Circle(R:{float(i):.2f} mm)" for i in v] for p, v in (trees[1] or {(0,): [1.0]}).items()}]
         if name == "Merge":
             return [branches(trees)]
         if obj.is_script:
@@ -646,7 +653,7 @@ class Fake:
             raise Refusal(f"{prefix}Parameter '{spec}' not found on {own}")
         if not spec:
             raise Refusal(f"{prefix}'{'targetParam' if inputs else 'sourceParam'}' is required for a component — name a port")
-        listing = ", ".join(f"{i} {p['nick']} ({p['name']})" for i, p in enumerate(side))
+        listing = ", ".join(p["nick"] for p in side)  # as the live host listed them: "Available: A, B"
         if re.fullmatch(r"-?\d+", spec):
             if 0 <= int(spec) < len(side):
                 return int(spec)
@@ -660,7 +667,9 @@ class Fake:
                     return i
                 raise Refusal(f"{prefix}Parameter '{spec}' not found on the {word} side of '{obj.nick}'. … partial names are not "
                               f"matched. Did you mean '{p['nick']}' ({i} {p['nick']} ({p['name']}))? Available: {listing}")
-        raise Refusal(f"{prefix}Parameter '{spec}' not found on the {word} side of '{obj.nick}'. Available: {listing}")
+        raise Refusal(f"{prefix}Parameter '{spec}' not found on the {word} side of '{obj.nick}'. A name must equal a parameter's "
+                      "name or nickname (case is ignored only when that leaves one match); partial names are not matched. "
+                      f"Available: {listing}", **{f"available{'Inputs' if inputs else 'Outputs'}": [p["nick"] for p in side]})
 
     def kind(self, spec):
         spec = str(spec)
@@ -680,6 +689,7 @@ class Fake:
         if len(hits) == 1:
             return hits[0]
         if hits:
+            hits.sort(key=lambda k: k.is_param)  # the live host listed Curve/Circle before Params/Circle
             raise Refusal(f"'{spec}' is ambiguous", code="ambiguous_name", matchCount=len(hits),
                           matches=[k.card() for k in hits], suggestions=[k.card() for k in hits])
         near = [k.card() for k in KINDS if parts[-1].lower() in k.name.lower()]
@@ -824,6 +834,114 @@ class Fake:
                 p["sources"] = [s for s in p["sources"] if s[0] not in gone]
         # A group keeps listing a member that was deleted, as Grasshopper's does.
         return {**reply, "deletedIds": gone, "deleted": gone[0] if gone else None}
+
+    BATCH_STEPS = ("add", "set", "connect", "move", "group_create")
+
+    def gh_canvas__batch(self, a):
+        """BatchPlan and its run, as the live host answered: every step is tried in order against the
+        state the earlier ones leave; one failure anywhere and nothing is kept. A step that uses an
+        object a failed step would have made is notChecked."""
+        with self.ui:
+            steps = json.loads(a["steps"])
+            before = copy.deepcopy((self.objects, self.groups))
+            refs, labels, broken, made_wires = {}, {}, {}, []
+            results, failed, unchecked = [], [], []
+
+            def named(spec):
+                return refs.get(spec, spec)
+
+            def fail(i, step, error, argument=None, **extra):
+                failed.append({"step": i, "action": step.get("action"), **({"ref": step["ref"]} if "ref" in step else {}),
+                               **({"argument": argument} if argument else {}), "error": error, **extra})
+
+            def end(spec):
+                """'OBJECT.PORT' split at its last dot, the object by ref, id or nickname."""
+                spec = str(spec)
+                thing, _, port = spec.rpartition(".") if "." in spec else (spec, "", None)
+                return named(thing), port
+
+            for i, step in enumerate(steps):
+                action = step.get("action")
+                if action not in self.BATCH_STEPS:
+                    fail(i, step, f"'{action}' is not a batch step. A batch takes add, set, connect, move, group_create; "
+                                  "make any other change with its own call.", "action")
+                    continue
+                used = [str(step.get(k)).rpartition(".")[0] or str(step.get(k)) for k in ("id", "from", "to") if k in step]
+                used += [str(x) for x in step.get("ids", [])]
+                waits = sorted({broken[u] for u in used if u in broken})
+                if waits:
+                    unchecked.append({"step": i, "action": action, "dependsOn": waits})
+                    if "ref" in step:
+                        broken[step["ref"]] = i
+                    continue
+                try:
+                    if action == "add":
+                        args = {k: v for k, v in step.items() if k not in ("action", "ref")}
+                        reply = Fake.gh_canvas__add.__wrapped__(self, args)
+                    elif action == "set":
+                        reply = Fake.gh_canvas__set.__wrapped__(self, {**step, "id": named(step["id"])})
+                    elif action == "move":
+                        target = named(step["id"])
+                        if target in self.groups:
+                            fail(i, step, f"'{self.groups[target]['name']}' ({step['id']}) is a group; Grasshopper draws it around "
+                                          "its members, so it has no position to set. Move the members with "
+                                          "gh_canvas(action='group_move', id='...', dx=..., dy=...)", "id", code="wrong_kind", candidates=[])
+                            continue
+                        reply = Fake.gh_canvas__move.__wrapped__(self, {**step, "id": target})
+                    elif action == "group_create":
+                        reply = Fake.gh_canvas__group_create.__wrapped__(self, {**step, "ids": json.dumps([named(x) for x in step["ids"]])})
+                    else:
+                        (source, sp), (target, tp) = end(step["from"]), end(step["to"])
+                        wrong = False
+                        for argument, word, spec, inputs, port_ in (("from", "Source: ", source, False, sp), ("to", "Target: ", target, True, tp)):
+                            try:
+                                o = self.find(spec)
+                                if port_ is not None:
+                                    self.port(o, port_, inputs, word)
+                            except Refusal as ex:
+                                wrong = True
+                                extra = {k: v for k, v in ex.reply.items() if k not in ("success", "error")}
+                                fail(i, step, word + str(ex) if not str(ex).startswith(word) else str(ex), argument, **extra)
+                        if wrong:
+                            continue
+                        reply = self.join({"sourceId": source, "targetId": target, "sourceParam": sp or "0", "targetParam": tp or "0"},
+                                          made_wires, labels=labels)
+                        made_wires.append((reply["source"]["id"], reply["target"]["id"]))
+                except Refusal as ex:
+                    error = str(ex)
+                    argument = ("value" if error.startswith("Value ") else "type" if action == "add"
+                                else "id" if action in ("set", "move") else None)
+                    fail(i, step, error, argument, **{k: v for k, v in ex.reply.items() if k not in ("success", "error")})
+                    if "ref" in step:
+                        broken[step["ref"]] = i
+                    continue
+                entry = {k: v for k, v in reply.items() if k not in ("success", "undo")}
+                if "ref" in step and "id" in reply:
+                    refs[step["ref"]] = reply["id"]
+                    labels[reply["id"]] = step["ref"]
+                results.append({"step": i, "action": action, **({"ref": step["ref"]} if "ref" in step else {}), **entry})
+            if failed:
+                self.objects, self.groups = before
+                more = (f" {len(unchecked)} more step(s) were not checked, because they use an object that such a step would have "
+                        "created (notChecked); each may have a fault of its own." if unchecked else "")
+                return {"success": False, "error": f"Nothing was changed: {len(failed)} of {len(steps)} step(s) cannot be done (failed)."
+                        f"{more} Correct them and send the whole batch again. There can be more faults than are listed, so a "
+                        "corrected batch can show another.", "total": len(steps), "failed": failed,
+                        **({"notChecked": unchecked} if unchecked else {})}
+            self.undo_stack.append(before)
+            self.redo_stack.clear()
+            self.modified = True
+        reply = {"success": True, "total": len(steps), "results": results, "undo": "Cordyceps: gh_canvas batch"}
+        if not self.solver_on or self.locked:
+            reply["solve"] = {"state": self.refusal_state(), "remedy": "This document's solver is off, so nothing was computed. Turn it on "
+                              "with gh_document(action='solver', enabled=true), which solves the document and waits for it."}
+        elif a.get("timeout"):
+            reply["solve"] = self.waited(a)
+        else:
+            # As the live host replied: scheduled, and back before the solve has run.
+            self.start_solve()
+            reply["solve"] = {"state": "scheduled"}
+        return reply
 
     @edits
     def gh_canvas__move(self, a):
@@ -1022,7 +1140,8 @@ class Fake:
 
     @edits
     def gh_canvas__group_create(self, a):
-        g = {"id": str(uuid.uuid4()), "name": a["name"], "color": a.get("color"), "members": self.members(json.loads(a["ids"]))}
+        g = {"id": str(uuid.uuid4()), "name": a["name"], "color": (a.get("color") or "").upper(),  # the live host: "#FF0000", or "" for none
+             "members": self.members(json.loads(a["ids"]))}
         self.groups[g["id"]] = g
         return {"success": True, "id": g["id"], "name": g["name"], "color": g["color"], "memberCount": len(g["members"]),
                 "memberIds": g["members"]}
@@ -1330,7 +1449,7 @@ class Fake:
 
     # ---- gh_wire ----
 
-    def join(self, c, made=(), apply=True):
+    def join(self, c, made=(), apply=True, labels=None):
         """One wire, refused as WireRules refused it on the live host. `made` holds the wires earlier
         entries of this call added."""
         ends = []
@@ -1355,7 +1474,7 @@ class Fake:
             raise Refusal(f"This wire would feed {t.nick} ({t.kind.name}) its own output. {unsolvable} Wire from a different object")
         path = self.downstream_path(t.id, s.id)
         if path:
-            names = " → ".join(f"{self.objects[i].nick} ({self.objects[i].kind.name})" for i in path + [t.id])
+            names = " → ".join(f"{(labels or {}).get(i, self.objects[i].nick)} ({self.objects[i].kind.name})" for i in path + [t.id])
             ours = " (part of it is wired by earlier entries of this call)" if any(
                 (path[k], path[k + 1]) in made for k in range(len(path) - 1)) else ""
             raise Refusal(f"This wire closes a loop: {names}{ours}. {unsolvable} Wire from an object that is not downstream of "
