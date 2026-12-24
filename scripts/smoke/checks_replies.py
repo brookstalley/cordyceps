@@ -1883,3 +1883,279 @@ def bake_skips(ctx):
     none = ctx.ok(ctx.canvas("bake", id=empty), "bake an empty output")
     ctx.expect(none.get("itemCount") == 0 and (none.get("note") or "").startswith(
         "The component's outputs hold no items, so there was nothing to bake."), f"{none.raw[:400]}")
+
+
+# ---- Rhino: what a locked object, a locked layer and the current layer let a call do (VRF-035, VRF-042) ----
+
+def lock_objects(ctx, ids):
+    """Rhino's Lock on these objects alone: it locks what is selected. _Unlock later unlocks every locked
+    object, so a check that locks needs a model that started empty."""
+    ctx.ok(ctx.scene("deselect"), "deselect")
+    ctx.ok(ctx.scene("select", ids=ids), "select what to lock")
+    ctx.ok(ctx.scene("script", cmd="_Lock"), "lock it")
+
+
+def attributes(ctx, reader, id_):
+    """(render material or 'none', object colour, locked) as RhinoCommon reads an object: no tool reports the first two."""
+    code = (f'var o = Rhino.RhinoDoc.ActiveDoc.Objects.FindId(new System.Guid("{id_}")); '
+            'a = (o.RenderMaterial == null ? "none" : o.RenderMaterial.Name) + "|" '
+            '+ System.Drawing.ColorTranslator.ToHtml(o.Attributes.ObjectColor) + "|" + o.IsLocked;')
+    ctx.ok(ctx.script("set", id=reader, code=code), "set the attribute reader")
+    ctx.solve()
+    shown = ctx.outputs(reader, "a").get("preview") or []
+    ctx.need(len(shown) == 1 and shown[0].count("|") == 2, f"the attribute reader gave {shown}")
+    material, colour, locked = shown[0].split("|")
+    return material, colour, locked == "True"
+
+
+def failed_ids(reply):
+    return [entry.split(":")[0] for entry in reply.get("failed") or []]
+
+
+def on_locked(ctx, what, reply, locked, free, changed):
+    """A call on a locked and a free object. Refused, the locked one is in failed and the free one changed;
+    answered success, the locked one really changed too. Returns which, for the record."""
+    if reply.ok:
+        ctx.expect(changed(locked) and changed(free), f"{what} answered success but did not change both: {reply.raw[:300]}")
+        return f"{what} changed it"
+    ctx.expect(failed_ids(reply) == [locked] and changed(free) and not changed(locked), f"{what} refused: {reply.raw[:400]}")
+    return f"{what} was refused ({reply.error})"
+
+
+def current_layer(ctx):
+    """Rhino's current layer: where a bake with no layer puts its objects."""
+    circle = ctx.add("Curve/Circle", "CUR")
+    ctx.solve()
+    return ctx.ok(ctx.canvas("bake", id=circle), "bake onto the current layer")["layer"]
+
+
+def brief(reply):
+    keys = ("success", "modified", "alreadySet", "notApplied", "note", "error")
+    return ", ".join(f"{k}={reply.get(k)!r}" for k in keys if reply.get(k) not in (None, []))
+
+
+@check("locked-object", "a call on a locked object is refused for it alone, or really changes it", ["035.4", "042.3"],
+       needs=["rhino", "rhino-empty"])
+def locked_object(ctx):
+    from checks_rhino import bake_points, layer, rhino_objects
+    ctx.at("035.4")
+    home, other = layer(ctx, ctx.n("LK")), layer(ctx, ctx.n("LK2"))
+    points = bake_points(ctx, home)
+    locked, free, third = points[:3]
+    reader = ctx.add("C# Script", "ATTR")
+    lock_objects(ctx, [locked])
+    try:
+        ctx.need(attributes(ctx, reader, locked)[2] and not attributes(ctx, reader, free)[2], "Lock did not lock the one object")
+        name, seen = ctx.n("NM"), []
+        listed = lambda: rhino_objects(ctx)  # noqa: E731
+        for action, extra, changed in (
+                ("set_name", {"name": name}, lambda i: listed()[i]["name"] == name),
+                ("set_color", {"color": "#FF0000"}, lambda i: attributes(ctx, reader, i)[1] == "#FF0000"),
+                ("set_layer", {"layer": other}, lambda i: listed()[i]["layer"] == other),
+                ("hide", {}, lambda i: not listed()[i]["visible"])):
+            seen.append(on_locked(ctx, action, ctx.scene(action, ids=[locked, free], **extra), locked, free, changed))
+        ctx.ok(ctx.scene("show", ids=[free]), "show the free one")  # Rhino deletes no hidden object
+        seen.append(on_locked(ctx, "delete", ctx.scene("delete", ids=[locked, free]), locked, free, lambda i: i not in listed()))
+        forget(ctx, [i for i in (locked, free) if i not in listed()])
+        ctx.note("on a locked object: " + "; ".join(seen))
+        again = []
+        for action, extra in (("set_name", {"name": ctx.n("SAME")}), ("set_color", {"color": "#00FF00"}), ("set_layer", {"layer": other})):
+            ctx.ok(ctx.scene(action, ids=[third], **extra), f"{action} on a free object")
+            twice = ctx.scene(action, ids=[third], **extra)
+            again.append(f"{action} {'answered success' if twice.ok else 'was refused: ' + twice.error}")
+        ctx.note("the same value again on a free object: " + "; ".join(again))
+        ctx.at("042.3")
+        if locked in listed():
+            paint = ctx.n("PAINT")
+            ctx.ok(ctx.render("material_create", name=paint, color="#123456"), "material_create")
+            applied = ctx.render("material_apply", ids=[locked], material=paint)
+            if applied.ok:
+                ctx.expect(attributes(ctx, reader, locked)[0] == paint, f"material_apply answered success, and the locked object "
+                                                                        f"has {attributes(ctx, reader, locked)[0]!r}")
+            else:
+                ctx.expect(failed_ids(applied) == [locked], f"material_apply refused: {applied.raw[:300]}")
+            ctx.note(f"material_apply on a locked object {'applied it' if applied.ok else 'was refused: ' + applied.error}")
+        else:
+            raise Unclear("Rhino deleted the locked object, so there is none to apply a material to")
+    finally:
+        ctx.ok(ctx.scene("script", cmd="_Unlock"), "unlock")
+
+
+@check("locked-layer-show", "show on a locked layer shows the object or lists it, and show all counts what it showed", ["035.6"],
+       needs=["rhino", "rhino-empty"])
+def locked_layer_show(ctx):
+    from checks_rhino import bake_points, layer, rhino_objects
+    home, shut = layer(ctx, ctx.n("SH")), layer(ctx, ctx.n("SHL"))
+    box, other = bake_points(ctx, home)[:2]
+    ctx.ok(ctx.scene("set_layer", ids=[box], layer=shut), "move one to the layer to lock")
+    ctx.ok(ctx.scene("hide", ids=[box]), "hide it")
+    ctx.ok(ctx.scene("layer_set", name=shut, locked="true"), "lock its layer")
+    visible = lambda i: rhino_objects(ctx)[i]["visible"]  # noqa: E731
+    try:
+        by_id = ctx.scene("show", ids=[box])
+        if by_id.ok:
+            ctx.expect(by_id.get("shownCount") == 1 and visible(box), f"show on a locked layer: {by_id.raw[:300]}")
+        else:
+            ctx.expect(failed_ids(by_id) == [box] and not visible(box), f"show on a locked layer refused: {by_id.raw[:300]}")
+        ctx.ok(ctx.scene("hide", ids=[other]), "hide another")
+        hidden = [i for i, o in rhino_objects(ctx).items() if not o["visible"]]
+        every = ctx.ok(ctx.scene("show", all="true"), "show all")
+        skipped = every.get("skipped") or []
+        ctx.expect(every.get("shownCount") == sum(visible(i) for i in hidden) and visible(other)
+                   and (not skipped or every.get("note")), f"show all: {every.raw[:400]}; hidden before {hidden}")
+        ctx.note(f"show by id on a locked layer {'showed it' if by_id.ok else 'was refused: ' + by_id.error}; "
+                 f"show all {'skipped ' + str(skipped) + ' with the note ' + repr(every.get('note')) if skipped else 'skipped nothing'}")
+    finally:
+        ctx.ok(ctx.scene("layer_set", name=shut, locked="false"), "unlock the layer")
+
+
+@check("current-layer-set", "layer_set on the current layer says what Rhino did not apply, and a colour beside it applies",
+       ["042.7"], needs=["rhino"])
+def current_layer_set(ctx):
+    from checks_rhino import layers
+    current = current_layer(ctx)
+    start = layers(ctx)[current]
+    seen = []
+    try:
+        for key, value in (("visible", "false"), ("locked", "true")):
+            reply = ctx.scene("layer_set", name=current, **{key: value})
+            now = layers(ctx)[current]
+            if reply.ok:
+                ctx.expect(reply.get("modified") == [key] and now[key] == (value == "true"), f"{key} on the current layer: {reply.raw[:300]}")
+            else:
+                ctx.expect(reply.get("notApplied") == [key] and (reply.get(key), now[key]) == (start[key], start[key])
+                           and f"'{current.split('::')[-1]}'" in reply.error and "current layer" in reply.error,
+                           f"{key} on the current layer, refused: {reply.raw[:400]}")
+            ctx.expect(reply.get(key) == now[key], f"the reply says {key}={reply.get(key)}, the layer table {now[key]}")
+            seen.append(f"{key}={value}: {brief(reply)}")
+        colour = "#336699" if start["color"].upper() != "#336699" else "#996633"
+        both = ctx.scene("layer_set", name=current, locked="true", color=colour)
+        now = layers(ctx)[current]
+        ctx.expect("color" in (both.get("modified") or []) and (both.get("color"), now["color"]) == (colour, colour),
+                   f"a colour beside locked: {both.raw[:400]}; the layer is {now}")
+        seen.append(f"locked=true with a colour: {brief(both)}")
+        ctx.note("on the current layer " + "; ".join(seen))
+    finally:
+        ctx.ok(ctx.scene("layer_set", name=current, visible=str(start["visible"]).lower(), locked=str(start["locked"]).lower(),
+                         color=start["color"]), "put the current layer back")
+
+
+@check("layer-set-already", "layer_set answers alreadySet, and under a hidden parent says what the layer will be",
+       ["042.8"], needs=["rhino"])
+def layer_set_already(ctx):
+    from checks_rhino import layer, layers
+    plain = layer(ctx, ctx.n("VIS"))
+    same = ctx.ok(ctx.scene("layer_set", name=plain, visible="true"), "visible=true on a visible layer")
+    ctx.expect((same.get("alreadySet"), same.get("modified")) == (["visible"], []), f"already visible: {same.raw[:300]}")
+    parent = layer(ctx, ctx.n("PAR"))
+    child = layer(ctx, ctx.n("KID"), parent)
+    ctx.ok(ctx.scene("layer_set", name=parent, visible="false"), "hide the parent")
+    try:
+        shown = ctx.scene("layer_set", name=child, visible="true")
+        last = ctx.scene("layer_set", name=child, visible="false")
+        ctx.note(f"under a hidden parent, visible=true: {brief(shown)}; then visible=false: {brief(last)}")
+    finally:
+        ctx.ok(ctx.scene("layer_set", name=parent, visible="true"), "show the parent")
+    said = last.get("note") or ""
+    if "will be visible" in said or "will be hidden" in said or "will stay hidden" in said:
+        ctx.expect(layers(ctx)[child]["visible"] == ("will be visible" in said),
+                   f"the note said {said!r}, and the child is visible={layers(ctx)[child]['visible']}")
+    else:
+        ctx.expect(False, f"the last reply's note does not say what the layer will be: {last.raw[:300]}")
+
+
+@check("layer-delete-kept", "layer_delete keeps a layer whose objects Rhino would not delete, or whose layers below hold "
+       "objects, and says which", ["042.5"], needs=["rhino", "rhino-empty"])
+def layer_delete_kept(ctx):
+    from checks_rhino import bake_points, layer, layers, rhino_objects
+    points = bake_points(ctx, layer(ctx, ctx.n("SRC")))
+    where = lambda: {i: o["layer"] for i, o in rhino_objects(ctx).items()}  # noqa: E731
+    start = current_layer(ctx)
+
+    def put(ids, on):
+        ctx.ok(ctx.scene("set_layer", ids=ids, layer=on), f"put objects on {on}")
+
+    def kept(reply, name, what):
+        ctx.refused(reply, f"Layer '{name.split('::')[-1]}' was not deleted and nothing was changed", what=what)
+
+    try:
+        d = layer(ctx, ctx.n("D"))
+        free, locked, hidden = points[0:3]
+        put([free, locked, hidden], d)
+        lock_objects(ctx, [locked])
+        ctx.ok(ctx.scene("hide", ids=[hidden]), "hide one")
+        first = ctx.scene("layer_delete", name=d, deleteObjects="true")
+        kept(first, d, "a layer with a locked and a hidden object")
+        ctx.expect(sorted(first.get("failed") or []) == sorted([f"{locked}: it is locked", f"{hidden}: it is hidden"])
+                   and d in layers(ctx) and all(where().get(i) == d for i in (free, locked, hidden)), f"layer_delete: {first.raw[:500]}")
+        ctx.ok(ctx.scene("script", cmd="_Unlock"), "unlock")
+        ctx.ok(ctx.scene("show", ids=[hidden]), "show it")
+        ctx.ok(ctx.scene("layer_set", name=d, locked="true"), "lock the layer")
+        shut = ctx.scene("layer_delete", name=d, deleteObjects="true")
+        kept(shut, d, "a locked layer")
+        ctx.expect(sorted(shut.get("failed") or []) == sorted(f"{i}: its layer is locked" for i in (free, locked, hidden))
+                   and d in layers(ctx), f"layer_delete on a locked layer: {shut.raw[:500]}")
+        ctx.ok(ctx.scene("layer_set", name=d, locked="false"), "unlock the layer")
+        gone = ctx.ok(ctx.scene("layer_delete", name=d, deleteObjects="true"), "layer_delete once nothing is kept")
+        ctx.expect(gone.get("objectsDeleted") == 3 and d not in layers(ctx), f"layer_delete: {gone.raw[:300]}")
+        forget(ctx, [free, locked, hidden])
+
+        e = layer(ctx, ctx.n("E"))
+        free, locked, hidden = points[3:6]
+        put([free, locked, hidden], e)
+        lock_objects(ctx, [locked])
+        ctx.ok(ctx.scene("hide", ids=[hidden]), "hide one")
+        moving = ctx.scene("layer_delete", name=e, deleteObjects="false")
+        now = where()
+        skipped = moving.get("skipped") or []
+        ctx.expect(moving.ok == (e not in layers(ctx)) and all(str(now.get(s.get("id"))) in str(s) for s in skipped if isinstance(s, dict)),
+                   f"layer_delete deleteObjects='false': {moving.raw[:500]}")
+        ctx.note(f"deleteObjects='false' on a locked and a hidden object: {brief(moving)}, moved {moving.get('objectsMoved')}, "
+                 f"skipped {skipped}; they are now on {[now.get(i) for i in (locked, hidden)]}")
+        ctx.ok(ctx.scene("script", cmd="_Unlock"), "unlock")
+        ctx.ok(ctx.scene("show", ids=[hidden]), "show it")
+
+        p = layer(ctx, ctx.n("P"))
+        empty, full = layer(ctx, "Empty", p), layer(ctx, "Full", p)
+        put([points[6]], p)
+        put([points[7]], full)
+        for below in (full, f"{empty}::Deep"):
+            if below != full:
+                put([points[7]], below)
+                ctx.run.layers.append(below)
+            before = (sorted(layers(ctx)), where())
+            for flag in ("true", "false"):
+                reply = ctx.scene("layer_delete", name=p, deleteObjects=flag)
+                kept(reply, p, f"a layer with objects below it, deleteObjects={flag}")
+                ctx.expect(f"layers below it have objects on them: '{below}' (1 object)" in reply.error
+                           and (sorted(layers(ctx)), where()) == before, f"deleteObjects={flag}: {reply.raw[:400]}")
+        ctx.ok(ctx.scene("delete", ids=[points[7]]), "delete the object below")
+        forget(ctx, [points[7]])
+        ctx.ok(ctx.scene("layer_set", name=empty, locked="true"), "lock a layer below")
+        ctx.ok(ctx.scene("script", cmd=f'_-Layer _Current "{full}" _Enter'), "make a layer below current")
+        last = ctx.scene("layer_delete", name=p, deleteObjects="true")
+        left = [x for x in layers(ctx) if x == p or x.startswith(p + "::")]
+        ctx.expect(not left and points[6] not in rhino_objects(ctx), f"after layer_delete, {left} and the object on {p} are still there")
+        ctx.expect(sorted(last.get("childLayersDeleted") or []) == sorted([empty, full, f"{empty}::Deep"]), f"childLayersDeleted: {last.raw[:400]}")
+        ctx.differs(last.ok and last.get("layerDeleted") is True,
+                    f"Rhino deleted '{p}' and every layer below it, and the reply says {last.get('error')!r} with layerDeleted "
+                    f"{last.get('layerDeleted')}", "success: true with all three in childLayersDeleted, and the panel shows none")
+        forget(ctx, [points[6]])
+        ctx.note(f"with a locked layer below and one below current, layer_delete {brief(last)}")
+
+        q = layer(ctx, ctx.n("Q"))
+        below = layer(ctx, "Full", q)
+        put([points[8]], below)
+        rs = ctx.add("python", "RS")
+        ctx.ok(ctx.script("set", id=rs, code='import Rhino\nimport scriptcontext as sc\nimport rhinoscriptsyntax as rs\n'
+                                            f'sc.doc = Rhino.RhinoDoc.ActiveDoc\ntry:\n    a = str(rs.DeleteLayer("{q}"))\n'
+                                            'finally:\n    sc.doc = ghdoc'), "a script that deletes the layer with rhinoscriptsyntax")
+        ctx.solve()
+        answered = ctx.outputs(rs, "a").get("preview")
+        ctx.expect(answered == ["False"] and {q, below} <= set(layers(ctx)),
+                   f"rhinoscriptsyntax.DeleteLayer on a layer with an object below answered {answered}")
+    finally:
+        ctx.ok(ctx.scene("script", cmd="_Unlock"), "unlock")
+        for name in [x for x in layers(ctx) if layers(ctx)[x]["locked"]]:
+            ctx.ok(ctx.scene("layer_set", name=name, locked="false"), f"unlock {name}")
+        ctx.ok(ctx.scene("script", cmd=f'_-Layer _Current "{start}" _Enter'), "put the current layer back")
