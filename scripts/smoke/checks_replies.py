@@ -1066,3 +1066,146 @@ def trace_diamond(ctx):
     ctx.refused(refused, f"'{ctx.n('G')}' ({group}) is a group; this action works on components and parameters, not groups",
                 what="trace a group")
     ctx.expect(refused.get("code") == "wrong_kind", f"trace a group: {refused.raw[:300]}")
+
+
+# ---- stored slider values, Expression formulas and port expressions (VRF-037) ----
+
+ROUNDED = "a slider keeps only what its range and precision allow"
+
+
+def rounded(ctx, reply, value, requested, what):
+    """A reply that held another number than was asked: value, requested and the note."""
+    ctx.expect(reply.get("value") == value and reply.get("requested") == requested and ROUNDED in (reply.get("note") or ""),
+               f"{what}: {reply.raw[:400]}")
+
+
+@check("slider-rounds", "a slider rounds what it cannot hold and says so; a value it already holds records nothing",
+       ["037.1", "037.2"])
+def slider_rounds(ctx):
+    ctx.at("037.1")
+    added = ctx.ok(ctx.canvas("add", type="slider", x=0, y=2000, nickname=ctx.n("S"), min=0, max=10, decimals=0, value="2.5"),
+                   "add value='2.5'")
+    slider = added["id"]
+    rounded(ctx, added, 3.0, "2.5", "add value='2.5' on whole numbers")
+    rounded(ctx, ctx.ok(ctx.canvas("set", id=slider, value="7.7"), "set 7.7"), "8", "7.7", "set value='7.7'")
+    exact = ctx.ok(ctx.canvas("set", id=slider, value="4"), "set 4")
+    ctx.expect(exact.get("value") == "4" and "requested" not in exact and "note" not in exact, f"set value='4': {exact.raw[:300]}")
+    rounded(ctx, ctx.ok(ctx.canvas("config", id=slider, value="5.6"), "config 5.6"), 6.0, "5.6", "config value='5.6'")
+
+    ctx.at("037.2")
+    for action, value in (("set", "6"), ("config", 6.0)):
+        same = ctx.ok(ctx.canvas(action, id=slider, value="6.2"), f"{action} 6.2")
+        rounded(ctx, same, value, "6.2", f"{action} value='6.2' at 6")
+        ctx.expect("undo" not in same, f"{action} value='6.2' at 6 recorded an undo step: {same.raw[:300]}")
+    whole = ctx.add("slider", "W", min=0, max=10, decimals=0)
+    script = ctx.add("C# Script")
+    ctx.ok(ctx.script("set", id=script, code=KIND.format(target=whole, kind="Integer", low=0, high=10)), "make the slider whole numbers")
+    ctx.solve()
+    ctx.need(ctx.ok(ctx.canvas("config", id=whole), "config")["value"] == 0, "the script did not set the slider")
+    typed = ctx.ok(ctx.canvas("config", id=whole, decimals=1, value="7.4"), "config decimals=1 value='7.4'")
+    ctx.expect(typed.get("value") == 7 and "holds only whole numbers, whatever its decimals" in (typed.get("note") or ""),
+               f"config decimals=1 value='7.4' on whole numbers: {typed.raw[:400]}")
+    fine = ctx.add("slider", "F", min=0, max=9.6, decimals=1, value="2.7")
+    coarse = ctx.ok(ctx.canvas("config", id=fine, decimals=0), "config decimals=0")
+    ctx.expect((coarse.get("max"), coarse.get("value")) == (10, 3), f"config decimals=0: {coarse.raw[:300]}")
+    ctx.solve()
+    after = ctx.ok(ctx.canvas("config", id=fine), "config after a solve")
+    ctx.expect((after.get("max"), after.get("value")) == (10, 3), f"after a solve: {after.raw[:300]}")
+
+
+@check("control-sets", "a panel, a toggle and a value list take set and reply with the text sent", ["037.3"])
+def control_sets(ctx):
+    for type_, sent, held in (("Panel", "hello", "hello"), ("Boolean Toggle", "yes", None), ("Value List", "two", "Two")):
+        control = ctx.add(type_, type_.split()[-1])
+        reply = ctx.ok(ctx.canvas("set", id=control, value=sent), f"set the {type_}")
+        ctx.expect(reply.get("value") == sent and reply.get("type") == type_, f"set the {type_}: {reply.raw[:300]}")
+        if held:
+            got = ctx.ok(ctx.canvas("get", id=control), f"get the {type_}")
+            ctx.expect(got.get("value") == held, f"get the {type_}: {got.raw[:300]}")
+
+
+@check("expression-component", "the Expression component takes a formula by set, and one that does not parse is an error",
+       ["037.4", "037.5"])
+def expression_component(ctx):
+    ctx.at("037.4")
+    formula = ctx.add("Maths/Expression", "E")
+    ctx.connect(ctx.add("slider", "X", min=0, max=10, value=3, decimals=0), formula, "x")
+    told = ctx.ok(ctx.canvas("set", id=formula, value="-x*2"), "set value='-x*2'")
+    ctx.expect(told.get("value") == "-x*2" and told.get("type") == "Expression", f"set: {told.raw[:300]}")
+    ctx.solve()
+    ctx.expect(ctx.outputs(formula).get("preview") == ["-6"], f"the formula's result: {ctx.outputs(formula)}")
+    got = ctx.ok(ctx.canvas("get", id=formula), "get")
+    ctx.expect((got.get("valueType"), got.get("value")) == ("expression", "-x*2"), f"get: {got.raw[:300]}")
+
+    ctx.at("037.5")
+    ctx.ok(ctx.canvas("set", id=formula, value="x*"), "set value='x*'")
+    ctx.solve()
+    health = ctx.health_of(formula)
+    ctx.expect(health.get("status") == "ERROR" and "Invalid expression" in (health.get("message") or ""),
+               f"a formula that does not parse: {health}")
+
+
+@check("port-expressions", "a port expression changes what flows, with other modifiers, on inputs, outputs and parameters",
+       ["037.6", "037.7", "037.8"])
+def port_expressions(ctx):
+    ctx.at("037.6")
+    circle = ctx.add("Curve/Circle", "C")
+    ctx.connect(ctx.add("slider", "R", min=0, max=10, value=2, decimals=0), circle, "R")
+    ctx.solve()
+    ctx.need(ctx.outputs(circle).get("preview") == ["Circle(R:2.00 mm)"], f"the circle before: {ctx.outputs(circle)}")
+    made = ctx.ok(ctx.canvas("modifier", id=circle, param="R", expression="x*2"), "modifier expression='x*2'")
+    ctx.expect(made.get("changed") == ["expression"] and (made.get("previous") or {}).get("expression") == ""
+               and (made.get("modifiers") or {}).get("expression") == "x*2", f"modifier: {made.raw[:400]}")
+    ctx.settle()  # no recompute: the edit's own solve doubles the radius
+    ctx.expect(ctx.outputs(circle).get("preview") == ["Circle(R:4.00 mm)"], f"the radius did not double: {ctx.outputs(circle)}")
+
+    ctx.at("037.7")
+    both = ctx.ok(ctx.canvas("modifier", id=circle, param="R", mapping="graft", expression="x+1"), "graft and x+1")
+    ctx.expect(both.get("changed") == ["mapping", "expression"] and both.get("undo"), f"graft and x+1 in one call: {both.raw[:400]}")
+    ctx.ok(ctx.canvas("modifier", id=circle, param="R", expression=""), "expression=''")
+    radius = ctx.ok(ctx.canvas("info", id=circle), "info")["inputs"][1]
+    ctx.expect(radius["modifiers"].get("expression") == "" and radius["modifiers"].get("mapping") == "graft",
+               f"info after clearing: {radius}")
+
+    ctx.at("037.8")
+    # Division's Result is generic, as Addition's is, and takes no expression; Series' output holds numbers.
+    division = ctx.add("Division", "D")
+    ctx.refused(ctx.canvas("modifier", id=division, side="output", param="R", expression="x*10"),
+                "'Result' (Param_GenericObject) does not support an expression", what="Division's generic Result")
+    series = ctx.add("Series", "SER")
+    ctx.ok(ctx.canvas("modifier", id=series, side="output", param="S", expression="x*10"), "Series' output x*10")
+    ctx.settle()
+    ctx.expect(ctx.outputs(series).get("preview") == [str(n) for n in range(0, 100, 10)], f"Series' output: {ctx.outputs(series)}")
+    number = ctx.add("Params/Number", "NUM")
+    ctx.connect(ctx.add("slider", "N", min=0, max=10, value=2, decimals=0), number)
+    ctx.solve()
+    ctx.need(ctx.outputs(number).get("preview") == ["2"], f"the parameter before: {ctx.outputs(number)}")
+    free = ctx.ok(ctx.canvas("modifier", id=number, expression="x+1"), "the parameter's x+1")
+    ctx.expect(free.get("changed") == ["expression"] and "side" not in free, f"a parameter's modifier: {free.raw[:300]}")
+    ctx.settle()
+    ctx.expect(ctx.outputs(number).get("preview") == ["3"], f"the parameter after: {ctx.outputs(number)}")
+
+
+@check("expression-refused", "an expression on a port that holds no numbers is refused and changes nothing", ["037.9"])
+def expression_refused(ctx):
+    circle = ctx.add("Curve/Circle", "C")
+    curve = ctx.add("Params/Curve", "CRV")
+    ctx.connect(circle, curve)
+    toggle, formula = ctx.add("Boolean Toggle", "T"), ctx.add("Maths/Expression", "E")
+    supported = "Supported parameter types: Number Slider, Number, Integer, Point, Vector and Complex."
+    ctx.refused(ctx.canvas("modifier", id=circle, side="output", param="C", mapping="graft", expression="x"),
+                "'Circle' (Param_Circle) does not support an expression", supported, what="a geometry output")
+    ctx.refused(ctx.canvas("modifier", id=toggle, expression="x"), "'Boolean Toggle' (GH_BooleanToggle)", supported, what="a toggle")
+    ctx.refused(ctx.canvas("modifier", id=formula, param="x", expression="x"), "'x' (VariantParameter)", supported,
+                "To set the Expression component's own formula, use action='set' with value.", what="the Expression's x")
+    output = ctx.ok(ctx.canvas("info", id=circle), "info")["outputs"][0]
+    ctx.expect(output["modifiers"]["mapping"] == "none", f"the refused call grafted the output: {output}")
+    ctx.solve()
+    ctx.need(ctx.ok(ctx.inspect("tree", id=curve), "tree")["trees"][0]["paths"] == ["{0}: 1"], "the curve before grafting")
+    grafted = ctx.ok(ctx.canvas("modifier", id=circle, side="output", param="C", mapping="graft", expression=""), "graft, expression=''")
+    ctx.expect(grafted.get("changed") == ["mapping"] and grafted.get("mode") == "write", f"graft with expression='': {grafted.raw[:400]}")
+    ctx.settle()
+    tree = ctx.ok(ctx.inspect("tree", id=curve), "tree")["trees"][0]
+    ctx.expect(tree.get("paths") == ["{0;0}: 1"], f"downstream did not recompute at once: {tree}")
+    read = ctx.ok(ctx.canvas("modifier", id=circle, side="output", param="C", expression=""), "expression='' alone")
+    ctx.expect(read.get("mode") == "read" and "undo" not in read, f"expression='' alone: {read.raw[:300]}")

@@ -1681,8 +1681,9 @@ restores a port's expression and its wires.
    is one undo step, and one Cmd+Z restores both. Then `expression=''` clears an expression, the tag
    goes, and `info` shows `expression: ""`.
 8. **On an output and a free-floating param:** the same set, read, undo on a Number output (Addition's
-   result may be generic and refuse; use Division's or any port whose `info` shows an `expression`
-   field) and on a `Params/Number` object. Downstream values change and come back.
+   and Division's results are generic and refuse, naming `Param_GenericObject`; use Series' `S` output
+   or any port whose `info` shows an `expression` field) and on a `Params/Number` object. Downstream
+   values change and come back.
 9. **Refused** (a Number Slider takes one: VRF-044 step 2): `modifier expression='x'` on a geometry port, on a Boolean Toggle and on the
    Expression component's `x` port is refused, naming the supported types, and changes nothing.
    `mapping='graft'` in the same refused call is not applied either. `mapping='graft' expression=''`

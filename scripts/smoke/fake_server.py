@@ -133,6 +133,8 @@ CATALOGUE = [
     ("Addition", "Maths", "Operators", "A+B", "A/A B/B", "Result/R", False),
     ("Multiplication", "Maths", "Operators", "A×B", "A/A B/B", "Result/R", False),
     ("Addition", "Maths", "Operators", "Add", "A/A B/B", "Result/R", True),
+    ("Expression", "Maths", "Script", "Expression", "x/x y/y", "Result/R", False),
+    ("Division", "Maths", "Operators", "A/B", "A/A B/B", "Result/R", False),
     ("C# Script", "Maths", "Script", "C#", "x/x y/y", "out/out a/a", False),
     ("Script", "Maths", "Script", "Script", "x/x y/y", "out/out a/a", False),
     ("Python 3 Script", "Maths", "Script", "Py3", "x/x y/y", "out/out a/a", False),
@@ -177,6 +179,7 @@ RUN_SCRIPT_WARNING = ("This code only defines RunScript and never calls it, so t
                       "assign each output by name, e.g. a = x + y;) and send the code again. The ports stay as they are. Rhino calls "
                       "RunScript itself only inside 'public class Script_Instance : GH_ScriptInstance { ... }'.")
 NULL = object()  # a script output that holds a null item
+SLIDER_KEEPS = "a slider keeps only what its range and precision allow. Change those with action='config' (min, max, decimals)."
 # As the live host refused them: these have no input grip, and a Quick Graph has no output grip.
 NO_INPUT_GRIP = ("Number Slider", "Boolean Toggle", "Value List", "Button")
 NO_OUTPUT_GRIP = ("Quick Graph",)
@@ -237,7 +240,26 @@ def branches(sources):
     return out
 
 
+def expressed(tree, port):
+    """A port's expression, which calls each item x (VRF-037 saw x*2 double a radius)."""
+    text = port.get("expression")
+    if not text:
+        return tree
+    return {path: [float(eval(text, {"__builtins__": {}}, {"x": number(i) or 0.0})) for i in items]  # noqa: S307 - the checks' own text
+            for path, items in tree.items()}
+
+
+# What the live host refused an expression on, by the port's Grasshopper class (VRF-037 step 9). Every
+# other port of these kinds holds numbers and takes one.
+NO_EXPRESSION = {("Circle", "output", "C"): "Param_Circle", ("Expression", "input", "x"): "VariantParameter",
+                 ("Expression", "input", "y"): "VariantParameter", ("Division", "output", "R"): "Param_GenericObject",
+                 ("Addition", "output", "R"): "Param_GenericObject", ("Expression", "output", "R"): "Param_GenericObject"}
+EXPRESSION_PARAMS = ("Number Slider", "Number", "Integer", "Point")
+EXPRESSION_KINDS = ("Circle", "Series", "Division", "Expression", "Addition")
+
+
 def modified(tree, port):
+    tree = expressed(tree, port)
     if port["mapping"] == "graft":
         return {path + (i,): [item] for path, items in tree.items() for i, item in enumerate(items)}
     if port["mapping"] == "flatten":
@@ -423,6 +445,8 @@ class Fake:
             inputs = [gather(p) for p in obj.inputs]
             if obj.enabled:
                 obj.trees = self.compute(obj, inputs)
+                if not obj.kind.is_param:
+                    obj.trees = [modified(t, p) for t, p in zip(obj.trees, obj.outputs)]
                 delay = max(delay, getattr(obj, "delay", 0) if obj.source.find("Sleep") >= 0 else 0)
             obj.input_trees = inputs
             done[obj.id] = True
@@ -485,6 +509,8 @@ class Fake:
             if not trees[0]:
                 return [{}, {}]
             return [matched(trees[0], trees[1] or {(0,): ["z"]}, lambda p, q: f"{p}+{q}"), {}]
+        if name == "Expression":
+            return [self.formula(obj, trees)]
         if name == "Circle":
             # As the live host previewed one, in a model whose units are millimetres.
             return [{p: [f"Circle(R:{float(i):.2f} mm)" for i in v] for p, v in (trees[1] or {(0,): [1.0]}).items()}]
@@ -493,6 +519,16 @@ class Fake:
         if obj.is_script:
             return self.run_script(obj, trees)
         return [{} for _ in obj.outputs]
+
+    @staticmethod
+    def formula(obj, trees):
+        """The Expression component as the live host ran it: x and y are its inputs' first items."""
+        first = [number(next(iter(t.values()))[0]) if t else None for t in trees]
+        try:
+            return {(0,): [float(eval(obj.value or "0", {"__builtins__": {}}, {"x": first[0], "y": first[1]}))]}  # noqa: S307
+        except SyntaxError:
+            obj.level, obj.message = "Error", "Expression generated an error for (x, y): Invalid expression: Premature end of expression"
+            return {}
 
     def run_script(self, obj, trees):
         first = {p["nick"]: (next(iter(t.values()))[0] if t else None) for p, t in zip(obj.inputs, trees)}
@@ -811,7 +847,7 @@ class Fake:
         o.value = 0.5 if "slider-value" in self.faults and "min" in a else min(max(kept, o.low), o.high)
         reply = {"success": True, "id": o.id, "type": "slider", "min": o.low, "max": o.high, "value": o.value, "decimals": o.decimals}
         if given and o.value != value:
-            why = ("a slider keeps only what its range and precision allow." if kind == "Float" else
+            why = (SLIDER_KEEPS if kind == "Float" else
                    f"its slider type in Grasshopper holds only {'even' if kind == 'Even' else 'whole'} numbers, whatever its "
                    "decimals. action='config' cannot change the type; use the number it holds, or add a new slider, which holds decimals.")
             reply.update(requested=str(a["value"]), note=f"Requested {a['value']}, but the slider holds {digits(o.value)}: {why}")
@@ -1092,22 +1128,29 @@ class Fake:
     def gh_canvas__get(self, a):
         o = self.find(a["id"])
         value = o.items[o.selected]["name"] if o.kind.name == "Value List" else o.value
-        reply = {"success": True, "id": o.id, "name": o.kind.name, "nickname": o.nick, "valueType": "slider", "value": value}
+        kind = {"Value List": "value_list", "Expression": "expression"}.get(o.kind.name, "slider")
+        reply = {"success": True, "id": o.id, "name": o.kind.name, "nickname": o.nick, "valueType": kind, "value": value}
         return self.with_expression(o, reply) if o.kind.name == "Number Slider" else reply
 
     @edits
     def gh_canvas__set(self, a):
         o = self.find(a["id"])
+        reply = {"success": True, "id": o.id, "type": o.kind.name, "value": str(a["value"])}
         if o.kind.name == "Number Slider":
             value = float(a["value"])
             if not o.low <= value <= o.high:
                 raise Refusal(f"Value {value:g} out of range [{o.low:g}, {o.high:g}]")
-            o.value = value
+            # As the live host replied: the number the slider holds, as text, and what was asked when it differs.
+            o.value = held(value, o.decimals if getattr(o, "numbers", "Float") == "Float" else 0)
+            reply["value"] = digits(o.value)
+            if o.value != value:
+                reply.update(requested=str(a["value"]), note=f"Requested {a['value']}, but the slider holds {digits(o.value)}: {SLIDER_KEEPS}")
         elif o.kind.name == "Value List":
-            o.selected = [i["name"] for i in o.items].index(a["value"])
+            # An item's name in any case chooses it (VRF-037 step 3); the reply gives the text sent.
+            o.selected = [i["name"].lower() for i in o.items].index(str(a["value"]).lower())
         else:
             o.value = a["value"] in ("true", "1", "yes") if o.kind.name == "Boolean Toggle" else a["value"]
-        return {"success": True, "id": o.id, "type": "slider", "value": o.value}
+        return reply
 
     @edits
     def gh_canvas__config(self, a):
@@ -1151,6 +1194,17 @@ class Fake:
         inputs = a.get("side") != "output"
         p = (o.inputs if inputs or o.kind.is_param else o.outputs)[self.port(o, a.get("param"), inputs)]
         write = {k: a[k] for k in ("mapping", "simplify", "reverse", "expression") if k in a}
+        side = "output" if not inputs and not o.kind.is_param else "input"
+        takes = o.kind.name in EXPRESSION_PARAMS if o.kind.is_param else \
+            o.kind.name in EXPRESSION_KINDS and (o.kind.name, side, p["nick"]) not in NO_EXPRESSION
+        if "expression" in write and not takes:
+            if write["expression"]:
+                cls = NO_EXPRESSION.get((o.kind.name, side, p["nick"])) or f"GH_{o.kind.name.replace(' ', '')}"
+                extra = (" To set the Expression component's own formula, use action='set' with value."
+                         if o.kind.name == "Expression" else "")
+                raise Refusal(f"'{p['name']}' ({cls}) does not support an expression, so nothing was changed. Supported parameter "
+                              f"types: Number Slider, Number, Integer, Point, Vector and Complex.{extra}")
+            del write["expression"]  # an empty one there is no change: the live host read the port
         if "expression" in write:
             p.setdefault("expression", "")
         previous = self.mods(p)
@@ -1159,7 +1213,8 @@ class Fake:
         if "partial-resets" in self.faults and write and "mapping" not in write:
             p["mapping"] = "none"
         changed = [k for k in previous if previous[k] != self.mods(p)[k]]
-        return {"success": True, "id": o.id, "param": p["name"], "mode": "write" if write else "read",
+        return {"success": True, "id": o.id, "param": p["name"], **({} if o.kind.is_param else {"side": side}),
+                "mode": "write" if write else "read",
                 **({"changed": changed, "previous": previous} if write else {}), "modifiers": self.mods(p)}
 
     @edits
