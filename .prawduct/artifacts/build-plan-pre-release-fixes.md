@@ -55,13 +55,37 @@ the end (Chunk 05 is `cumulative-final`).
   self-test and the release-script test on every PR; whoever changes those scripts runs them by hand
   first); #216 is answered by the bounded wait in `.prawduct/artifacts/build-plan-bounded-ui-wait.md`.
 
+- **Decided mid-build** (each the coordinator's unless it names a delegate; for the owner at the boundary):
+  - 2026-12-24, chunk 01 (the delegate's, kept): material and environment actions take an id as well as a
+    name, so two same-named materials can be told apart; the `objects` and `select` layer filter no longer
+    combines every layer that shares a short name (it was documented, so it is a Breaking entry);
+    `layer_create` with `parent` looks for an existing layer under that parent, and reads `color` before
+    it answers `alreadyExists`; the create actions refuse a name several existing ones already share; a
+    refused Rhino name carries its sentence and no `code`; environments follow the same rule.
+  - 2026-12-24, chunk 02 (the delegate's, kept): one refusal names every bad value; a call that only reads
+    opens no undo record; an infinite number is refused.
+  - 2026-12-24, chunk 03 (the delegate's, kept): a component whose outputs hold no items still answers
+    success, with `itemCount: 0` and a note; `preview` and `enable` answer a single failure with the
+    object's own message.
+  - 2026-12-24, chunk 04 (the delegate's, kept): a parameter wired to itself stays refused even with
+    `allowLoop`, because Grasshopper ignores such a wire; a `batch` step cannot pass `allowLoop` and its
+    refusal points at the single `connect` call, since the owner's words covered `connect`.
+  - 2026-12-24, chunk 05: bake resolves its layer by the rule every Rhino layer name follows, so a short
+    name that fits one nested layer is that layer (Breaking); after the boundary review, bake creates a
+    missing `Parent::Child` path through the helper `set_layer` and `place_image` use, and removes layers
+    it made when it baked nothing. When the items include geometry and Rhino refuses all of it, an undo
+    record has been opened by then: accepted, and the guide says so.
+  - Carried to the next branch that touches product code: bake's `ActionInfo` tip says the reply's
+    `layer` is null when a new layer was named and nothing was baked; it does not yet mention the case
+    where Rhino kept the layer.
+
 ## Status
 
-- [ ] Chunk 01: a Rhino name means one thing or is refused; objects refuses a filter it does not know
-- [ ] Chunk 02: a refused render setting changes nothing
-- [ ] Chunk 03: bake says what it did not bake; a failed single move reads like a failed single delete
-- [ ] Chunk 04: connect wires a wanted loop when asked
-- [ ] Chunk 05: the two seams, the records, and live proof
+- [x] Chunk 01: a Rhino name means one thing or is refused; objects refuses a filter it does not know
+- [x] Chunk 02: a refused render setting changes nothing
+- [x] Chunk 03: bake says what it did not bake; a failed single move reads like a failed single delete
+- [x] Chunk 04: connect wires a wanted loop when asked
+- [x] Chunk 05: the two seams, the records, and live proof
 
 ### Chunk 01: a Rhino name means one thing or is refused; objects refuses a filter it does not know
 
