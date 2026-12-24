@@ -191,6 +191,105 @@ namespace Cordyceps.Tests
         }
     }
 
+    /// <summary>
+    /// A wire that closes a loop is refused unless the caller asks for it. The decision is
+    /// <see cref="WireLoopPolicy"/>'s, over the loops <see cref="WireLoopCheck"/> finds; these run both
+    /// the way <c>connect</c> does, entry by entry with each accepted wire counted for the next.
+    /// </summary>
+    public class WireLoopPolicyTests
+    {
+        private static Guid Id(char letter) => new Guid(letter, 0, 0, new byte[8]);
+
+        private static string Name(Guid id) => ((char)BitConverter.ToInt32(id.ToByteArray(), 0)).ToString();
+
+        /// <summary>The replies of a bulk call over an empty canvas: each entry is "from>to", judged in order.</summary>
+        private static List<WireLoopVerdict> Bulk(string entries, bool allowLoop)
+        {
+            var check = new WireLoopCheck(_ => null);
+            var replies = new List<WireLoopVerdict>();
+            foreach (var entry in entries.Split(' '))
+            {
+                var (from, to) = (Id(entry[0]), Id(entry[2]));
+                var loop = check.Find(from, to);
+                var verdict = loop == null
+                    ? null
+                    : WireLoopPolicy.Judge(loop, loop.Path.Select(Name).ToList(), allowLoop, sameParameter: false);
+                replies.Add(verdict);
+                if (verdict == null || verdict.Refusal == null) check.Accept(from, to);
+            }
+            return replies;
+        }
+
+        [Fact]
+        public void TwoEntriesThatOnlyLoopTogether_SecondIsRefusedWithoutTheArgument_AndNamesIt()
+        {
+            var replies = Bulk("A>B B>A", allowLoop: false);
+
+            Assert.Null(replies[0]);
+            Assert.NotNull(replies[1].Refusal);
+            Assert.Null(replies[1].ClosedLoop);
+            Assert.Contains("A → B → A (part of it is wired by earlier entries of this call)", replies[1].Refusal);
+            Assert.EndsWith("If you want the loop, gh_wire(action='connect') makes it with allowLoop=true", replies[1].Refusal);
+        }
+
+        [Fact]
+        public void TwoEntriesThatOnlyLoopTogether_AreBothWiredWithTheArgument_AndTheSecondNamesTheLoop()
+        {
+            var replies = Bulk("A>B B>A", allowLoop: true);
+
+            Assert.Null(replies[0]);
+            Assert.Null(replies[1].Refusal);
+            Assert.Equal("A → B → A (part of it is wired by earlier entries of this call)", replies[1].ClosedLoop);
+        }
+
+        [Fact]
+        public void TheArgumentCoversEveryEntryOfTheCall()
+        {
+            // B>A closes a loop with A>B; C>C feeds itself. One flag lets both through.
+            var replies = Bulk("A>B B>A C>C", allowLoop: true);
+
+            Assert.All(replies.Skip(1), r => Assert.Null(r.Refusal));
+            Assert.Equal("C feeds itself", replies[2].ClosedLoop);
+        }
+
+        [Fact]
+        public void AnAllowedLoopIsReportedInOneFieldAndNothingElse()
+        {
+            var verdict = WireLoopPolicy.Judge(OneObjectLoop(), new[] { "Sum (Addition)", "Hoop (HoopSnake)" }, allowLoop: true, sameParameter: false);
+
+            Assert.Equal("Sum (Addition) → Hoop (HoopSnake) → Sum (Addition)", verdict.ClosedLoop);
+            Assert.Null(verdict.Refusal);
+        }
+
+        [Fact]
+        public void AParameterWiredToItself_IsRefusedWhateverIsAsked_AndOffersNothingItCannotDo()
+        {
+            var loop = OneObjectLoop();
+
+            var plain = WireLoopPolicy.Judge(loop, new[] { "Count" }, allowLoop: false, sameParameter: true);
+            Assert.DoesNotContain("allowLoop", plain.Refusal);
+            Assert.DoesNotContain("ignores", plain.Refusal);
+
+            var asked = WireLoopPolicy.Judge(loop, new[] { "Count" }, allowLoop: true, sameParameter: true);
+            Assert.Null(asked.ClosedLoop);
+            Assert.EndsWith("Grasshopper ignores a wire from a parameter to itself, so none can be made", asked.Refusal);
+            Assert.DoesNotContain("allowLoop", asked.Refusal);
+        }
+
+        [Fact]
+        public void TheRefusalWithoutTheArgument_IsTheOneThatNamesItMinusItsLastSentence()
+        {
+            var names = new[] { "A", "B" };
+            var without = WireRefusal.ClosesLoop(names, usesAcceptedWires: false);
+            var with = WireRefusal.ClosesLoop(names, usesAcceptedWires: false, offerAllowLoop: true);
+
+            Assert.Equal(without + ". If you want the loop, gh_wire(action='connect') makes it with allowLoop=true", with);
+        }
+
+        /// <summary>A loop to hand to the policy: the wire from A to itself.</summary>
+        private static WireLoop OneObjectLoop() => new WireLoopCheck(_ => null).Find(Id('A'), Id('A'));
+    }
+
     /// <summary>What marks a missing plugin's object, and why <c>connect</c> refuses one.</summary>
     public class MissingPluginTests
     {
