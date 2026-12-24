@@ -7,7 +7,7 @@ base: develop
 working-branches: []
 last_validated: 2026-12-24
 depends_on: []
-governed_by: [.prawduct/artifacts/project-preferences.md, .prawduct/artifacts/test-specifications.md]
+governed_by: [.prawduct/artifacts/project-preferences.md, .prawduct/artifacts/operational-spec.md]
 partition: serial — one delegate builds chunk 01 in an isolated worktree and holds the one Rhino on this machine while it does (two check writers would share the fake server, the step map and a single live canvas, where one's cleanup deletes the other's objects); chunk 02 is the coordinator's, after the other two branches of this cycle have merged
 ---
 
