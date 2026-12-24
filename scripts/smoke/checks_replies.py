@@ -2137,9 +2137,9 @@ def layer_delete_kept(ctx):
         left = [x for x in layers(ctx) if x == p or x.startswith(p + "::")]
         ctx.expect(not left and points[6] not in rhino_objects(ctx), f"after layer_delete, {left} and the object on {p} are still there")
         ctx.expect(sorted(last.get("childLayersDeleted") or []) == sorted([empty, full, f"{empty}::Deep"]), f"childLayersDeleted: {last.raw[:400]}")
-        ctx.differs(last.ok and last.get("layerDeleted") is True,
-                    f"Rhino deleted '{p}' and every layer below it, and the reply says {last.get('error')!r} with layerDeleted "
-                    f"{last.get('layerDeleted')}", "success: true with all three in childLayersDeleted, and the panel shows none")
+        ctx.expect(last.ok and last.get("layerDeleted") is True,
+                   f"Rhino deleted '{p}' and every layer below it, and the reply says {last.get('error')!r} with layerDeleted "
+                   f"{last.get('layerDeleted')}")
         forget(ctx, [points[6]])
         ctx.note(f"with a locked layer below and one below current, layer_delete {brief(last)}")
 

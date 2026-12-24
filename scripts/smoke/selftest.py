@@ -97,7 +97,7 @@ class Harness(unittest.TestCase):
 # live host does today, so these checks fail on them alone, and the run lists them; that is the run doing
 # its job, not a broken check. When the product is fixed, make the fake answer the intended way and take
 # the entry out: the check then passes and the run says the mark can come off.
-KNOWN_DIFFERENCES = {"run-script-trap": ["029.4"], "positions": ["046.6"], "layer-delete-kept": ["042.5"]}
+KNOWN_DIFFERENCES = {"run-script-trap": ["029.4"], "positions": ["046.6"]}
 
 
 def failures(entry):

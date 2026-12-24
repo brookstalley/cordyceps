@@ -280,4 +280,14 @@ public class LayerRepliesTests
         Assert.Empty(reply["modified"]);
         Assert.Equal(JTokenType.Null, reply["alreadySet"].Type);
     }
+
+    // Rhino on macOS deletes a layer that has layers below it and still answers false; the reply
+    // must follow the table, or a delete that happened is reported as a failure.
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public void LayerIsGone_FollowsTheTable_WhenRhinoAnswersFalse(bool answered, bool deletedNow, bool gone) =>
+        Assert.Equal(gone, LayerReplies.LayerIsGone(answered, deletedNow));
 }

@@ -283,7 +283,9 @@ namespace Cordyceps.Tools
                     return doc.Objects.ModifyAttributes(obj, attrs, true);
                 });
 
-                var deleted = doc.Layers.Delete(layerIndex, true);
+                // What the table shows afterwards decides, not only what Delete answers: for a layer with
+                // layers below it, Rhino on macOS deletes all of them and still answers false.
+                var deleted = LayerReplies.LayerIsGone(doc.Layers.Delete(layerIndex, true), doc.Layers[layerIndex].IsDeleted);
 
                 // On failure, report the actual reason instead of guessing.
                 string deleteError = null;
