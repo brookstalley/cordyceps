@@ -30,10 +30,10 @@ namespace Cordyceps.Tools
                     Name = "connect",
                     Description = "Create wire(s) between components",
                     Required = new string[0],
-                    Optional = new[] { "sourceId", "sourceParam", "targetId", "targetParam", "connections" },
+                    Optional = new[] { "sourceId", "sourceParam", "targetId", "targetParam", "connections", "allowLoop" },
                     NotUsed = new[] { UnusedWhen.Given("connections", "sourceId", "sourceParam", "targetId", "targetParam") },
                     Example = "action='connect', sourceId='a', sourceParam='0', targetId='b', targetParam='R'",
-                    Tips = new[] { "Name a port by its exact name or nickname, or by 0-based index. Case is ignored only when that leaves one match; partial names are never matched, and the error suggests the port you probably meant and lists every port on that side", "On a component, an index that does not exist is refused with the valid range — it never falls back to a name match. A free-floating param object is its own single port: give 0 or its own name or nickname; any other spec is refused", "For bulk: connections='[{sourceId,sourceParam,targetId,targetParam},...]'", "Bulk: an entry that fails to resolve is reported in results and never wired; the wires that are made are one undo step", "A wire that already exists changes nothing and records nothing, so a call that adds no new wire returns no undo", "Refused before anything is wired: a target that takes no input (slider, toggle, value list, button; a panel does take input), a source that gives no output, either end being the placeholder Grasshopper shows for an object whose plugin is not loaded, and a wire that would make an object depend on itself, directly or through others. The error names the loop. In bulk, entries are judged in order and each counts the ones accepted before it, so of two entries that only loop together the first is wired and the second refused: success=false, with one result per entry in the order sent. There is no override; a person can draw a loop by hand for a feedback component that needs one" }
+                    Tips = new[] { "Name a port by its exact name or nickname, or by 0-based index. Case is ignored only when that leaves one match; partial names are never matched, and the error suggests the port you probably meant and lists every port on that side", "On a component, an index that does not exist is refused with the valid range — it never falls back to a name match. A free-floating param object is its own single port: give 0 or its own name or nickname; any other spec is refused", "For bulk: connections='[{sourceId,sourceParam,targetId,targetParam},...]'", "Bulk: an entry that fails to resolve is reported in results and never wired; the wires that are made are one undo step", "A wire that already exists changes nothing and records nothing, so a call that adds no new wire returns no undo", "Refused before anything is wired: a target that takes no input (slider, toggle, value list, button; a panel does take input), a source that gives no output, either end being the placeholder Grasshopper shows for an object whose plugin is not loaded, and a wire that would make an object depend on itself, directly or through others. The error names the loop and the argument that makes it (allowLoop). In bulk, entries are judged in order and each counts the ones accepted before it, so of two entries that only loop together the first is wired and the second refused: success=false, with one result per entry in the order sent", "allowLoop=true makes a wire that closes a loop, for a feedback component that needs one; in bulk it covers every entry of the call. The reply then has a loop field naming the loop. Grasshopper does not stop such a wire: at the next solve the first parameter it reaches a second time reports the error 'Cyclical data stream detected, parameter X is recursive.' and fails, so expect that message on the loop unless a component in it is built to run in one. Without allowLoop a wire that closes no loop is made as usual" }
                 },
                 ["disconnect"] = new ActionInfo
                 {
@@ -70,7 +70,7 @@ namespace Cordyceps.Tools
                     Optional = new[] { "sourceParam", "targetId", "targetParam" },
                     NotUsed = new[] { UnusedWhen.NotGiven("targetId", "sourceParam", "targetParam") },
                     Example = "action='validate', sourceId='a', targetId='b'",
-                    Tips = new[] { "Runs connect's own checks: a wire connect would refuse answers success=false with the same error, and success=true with valid=true means connect will make it. compatibility describes the types and never blocks a wire", "Without targetId, lists the outputs of the source" }
+                    Tips = new[] { "Runs connect's own checks: a wire connect would refuse answers success=false with the same error, and success=true with valid=true means connect will make it. A wire that closes a loop is answered as connect answers it without allowLoop: refused, naming that argument, which validate itself does not take. compatibility describes the types and never blocks a wire", "Without targetId, lists the outputs of the source" }
                 },
                 ["help"] = new ActionInfo
                 {
@@ -102,7 +102,8 @@ namespace Cordyceps.Tools
             [Description("Target input port: exact name or nickname, or 0-based index")] string targetParam = null,
             [Description("JSON array of connections for bulk connect: [{sourceId,sourceParam,targetId,targetParam},...]; each id is an object: GUID, 8+ hex GUID prefix, or unique nickname")] string connections = null,
             [Description("Object: GUID, 8+ hex GUID prefix, or unique nickname, for list filter or clear (for clear, not a default nickname)")] string id = null,
-            [Description("Alias for id (list, clear). Object: GUID, 8+ hex GUID prefix, or unique nickname")] string componentId = null)
+            [Description("Alias for id (list, clear). Object: GUID, 8+ hex GUID prefix, or unique nickname")] string componentId = null,
+            [Description("connect: true to make a wire that closes a loop, for a feedback component that needs one; in bulk it covers every entry of the call. Without it such a wire is refused")] string allowLoop = null)
         {
             if (string.Equals(action, "help", StringComparison.OrdinalIgnoreCase))
                 return UnifiedToolHelpers.GenerateHelp(ToolInfo);
@@ -114,7 +115,8 @@ namespace Cordyceps.Tools
                 ("targetParam", targetParam),
                 ("connections", connections),
                 ("id", id),
-                ("componentId", componentId)
+                ("componentId", componentId),
+                ("allowLoop", UnifiedToolHelpers.GivenFlag(allowLoop, false))
             );
 
             var validationError = UnifiedToolHelpers.ValidateAction(ToolInfo, action, providedParams);
@@ -123,7 +125,7 @@ namespace Cordyceps.Tools
 
             return action.ToLowerInvariant() switch
             {
-                "connect" => ActionConnect(sourceId, sourceParam, targetId, targetParam, connections),
+                "connect" => ActionConnect(sourceId, sourceParam, targetId, targetParam, connections, allowLoop),
                 "disconnect" => ActionDisconnect(sourceId, sourceParam, targetId, targetParam),
                 "list" => ActionList(UnifiedToolHelpers.FirstGiven(id, componentId)),
                 "clear" => ActionClear(UnifiedToolHelpers.FirstGiven(id, componentId)),
@@ -132,8 +134,11 @@ namespace Cordyceps.Tools
             };
         }
 
-        private string ActionConnect(string sourceId, string sourceParam, string targetId, string targetParam, string connections)
+        private string ActionConnect(string sourceId, string sourceParam, string targetId, string targetParam, string connections, string allowLoop)
         {
+            bool allowed = false;
+            if (!string.IsNullOrEmpty(allowLoop) && !ParseHelpers.TryParseBool(allowLoop, out allowed)) return ResponseHelpers.ErrorResponse(BoolArguments.Unreadable("allowLoop", allowLoop));
+
             return _context.ExecuteOnUiThread(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
@@ -170,7 +175,7 @@ namespace Cordyceps.Tools
                     WirePlan wire = null;
                     object refusal = conn.Failure?.ToReply();
                     if (refusal == null)
-                        wire = WirePlanner.Plan(lookup, loops, conn.SourceId, conn.SourceParam, conn.TargetId, conn.TargetParam, out refusal);
+                        wire = WirePlanner.Plan(lookup, loops, conn.SourceId, conn.SourceParam, conn.TargetId, conn.TargetParam, allowed, out refusal);
 
                     if (wire == null)
                     {
@@ -367,7 +372,7 @@ namespace Cordyceps.Tools
                 }
 
                 // The judgement connect makes, so an answer here is the answer connect gives.
-                var wire = WirePlanner.Plan(lookup, new CanvasLoops(lookup), sourceId, sourceParam ?? "0", targetId, targetParam ?? "0", out var refusal);
+                var wire = WirePlanner.Plan(lookup, new CanvasLoops(lookup), sourceId, sourceParam ?? "0", targetId, targetParam ?? "0", allowLoop: false, out var refusal);
                 if (wire == null)
                     return JsonConvert.SerializeObject(refusal);
 

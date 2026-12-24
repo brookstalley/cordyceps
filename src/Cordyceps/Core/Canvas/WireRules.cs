@@ -144,17 +144,81 @@ namespace Cordyceps.Core.Canvas
 
         /// <param name="names">The loop's objects in flow order, as <see cref="WireLoop.Path"/> lists them.</param>
         /// <param name="usesAcceptedWires">Whether part of the loop is wired by this same call.</param>
-        public static string ClosesLoop(IReadOnlyList<string> names, bool usesAcceptedWires)
+        /// <param name="offerAllowLoop">
+        /// Whether the refusal names <c>allowLoop</c>, which makes the wire in a call to
+        /// <c>gh_wire connect</c>; false for a wire no argument can make.
+        /// </param>
+        public static string ClosesLoop(IReadOnlyList<string> names, bool usesAcceptedWires, bool offerAllowLoop = false)
         {
             if (names == null || names.Count == 0) throw new ArgumentException("A loop has at least one object.", nameof(names));
 
             var what = names.Count == 1
                 ? $"This wire would feed {names[0]} its own output"
-                : $"This wire closes a loop: {string.Join(" → ", names)} → {names[0]}";
+                : $"This wire closes a loop: {Circle(names)}";
             return what +
                    (usesAcceptedWires ? " (part of it is wired by earlier entries of this call)" : "") +
-                   ". Grasshopper cannot solve an object that depends on itself. " +
-                   (names.Count == 1 ? "Wire from a different object" : "Wire from an object that is not downstream of the target, or disconnect a wire of the loop first");
+                   ". Grasshopper reports an object that depends on itself as a cyclical data stream error when it solves. " +
+                   (names.Count == 1 ? "Wire from a different object" : "Wire from an object that is not downstream of the target, or disconnect a wire of the loop first") +
+                   (offerAllowLoop ? ". If you want the loop, gh_wire(action='connect') makes it with allowLoop=true" : "");
+        }
+
+        /// <summary>
+        /// Why no argument makes a wire that closes a loop when it runs from a parameter to itself:
+        /// Grasshopper's <c>AddSource</c> ignores a parameter as its own source.
+        /// </summary>
+        public const string ParameterIsNotItsOwnSource = "Grasshopper ignores a wire from a parameter to itself, so none can be made";
+
+        /// <summary>
+        /// The loop a wire made on request closed, for the reply that reports the wire. Names the
+        /// objects as <see cref="ClosesLoop"/> does and adds nothing else.
+        /// </summary>
+        public static string ClosedLoop(IReadOnlyList<string> names, bool usesAcceptedWires)
+        {
+            if (names == null || names.Count == 0) throw new ArgumentException("A loop has at least one object.", nameof(names));
+
+            return (names.Count == 1 ? $"{names[0]} feeds itself" : Circle(names)) +
+                   (usesAcceptedWires ? " (part of it is wired by earlier entries of this call)" : "");
+        }
+
+        private static string Circle(IReadOnlyList<string> names) => $"{string.Join(" → ", names)} → {names[0]}";
+    }
+
+    /// <summary>What to do with a wire that closes a loop: <see cref="Refusal"/> when it is not made, else <see cref="ClosedLoop"/>.</summary>
+    public sealed class WireLoopVerdict
+    {
+        internal WireLoopVerdict(string refusal, string closedLoop)
+        {
+            Refusal = refusal;
+            ClosedLoop = closedLoop;
+        }
+
+        /// <summary>The refusal's sentence; null when the wire is made.</summary>
+        public string Refusal { get; }
+
+        /// <summary>The loop the wire closes, worded for its reply; null when the wire is refused.</summary>
+        public string ClosedLoop { get; }
+    }
+
+    /// <summary>
+    /// Whether a wire that closes a loop is made. It is not unless the caller asks, and a refusal
+    /// names the argument that asks so one retry fixes it. Host-free so the decision, and the words
+    /// an agent acts on, are tested.
+    /// </summary>
+    public static class WireLoopPolicy
+    {
+        /// <param name="loop">The loop the wire closes.</param>
+        /// <param name="names">The loop's objects as <see cref="WireRefusal.ClosesLoop"/> takes them.</param>
+        /// <param name="allowLoop">Whether the caller asked for a wire that closes a loop.</param>
+        /// <param name="sameParameter">Whether the wire runs from a parameter to itself, which Grasshopper ignores.</param>
+        public static WireLoopVerdict Judge(WireLoop loop, IReadOnlyList<string> names, bool allowLoop, bool sameParameter)
+        {
+            if (allowLoop && !sameParameter)
+                return new WireLoopVerdict(null, WireRefusal.ClosedLoop(names, loop.UsesAcceptedWires));
+
+            // A refusal that offered an argument no request can honour would send the caller round again.
+            var refusal = WireRefusal.ClosesLoop(names, loop.UsesAcceptedWires, offerAllowLoop: !sameParameter);
+            if (sameParameter && allowLoop) refusal += ". " + WireRefusal.ParameterIsNotItsOwnSource;
+            return new WireLoopVerdict(refusal, null);
         }
     }
 
