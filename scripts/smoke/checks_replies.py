@@ -1017,3 +1017,47 @@ def script_info(ctx):
     ctx.ok(ctx.canvas("modifier", id=script, side="input", param="x", mapping="graft"), "graft x")
     x = ctx.ok(ctx.script("info", id=script), "gh_script info")["inputs"][0]
     ctx.expect((x["name"], x["modifiers"]["mapping"], x.get("optional"), x.get("access")) == ("x", "graft", True, "item"), f"x: {x}")
+
+
+# ---- the gh_inspect readers (VRF-031) ----
+
+@check("grafted-outputs", "outputs on a grafted tree counts every branch and previews the first ten", ["031.1"])
+def grafted_outputs(ctx):
+    count, series, number = ctx.add("slider", "N", min=0, max=20, value=12, decimals=0), ctx.add("Series"), ctx.add("Params/Number", "NUM")
+    ctx.connect(count, series, "C")
+    ctx.connect(series, number, "0", "0")
+    ctx.ok(ctx.canvas("modifier", id=number, mapping="graft"), "graft the parameter")
+    ctx.solve()
+    out = ctx.outputs(number)
+    ctx.expect((out.get("count"), out.get("branches"), out.get("preview"), out.get("truncated"))
+               == (12, 12, [str(n) for n in range(10)], True), f"outputs: {out}")
+    script = ctx.add("C# Script")
+    ctx.ok(ctx.script("set", id=script, code="a = null;"), "a script whose output holds a null")
+    ctx.solve()
+    held = ctx.outputs(script, "a")
+    ctx.expect((held.get("count"), held.get("nulls"), held.get("preview")) == (1, 1, []), f"a null output: {held}")
+
+
+@check("trace-diamond", "trace lists each object of a diamond once, by any name for the start", ["031.4", "031.10"])
+def trace_diamond(ctx):
+    ctx.at("031.4")
+    slider = ctx.add("slider", "D")
+    left, right, end = ctx.add("Addition", "L"), ctx.add("Addition", "R2"), ctx.add("Addition", "E")
+    for source, target, port in ((slider, left, "A"), (slider, right, "A"), (left, end, "A"), (right, end, "B")):
+        ctx.connect(source, target, port)
+    ctx.solve()
+    for start, direction, others in ((end, "upstream", {slider, left, right}), (slider, "downstream", {left, right, end})):
+        found = ctx.ok(ctx.inspect("trace", id=start, direction=direction), f"trace {direction}")
+        ids = [row["id"] for row in found.get("trace") or []]
+        ctx.expect(sorted(ids) == sorted(others) and found.get("count") == len(ids), f"trace {direction}: {found.raw[:600]}")
+
+    ctx.at("031.10")
+    def body(reply):
+        return {k: v for k, v in reply.items() if k not in ("status", "host_status")}
+    replies = [body(ctx.ok(ctx.inspect("trace", id=spec, direction="upstream"), f"trace {spec}")) for spec in (ctx.n("E"), end[:8], end)]
+    ctx.expect(replies[0] == replies[1] == replies[2], "trace by nickname, prefix and GUID differ")
+    group = ctx.ok(ctx.canvas("group_create", name=ctx.n("G"), ids=[left]), "group_create")["id"]
+    refused = ctx.inspect("trace", id=group)
+    ctx.refused(refused, f"'{ctx.n('G')}' ({group}) is a group; this action works on components and parameters, not groups",
+                what="trace a group")
+    ctx.expect(refused.get("code") == "wrong_kind", f"trace a group: {refused.raw[:300]}")

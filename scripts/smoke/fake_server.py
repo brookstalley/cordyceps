@@ -1783,7 +1783,7 @@ class Fake:
             items = [i for v in t.values() for i in v]
             nulls = sum(i is None for i in items)
             return {"name": n, "type": "Data", "count": len(items), **({"nulls": nulls} if nulls else {}), "branches": len(t),
-                    "preview": [show(i) for i in items if i is not None][:10], "truncated": False}
+                    "preview": [show(i) for i in items if i is not None][:10], "truncated": len(items) > 10}
         return {"success": True, "id": o.id, "name": o.nick, "outputs": [entry(n, t) for n, t in found]}
 
     @reads
