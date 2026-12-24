@@ -60,9 +60,12 @@ gave up does nothing. Rhino can drop a queued callback (`InvokeHelper` runs its 
 without the bound a dropped one would hang its call and every call behind it. The post is made with
 `RhinoApp.InvokeOnUiThread` by one background loop, never by the request thread, because on macOS it does
 not return until the main thread has run it; the request thread waits on the item's own signal. The
-refusal's reason and wording (`solving`, `own_work`, `dialog`, `not_run`, `refused`) come from the cached
-status in `Core/UiWaitRefusal.cs`, and `outline`, `tree` and `status` answer it with the same busy
-reply they give at once when the UI thread is already held (`GrasshopperContext.ReadOrBusy`). The
+refusal's reason (`UiWaitReason`) and wording come from the cached status in `Core/UiWaitRefusal.cs`,
+and when that status shows the UI thread held, `outline`, `tree` and `status` answer with the same busy
+reply they give at once when it is already held (`GrasshopperContext.ReadOrBusy`). A refusal says
+nothing was done, so an action whose work has run and that then needs one more UI call (counting a
+solve's errors in `Core/SolveCoordinator.cs`, a sweep's read) catches it and says what ran instead
+(`SolvePolicy.CountAfter`, `solve.unread`; `SweepPlan`'s busy stops). The
 "UI work in flight" count that the liveness inference reads is raised only while the work runs, on the
 UI thread, so a call waiting its turn behind a dialog does not hide the dialog, and a cancelled call
 never raised it.

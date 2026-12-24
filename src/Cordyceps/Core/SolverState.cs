@@ -703,7 +703,8 @@ namespace Cordyceps.Core
                     return $"The Rhino UI thread has not responded for {FormatAge(status.HeartbeatAgeMs)}, "
                          + "no solution is running, and Cordyceps is not doing anything. "
                          + "A modal dialog is almost certainly open and needs a human to dismiss it — "
-                         + "document-touching calls will block until it is cleared. Do not keep retrying.";
+                         + $"calls that need the UI thread are refused after {FormatAge((int)BoundedUiInvoker.DefaultStartBound.TotalMilliseconds)} "
+                         + "until it is cleared. Do not keep retrying.";
 
                 // The first seconds of every solve read like this: the heartbeat is not stale yet.
                 // An agent refused as busy here must not be told the refusal is a tool error.
@@ -713,8 +714,9 @@ namespace Cordyceps.Core
                          + "until solving is false, then call again. A read that needs the UI thread (outline, tree, "
                          + "status) is refused as busy at once after the UI thread has been held for "
                          + $"{FormatAge((int)(staleAfter ?? DefaultHeartbeatStaleAfter).TotalMilliseconds)}; "
-                         + "one sent earlier waits for the solve, and any call that needs the UI thread is refused "
-                         + $"as busy, having done nothing, if its work has not started within {FormatAge((int)BoundedUiInvoker.DefaultStartBound.TotalMilliseconds)}.";
+                         + $"one sent earlier waits up to {FormatAge((int)BoundedUiInvoker.DefaultStartBound.TotalMilliseconds)} for the solve "
+                         + "and then gets the same busy reply. Any other call whose work has not started by then is refused "
+                         + "as busy, having done nothing.";
 
                 default:
                     return "Healthy: the Rhino UI thread is responsive and no solution is running.";

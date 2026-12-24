@@ -326,7 +326,9 @@ never a stack trace. Two actions execute code by design (`gh_script set`/`config
   (1–300 s). Past it, the reply says `over_budget` and the solve keeps running; the caller polls
   `gh_inspect(action='connection')` until `solving` is false. Nothing is held open longer.
 - **Concurrency:** calls may arrive concurrently; document work is serialized on the Rhino UI
-  thread, and a caller waiting more than 120 s for it gets a busy error. There are no conditional
+  thread, and a call whose work has not started within 30 s (the wait for the document lock
+  included) gets a busy error, having done nothing; work that has started is waited for until it
+  ends. The error has no `code`: the status block is what a client branches on. There are no conditional
   writes (no ETag); a human editing the same canvas is the expected concurrent writer.
 - **Correlation:** the JSON-RPC `id` is echoed exactly (including `"id": null`). No separate request
   id.

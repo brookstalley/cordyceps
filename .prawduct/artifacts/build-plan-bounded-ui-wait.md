@@ -50,8 +50,48 @@ end (Chunk 02 is `cumulative-final`).
      completion signal of our own with the bound, and decide "started or cancelled" with one atomic
      exchange so a late callback finds itself cancelled and does nothing. That would also stop using
      `RhinoApp.InvokeAndWait`, whose done flag is static and shared with every other plugin.
+- **Decided mid-build** (the coordinator's and the delegate's, for the owner at the boundary):
+  - [DECISION: the ratified bounded-waits norm in `nonfunctional-requirements.md` § Direction is amended: a call waits at most 30 s, the wait for another call's document work included, for Rhino to start its work, where it said a call waiting for another call's work fails after 120 s | the norm's why is that one stuck operation wedged every later request; the old sentence bounded only the wait for the lock, and the wait for the UI thread itself, where #185 wedges, had no bound, so the amendment extends the norm to the place its why was unmet. 30 s is over the 5 s at which the heartbeat is stale, so a refusal can name its cause, and under the 60 s many MCP clients allow a tool call, so the agent hears the refusal and not its client's timeout. One budget, because two would add up past that | user can veto/override]
+  - The refusal carries no `code`. `api-contract.md` says codes for a busy host are undecided; the status block beside the error (`solving`, `solving_since`, `status`) is what a client branches on.
+  - A tool that did its work and then needs a second trip to the UI thread does not answer "nothing was done" when that trip is refused. `recompute`, `solver`, `revert` and a batch with `timeout` answer `success: true` with the solve's state and `solve.unread` in place of the counts; a sweep stops as busy and keeps its rows. `success` stays true because the solve did end; a top-level `warning` was the alternative.
+  - A read (`outline`, `tree`, `status`) sent while the status already shows the UI thread held answers busy at once, as before; one sent earlier waits up to the bound and then gives that same reply.
+  - A follow-up trip refused for a reason other than a busy host still fails the whole call, as it did before this branch.
 - **Not known:** whether the lost callback can be made to happen on demand. Chunk 01 writes the script
   that tries; chunk 02 runs it on the build before the fix and on the build after.
+
+## Live proof (2026-12-24, macOS, Rhino 8.38, the build of this branch)
+
+Run by the coordinator, on a machine whose load average was between 30 and 380 from other work, so every
+duration below is an upper bound and the last items could not be run at all.
+
+- **The lost callback (#185) is real and is fixed.** `scripts/smoke/repro/lost_callback.py` on the build before
+  this branch: the first call had no answer after 150 s, the second failed after 120 s with `Document is busy`,
+  and `/health` said healthy throughout. On this branch: the first call failed after 31.4 s with `Rhino did not
+  start this call within 30 s: Rhino took the request off its queue without running it. …`, the second succeeded
+  in 0.07 s. The first run in a newly started Rhino missed the drop (the first tool call reached the queue too
+  late) and both calls succeeded.
+- **Behind a 45 s solve.** Sent 3 s into the solve: `outline` answered after 30.2 s with the readers' busy reply
+  (`solving: true`); `list` and `move` were refused after 30.2 s with `… Grasshopper has been solving 'unnamed' for
+  33.2s, and the call waited behind the solve. Nothing was done …`. After the solve the slider had not moved, and
+  the next call took 0.06 s. `connection`, polled once a second for 50 s, never took more than 0.55 s.
+- **Behind a 10 s solve** (the VRF-049 probe): `connection` 2 s in answered at once with `solving: true`; a `list`
+  sent then waited 8.3 s and succeeded.
+- **Behind another call's work.** `rhino_scene(action='script')` running a Python script that sleeps 40 s; a `list`
+  sent 3 s in was refused after 31.2 s with `… another Cordyceps operation is running on the Rhino UI thread. …`;
+  the first call succeeded and the next call answered at once.
+- **Latency, 150 `list` calls back to back on an empty canvas.** This branch, load about 30: medians 6 to 24 ms,
+  90th percentile 90 to 278 ms. The build before it, load 40 to 60: medians 1 to 13 ms, 90th percentile 2 to
+  120 ms. So the hand-off costs something a loaded machine shows; it was not measured on an idle one. With a
+  script component that sleeps 10 s on the canvas, both builds showed calls of 5 to 17 s and a UI thread that
+  read as blocked while nothing was asked of it: something re-solves that script; not this branch's.
+- **Not run:** behind a dialog (Rhino's script interface timed out with the screen locked and the machine loaded,
+  so no dialog could be opened); `solve.unread`; Windows; an idle-machine latency figure.
+- **From PR #229, on this build, by tool calls** (VRF-050): an ambiguous layer name is refused by `objects`,
+  `select` and `layer_create parent=`; `objects` refuses an unknown `type` and an unknown `layer`; `layer_create`
+  under a parent creates and then answers `alreadyExists`, and reads `color` first; a refused `sun` (one bad value,
+  and two named in one error) and a refused `settings` left the values as they were; `ground material='NoSuch'`
+  answered `Material 'NoSuch' not found`. The run stopped there: the machine's load reached 380 and Rhino stopped
+  answering `/health`. Materials, bake, the single failures and the loop were not reached.
 
 ## Status
 

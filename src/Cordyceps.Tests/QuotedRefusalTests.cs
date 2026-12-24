@@ -115,6 +115,37 @@ public class QuotedRefusalTests
             LayerTarget.TryResolve(new Layers { RefusesAdd = true }, "Top", true, out _, out _, out var error);
             return InGuide(error, "Top");
         },
+
+        // A call Rhino did not start within the bound: the guide has a row for each cause, by the
+        // message's opening, and the server instructions name the opening every cause shares.
+        ["call not started: a solve held the UI thread"] = () =>
+            InGuide(UpTo(NotStarted(new HostStatus { Ui = UiLiveness.Blocked, Solving = true, SolvingDocumentName = "Zqw.gh", SolvingSince = Now.AddSeconds(-42) }),
+                "behind the solve"), "Zqw.gh", "42s"),
+        ["call not started: another Cordyceps operation"] = () =>
+            Whole(UpTo(NotStarted(new HostStatus { Ui = UiLiveness.Blocked, UiWorkInProgress = true, HeartbeatAgeMs = 42000 }), "on the Rhino UI thread")),
+        ["call not started: a dialog"] = () =>
+            InGuide(UpTo(NotStarted(new HostStatus { Ui = UiLiveness.Blocked, ModalInferred = true, HeartbeatAgeMs = 42000 }), "waiting for a human"), "42s"),
+        ["call not started: Rhino took it off its queue"] = () =>
+            Whole(UpTo(NotStarted(new HostStatus { Ui = UiLiveness.Responsive }, handedBack: true), "without running it")),
+        ["call not started: Rhino did not run it"] = () =>
+            Whole(UpTo(NotStarted(new HostStatus { Ui = UiLiveness.Responsive }), "did not run the request")),
+        ["call not started: why Rhino drops work"] = () =>
+            Sentence(NotStarted(new HostStatus { Ui = UiLiveness.Responsive }), "drops queued work"),
+        ["call not started: no heartbeat yet"] = () =>
+            Sentence(NotStarted(new HostStatus { Ui = UiLiveness.Unknown }), "is not known"),
+        ["call not started: nothing was done"] = () =>
+            Sentence(NotStarted(new HostStatus { Ui = UiLiveness.Responsive }), "Nothing was done"),
+        ["call Rhino refused to queue"] = () =>
+            Whole(UpTo(UiWaitRefusal.Refused(new InvalidOperationException("Zqw")).Message, "this call's work")),
+        ["solve.unread"] = () =>
+            Whole(UpTo(SolvePolicy.CountsNotRead(SolveState.Completed, UiWaitRefusal.NotStarted(
+                new HostStatus { Ui = UiLiveness.Blocked, Solving = true }, Now, BoundedUiInvoker.DefaultStartBound, handedBack: false)),
+                "did not take that read in time")),
+        ["call not started, in the server instructions"] = () =>
+        {
+            var message = NotStarted(new HostStatus { Ui = UiLiveness.Responsive });
+            return new Quote(Instructions, message, new[] { message.Substring(0, message.IndexOf(':')) });
+        },
     };
 
     public static IEnumerable<object[]> Names() => Quotes.Keys.Select(k => new object[] { k });
@@ -192,6 +223,25 @@ public class QuotedRefusalTests
         Assert.True(must.Success, $"\"{error}\" does not say what {argument} must be.");
         var range = must.Groups["range"].Value;
         return new Quote(Guide, error, new[] { argument, range }, part => part == argument ? $"`{part}`" : part);
+    }
+
+    private static readonly DateTime Now = new DateTime(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>The refusal of a call whose work had not started at the real bound, as an agent reads it.</summary>
+    private static string NotStarted(HostStatus status, bool handedBack = false) =>
+        UiWaitRefusal.NotStarted(status, Now, BoundedUiInvoker.DefaultStartBound, handedBack).Message;
+
+    /// <summary>A message quoted in the guide as it is, with no names, counts or ids in it.</summary>
+    private static Quote Whole(string message) => new Quote(Guide, message, new[] { message });
+
+    /// <summary>The one sentence of <paramref name="message"/> that contains <paramref name="words"/>, quoted in the guide.</summary>
+    private static Quote Sentence(string message, string words)
+    {
+        var sentence = Regex.Split(message, @"(?<=[.)])\s+|\s+\(")
+            .Select(s => s.Trim(' ', '.', '(', ')'))
+            .SingleOrDefault(s => s.Contains(words, StringComparison.Ordinal));
+        Assert.False(sentence == null, $"\"{message}\" has no sentence with \"{words}\".");
+        return new Quote(Guide, message, new[] { sentence });
     }
 
     /// <summary>The message cut after <paramref name="end"/>, for a row that quotes only its start.</summary>

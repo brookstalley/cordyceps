@@ -101,7 +101,7 @@ waits inside the host, and waits on a signal of its own:
 
 - **The bound is on the start.** A call waits at most `BoundedUiInvoker.DefaultStartBound` (30 s) for the
   document lock and for Rhino to start its work, one budget for both. Past it the call fails with
-  `DocumentBusyException`, whose reason (`solving`, `own_work`, `dialog`, `not_run`, `refused`) and
+  `DocumentBusyException`, whose reason (one of `UiWaitReason`) and
   message come from the cached status (`Core/UiWaitRefusal`). Work that has started is waited for
   however long it runs: it cannot be aborted, and abandoning it would report "failed" for an edit that
   then happens.
@@ -115,9 +115,11 @@ waits inside the host, and waits on a signal of its own:
   posted.
 - **Re-entrancy guard:** if `!RhinoApp.InvokeRequired`, run the action inline WITHOUT the lock or the
   poster — on the UI thread we already have exclusive UI access, and posting would wait for itself.
-- **Residual:** work that has started and never ends (an infinite-loop script inside a call) still holds
-  the lock until Rhino is restarted; every other call is refused at the bound with `own_work`, which says
-  so.
+- **Residual:** work that has started and never ends still holds the UI thread, and a Cordyceps call's
+  own such work (an infinite-loop script run by `rhino_scene script`) also holds the lock, until Rhino is
+  restarted. Every other call is refused at the bound: with `own_work`, which says only a restart clears
+  it, when the stuck work is a Cordyceps call's; with `solving` when it is a Grasshopper solve (a script
+  component stuck in a loop), whose message says to wait for `solving` to turn false.
 
 The decision logic is host-free and unit-tested; only the `InvokeRequired`/`InvokeOnUiThread` wiring
 in `GrasshopperContext` is host-coupled, and is proven only by a live run in Rhino.

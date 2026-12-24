@@ -100,7 +100,7 @@ That is a safety property against a confused agent, not a security control again
 | Remote network caller | Loopback-only bind |
 | Malicious web page (DNS rebinding, cross-site POST) | `Origin` check → 403; CORS only echoes a validated localhost origin |
 | Memory exhaustion by request size | Body capped at 10 MB (413); a request without `Content-Length` is refused (411) so the cap cannot be bypassed by chunked transfer |
-| Wedging the server | Document-lock waiters fail after 120 s; the liveness probe never takes the lock |
+| Wedging the server | A call whose work has not started within 30 s, the document-lock wait included, fails and its work never runs; the liveness probe never takes the lock. Work that has started and never ends still holds the lock until Rhino restarts |
 | A confused agent destroying work | One undo step per edit; whole-call rollback; exact-name resolution; default names refused on removal |
 | Request flooding | **None.** No rate limit; every request takes a worker thread and queues on the document lock. Accepted: the only callers are local |
 

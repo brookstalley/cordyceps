@@ -255,7 +255,9 @@ even when everything else is stuck. `ui: "blocked"` with `solving: true` means *
 running, rather than queueing silently. Otherwise it waits for the solve (up to `timeout` seconds,
 default 30) and reports how it ended in `solve.state` (`completed`, `aborted`, `over_budget`, ...).
 `solver` with `enabled=true` and `revert` wait and report the same way; `clear` only schedules its
-solve. See `gh://docs/common-errors`.
+solve. Any call whose work Rhino has not started within 30 s fails with "Rhino did not start this
+call within 30 s: …", which says why; nothing was done, so it is safe to repeat. See
+`gh://docs/common-errors`.
 
 ## Staying on one document
 

@@ -677,9 +677,14 @@ cached state and never touches the document, so it replies even when everything 
                                   see one while Cordyceps holds the thread, so ask a human to check.
 - ui='responsive' + solving=true -> a solve is running and has held the UI thread under 5 s. A busy
                                   refusal (recompute, sweep) is expected: poll connection until
-                                  solving is false. Reads (outline, tree, status) wait for the solve
-                                  until the UI thread has been held 5 s, and are refused after that.
+                                  solving is false. Reads (outline, tree, status) sent now wait up to
+                                  30 s for the solve, then give the busy reply they give at once later.
 - ui='responsive', solving=false -> the host is fine; treat any error as a real tool error.
+No call waits more than 30 s for Rhino to start it. Then it fails with an error starting
+'Rhino did not start this call within 30 s', having done nothing, so it is safe to repeat. The
+error says why: solving (poll connection, then call again), another Cordyceps operation (wait), a
+dialog (ask a human), or Rhino did not run the request (call again). solve.unread means the solve
+ran but its errors and warnings were not counted: read status, do not solve again.
 
 Key points:
 - Disable solver: gh_document(action='solver', enabled=false). recompute, solver enabled=true and revert solve and wait (timeout=1-300s, default 30), then report solve: {state, elapsedMs, solveMs, errors, warnings, remedy}; success is true only when solve.state is completed. clear only schedules its solve (solve.state='scheduled') and returns before it runs: recompute before reading results after a clear
