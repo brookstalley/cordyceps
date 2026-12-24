@@ -153,6 +153,10 @@ and up to 50 of their ids are in `notSelectable` (`select`) or `skipped` (`hide`
 `place_image replace=true` does the same with old pictures it could not delete: they are in
 `notReplaced`, and still in the scene beside the new one.
 
+`gh_canvas(action='bake')` tries every item of the component's outputs. An item that is not geometry,
+is not valid, or that Rhino refuses is listed in `skipped` (`{output, index, type, reason}`, up to 50)
+and counted in `note`; the call fails only when the outputs held items and none was baked.
+
 `layer_set` reads the layer back: `modified` is what changed, `alreadySet` what already had the
 value, and `notApplied` what Rhino ignored, which makes the reply `success:false`. Under a hidden or
 locked parent, `note` says what the layer will be once the parent is shown or unlocked.
@@ -163,9 +167,27 @@ below it with objects on it refuses the call, and the `error` names that layer. 
 says which and why. An object Rhino refuses while the call runs is in `skipped` with where it is now,
 and `note` counts them (both lists hold up to 50).
 
+## Names and refused settings
+
+A layer is named by its full path (`Parent::Child`) or by a short name only one layer has; a material
+or environment by its `id` or by a name only one has. Case is ignored. A name several share is refused
+with each listed (full paths; names and ids), and nothing changes: pass one back. A number is a
+material's name, never its index in the material table. `material_apply` and `material_delete` look
+among the render materials first, then the legacy material table.
+
+`gh_canvas(action='bake', layer=…)`, `set_layer` and `place_image` create a layer path no layer has,
+one layer for each missing `Parent::Child` segment, after checking every segment. `bake` creates them only
+when the outputs hold geometry, and deletes them again when nothing was baked onto them (a layer Rhino
+will not delete stays, and the reply's `layer` names it).
+
+`sun`, `settings`, `ground` and `skylight` check every value, and find the named ground material or
+skylight environment, before they change anything: a refused call changed nothing, and its error names
+every bad value.
+
 ## Undo Behavior
 
 Every mutating `rhino_scene`/`rhino_render` action (objects, layers, lights, materials,
 environments, settings, saved views) and `gh_canvas(action='bake')` runs inside a single named
 undo record (`Cordyceps <action>`), so one Ctrl-Z in Rhino reverts the whole action — a bulk
-`set_layer` of fifty objects undoes as one step, not fifty.
+`set_layer` of fifty objects undoes as one step, not fifty. A `bake` with no geometry among its items, and a `sun`, `settings`, `ground` or
+`skylight` call that only reads, open none.

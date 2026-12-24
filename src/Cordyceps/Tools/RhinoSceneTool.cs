@@ -34,7 +34,8 @@ namespace Cordyceps.Tools
                         "types: brep, curve, mesh, point, surface, etc.",
                         "limit defaults to 100; below 1 is refused; truncated=true only when more matches exist beyond the limit",
                         "includeHidden defaults to true: hidden objects and objects on hidden layers are listed with visible=false. includeHidden=false leaves both out",
-                        "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
+                        "An unknown type, or a layer that fits no layer, is refused before anything is listed: never an empty or unfiltered list",
+                        "layer is a full path 'Parent::Child' (case ignored), or a short name that only one layer has; a short name several layers share is refused with their full paths"
                     }
                 },
                 ["select"] = new ActionInfo
@@ -48,7 +49,8 @@ namespace Cordyceps.Tools
                         "add=true adds to selection, false replaces",
                         "At least one of ids/type/layer is required; type='all' explicitly selects everything",
                         "Locked/hidden objects cannot be selected and are listed in notSelectable. Named in ids, they make success:false (the others stay selected); matched by type/layer, they are skipped, success stays true, note says how many and at most 50 are listed. Stale ids are in notFound and make success:false",
-                        "layer matches a full path 'Parent::Child' exactly, otherwise all layers with that short name"
+                        "An unknown type, or a layer that fits no layer, is refused and the selection is left as it was",
+                        "layer is a full path 'Parent::Child' (case ignored), or a short name that only one layer has; a short name several layers share is refused with their full paths"
                     }
                 },
                 ["deselect"] = new ActionInfo
@@ -87,7 +89,12 @@ namespace Cordyceps.Tools
                     Description = "Create a new layer",
                     Required = new[] { "name" },
                     Optional = new[] { "color", "visible", "parent" },
-                    Example = "action='layer_create', name='MyLayer', color='#FF0000'"
+                    Example = "action='layer_create', name='MyLayer', color='#FF0000'",
+                    Tips = new[] {
+                        "parent is a full path 'Parent::Child' or a short name only one layer has; a short name several layers share is refused with their full paths",
+                        "A layer already at that place (under parent, or at the top level) returns alreadyExists=true and is not changed; a same-named layer elsewhere does not count",
+                        "A color that does not parse is refused, whether or not the layer exists"
+                    }
                 },
                 ["layer_set"] = new ActionInfo
                 {
@@ -330,10 +337,11 @@ namespace Cordyceps.Tools
                 if (doc == null)
                     return ResponseHelpers.ErrorResponse("No active Rhino document");
 
+                if (!TryReadFilters(doc, type, layer, "list every type", out var typeFilter, out var layerFilter, out var filterError))
+                    return ResponseHelpers.ErrorResponse(filterError);
+
                 var objects = new List<object>();
                 bool truncated = false;
-                var typeFilter = ParseObjectType(type);
-                var layerFilter = string.IsNullOrEmpty(layer) ? null : GetLayerFilterIndices(doc, layer);
 
                 // The hidden enumeration also returns objects on hidden layers, so includeHidden=false
                 // keeps to the default one, which returns neither.
@@ -343,7 +351,7 @@ namespace Cordyceps.Tools
 
                     if (!includeHidden && obj.IsHidden) continue;
                     if (typeFilter.HasValue && obj.ObjectType != typeFilter.Value) continue;
-                    if (layerFilter != null && !layerFilter.Contains(obj.Attributes.LayerIndex)) continue;
+                    if (layerFilter.HasValue && obj.Attributes.LayerIndex != layerFilter.Value) continue;
                     if (!string.IsNullOrEmpty(objectName))
                     {
                         var name = obj.Attributes.Name ?? "";
@@ -417,18 +425,8 @@ namespace Cordyceps.Tools
                 }
                 else
                 {
-                    bool selectAll = type != null && type.Equals("all", StringComparison.OrdinalIgnoreCase);
-                    var typeFilter = selectAll ? null : ParseObjectType(type);
-                    if (!selectAll && !string.IsNullOrEmpty(type) && !typeFilter.HasValue)
-                        return ResponseHelpers.ErrorResponse($"Unknown type filter: '{type}'. Use brep, curve, mesh, point, surface, annotation, extrusion, subd, pointcloud, hatch, light — or 'all' to select everything");
-
-                    HashSet<int> layerFilter = null;
-                    if (!string.IsNullOrEmpty(layer))
-                    {
-                        layerFilter = GetLayerFilterIndices(doc, layer);
-                        if (layerFilter.Count == 0)
-                            return ResponseHelpers.ErrorResponse($"Layer '{layer}' not found");
-                    }
+                    if (!TryReadFilters(doc, type, layer, "select everything", out var typeFilter, out var layerFilter, out var filterError))
+                        return ResponseHelpers.ErrorResponse(filterError);
 
                     if (!add)
                         doc.Objects.UnselectAll();
@@ -436,7 +434,7 @@ namespace Cordyceps.Tools
                     // Hidden matches are included so the reply can say they were skipped.
                     var matches = ObjectsIncludingHidden(doc)
                         .Where(obj => (!typeFilter.HasValue || obj.ObjectType == typeFilter.Value)
-                            && (layerFilter == null || layerFilter.Contains(obj.Attributes.LayerIndex)))
+                            && (!layerFilter.HasValue || obj.Attributes.LayerIndex == layerFilter.Value))
                         .Select(obj => obj.Id)
                         .ToList();
                     outcome = new BulkOutcome(BulkAction.SelectMatching);
@@ -758,29 +756,47 @@ namespace Cordyceps.Tools
         }
 
         /// <summary>
-        /// Resolve a layer filter (objects/select) to the set of matching layer indices.
-        /// An exact full-path match ("Parent::Child") wins; otherwise all non-deleted layers
-        /// whose short name matches case-insensitively are included, so a short name that
-        /// exists under several parents filters across all of them.
+        /// The type and layer filters of <c>objects</c> and <c>select</c>, read before anything is
+        /// listed or selected. A type that is not one of the names below, or a layer name that fits
+        /// no layer or several, refuses the call: a filter that could not be read would otherwise
+        /// list everything (an unread type) or nothing (an unread layer) and still say success.
         /// </summary>
-        private static HashSet<int> GetLayerFilterIndices(RhinoDoc doc, string layer)
+        /// <param name="everything">What <c>type='all'</c> does, for the refusal's sentence.</param>
+        /// <param name="typeFilter">The type, or null for every type (none given, or 'all').</param>
+        /// <param name="layerIndex">The layer, or null when none was given.</param>
+        /// <param name="error">The refusal; null when both filters were read.</param>
+        private static bool TryReadFilters(RhinoDoc doc, string type, string layer, string everything,
+            out ObjectType? typeFilter, out int? layerIndex, out string error)
         {
-            var indices = new HashSet<int>();
-            var exact = doc.Layers.FindByFullPath(layer, -1);
-            if (exact >= 0)
+            typeFilter = null;
+            layerIndex = null;
+            error = null;
+
+            bool all = type != null && type.Equals("all", StringComparison.OrdinalIgnoreCase);
+            if (!all && !string.IsNullOrEmpty(type))
             {
-                indices.Add(exact);
-                return indices;
+                typeFilter = ParseObjectType(type);
+                if (!typeFilter.HasValue)
+                {
+                    error = $"Unknown type filter: '{type}'. Use brep, curve, mesh, point, surface, annotation, extrusion, subd, pointcloud, hatch, light — or 'all' to {everything}";
+                    return false;
+                }
             }
-            foreach (var l in doc.Layers)
+
+            if (!string.IsNullOrEmpty(layer))
             {
-                if (!l.IsDeleted && l.Name.Equals(layer, StringComparison.OrdinalIgnoreCase))
-                    indices.Add(l.Index);
+                var found = FindLayer(doc, layer);
+                if (!found.Found)
+                {
+                    error = found.Error;
+                    return false;
+                }
+                layerIndex = found.Match.Index;
             }
-            return indices;
+            return true;
         }
 
-        private ObjectType? ParseObjectType(string type)
+        private static ObjectType? ParseObjectType(string type)
         {
             if (string.IsNullOrEmpty(type)) return null;
             return type.ToLowerInvariant() switch

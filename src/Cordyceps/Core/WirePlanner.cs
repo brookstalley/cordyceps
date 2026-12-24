@@ -46,18 +46,22 @@ namespace Cordyceps.Core
     /// <summary>One wire a call may make: both ends resolved, and nothing against it.</summary>
     internal sealed class WirePlan
     {
-        public WirePlan(IGH_DocumentObject sourceObject, IGH_Param output, IGH_DocumentObject targetObject, IGH_Param input)
+        public WirePlan(IGH_DocumentObject sourceObject, IGH_Param output, IGH_DocumentObject targetObject, IGH_Param input, string closedLoop = null)
         {
             SourceObject = sourceObject;
             Output = output;
             TargetObject = targetObject;
             Input = input;
+            ClosedLoop = closedLoop;
         }
 
         public IGH_DocumentObject SourceObject { get; }
         public IGH_Param Output { get; }
         public IGH_DocumentObject TargetObject { get; }
         public IGH_Param Input { get; }
+
+        /// <summary>The loop this wire closes, worded for the reply; null when it closes none.</summary>
+        public string ClosedLoop { get; }
 
         /// <summary>
         /// Whether both ports are still on their objects. An object can change its ports as it joins the
@@ -80,18 +84,21 @@ namespace Cordyceps.Core
         }
 
         /// <summary>What <c>connect</c> replies for the wire.</summary>
-        public object Reply() => new
+        public object Reply()
         {
-            success = true,
-            source = new { id = SourceObject.InstanceGuid.ToString(), name = SourceObject.NickName ?? SourceObject.Name, param = Output.Name },
-            target = new { id = TargetObject.InstanceGuid.ToString(), name = TargetObject.NickName ?? TargetObject.Name, param = Input.Name }
-        };
+            var source = new { id = SourceObject.InstanceGuid.ToString(), name = SourceObject.NickName ?? SourceObject.Name, param = Output.Name };
+            var target = new { id = TargetObject.InstanceGuid.ToString(), name = TargetObject.NickName ?? TargetObject.Name, param = Input.Name };
+            // The field is there only when the wire closes a loop the caller asked for.
+            return ClosedLoop == null
+                ? (object)new { success = true, source, target }
+                : new { success = true, source, target, loop = ClosedLoop };
+        }
     }
 
     /// <summary>
     /// The one judgement of a wire before it is made: both objects and ports exist, neither object
     /// stands in for a missing plugin's, the source gives output, the target takes input, and the wire
-    /// closes no loop. <c>gh_wire</c> <c>connect</c> and <c>validate</c> and a batch's <c>connect</c>
+    /// closes no loop unless the caller allows one. <c>gh_wire</c> <c>connect</c> and <c>validate</c> and a batch's <c>connect</c>
     /// step all answer from here, so they cannot disagree. <c>disconnect</c> does not: a wire that
     /// should never have been made must still be removable. UI thread only.
     /// </summary>
@@ -101,10 +108,11 @@ namespace Cordyceps.Core
         /// Judge one wire without making it. Null with <paramref name="refusal"/>, the entry's reply,
         /// when it cannot be made: the first reason found.
         /// </summary>
+        /// <param name="allowLoop">True when the caller wants a wire that closes a loop made; the plan then names the loop.</param>
         public static WirePlan Plan(ObjectLookup lookup, CanvasLoops loops, string srcId, string srcParam,
-            string tgtId, string tgtParam, out object refusal)
+            string tgtId, string tgtParam, bool allowLoop, out object refusal)
         {
-            var plan = Judge(lookup, loops, srcId, srcParam, tgtId, tgtParam, WireArguments.Wire, everyEnd: false, out var faults);
+            var plan = Judge(lookup, loops, srcId, srcParam, tgtId, tgtParam, WireArguments.Wire, everyEnd: false, allowLoop, out var faults);
             refusal = plan == null ? faults[0].Reply : null;
             return plan;
         }
@@ -115,10 +123,10 @@ namespace Cordyceps.Core
         /// </summary>
         public static WirePlan PlanBothEnds(ObjectLookup lookup, CanvasLoops loops, string srcId, string srcParam,
             string tgtId, string tgtParam, WireArguments arguments, out IReadOnlyList<WireFault> faults)
-            => Judge(lookup, loops, srcId, srcParam, tgtId, tgtParam, arguments, everyEnd: true, out faults);
+            => Judge(lookup, loops, srcId, srcParam, tgtId, tgtParam, arguments, everyEnd: true, allowLoop: false, out faults);
 
         private static WirePlan Judge(ObjectLookup lookup, CanvasLoops loops, string srcId, string srcParam,
-            string tgtId, string tgtParam, WireArguments arguments, bool everyEnd, out IReadOnlyList<WireFault> faults)
+            string tgtId, string tgtParam, WireArguments arguments, bool everyEnd, bool allowLoop, out IReadOnlyList<WireFault> faults)
         {
             var source = new End("Source", srcId, srcParam, arguments.Source, arguments.SourcePort, isInput: false);
             var target = new End("Target", tgtId, tgtParam, arguments.Target, arguments.TargetPort, isInput: true);
@@ -126,13 +134,16 @@ namespace Cordyceps.Core
             if (faults.Count > 0) return null;
 
             var loop = loops.Check.Find(source.Object.InstanceGuid, target.Object.InstanceGuid);
-            if (loop != null)
-            {
-                faults = new[] { new WireFault(null, new { success = false, error = WireRefusal.ClosesLoop(loops.Names(loop), loop.UsesAcceptedWires) }) };
-                return null;
-            }
+            if (loop == null)
+                return new WirePlan(source.Object, source.Port, target.Object, target.Port);
 
-            return new WirePlan(source.Object, source.Port, target.Object, target.Port);
+            // AddSource ignores a parameter as its own source, so no request makes that wire.
+            var verdict = WireLoopPolicy.Judge(loop, loops.Names(loop), allowLoop, ReferenceEquals(source.Port, target.Port));
+            if (verdict.Refusal == null)
+                return new WirePlan(source.Object, source.Port, target.Object, target.Port, verdict.ClosedLoop);
+
+            faults = new[] { new WireFault(null, new { success = false, error = verdict.Refusal }) };
+            return null;
         }
 
         /// <summary>One end of the wire as the caller wrote it, and what has been found out about it.</summary>

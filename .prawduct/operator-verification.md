@@ -2163,3 +2163,107 @@ after the review's fixes):
   with "File is not a recognized image" and no layer was made
 - not run: 2 (no Windows machine), 3 (no dialog was opened), and the placing of a real `.tga`, `.hdr` or
   `.exr` picture in step 4 (none at hand; the signatures are unit-tested)
+
+## VRF-050 — pre-release-fixes Chunks 01–05 — refusals that change nothing, names that mean one thing, replies that say what was done
+
+**Status:** pending
+**Added:** 2026-12-24 (pre-release-fixes)
+**Where to verify:** Rhino 8 + Grasshopper on a new, empty definition in an empty model, with the `.gha` built
+from this branch, and the smoke harness or an MCP client connected.
+
+**Why this needs a human:** the name rule, the render-settings checks, bake's outcome and the loop decision are
+host-free and tested, but what they are handed is Rhino's: its layer, material and environment tables (whether it
+keeps two materials of one name, whether `Materials` lists legacy materials as read), its undo list, whether every
+`RenderSettings`, `GroundPlane`, `Skylight` and `Sun` setter writes through at once (read in the decompiled SDK and
+runtime; the native macOS setter was not read), whether `Objects.Add*` returns an empty id for geometry it refuses on
+macOS, and what `IGH_Goo.IsValid`, `IsValidWhyNot` and `TypeName` give. That Grasshopper accepts a wire that closes a
+loop and reports it at the next solve was read in its source, not seen; no feedback component (HoopSnake) was tried.
+
+**Verify:**
+
+1. **A material or environment name means one (#227):** in Rhino's Materials panel make two materials named `Twin`
+   (duplicate one and rename the copy; if Rhino will not keep the name, name the copy `twin`), and in the
+   Environments panel two environments named `Sky` the same way. Bake or draw a box.
+   - `rhino_render(action='material_apply', ids='["<box id>"]', material='Twin')` answers `success: false`,
+     `Material name 'Twin' is ambiguous: 2 materials have it: 'Twin' (id …), 'twin' (id …). Pass the id of the one
+     you mean`, and the box keeps its material. The same call with `material='<one of those ids>'` succeeds, and
+     `material` is that one's name.
+   - `material_texture`, `material_delete name='Twin'`, `ground material='Twin'`, `env_set environment='Sky'`,
+     `env_delete name='Sky'` and `skylight customEnvironment='Sky'` are each refused the same way (`Environment
+     name 'Sky' is ambiguous: …` for the last three), and `material_list` and `env_list` show nothing removed.
+     `material_delete name='<id>'` succeeds with `deleted: true` and that material's own `name` and `id`.
+   - `material_create name='Twin'` and `env_create name='Sky', color='#87CEEB'` are refused with `… Choose a name
+     no other material has` (`… environment has`), and nothing is created.
+   - `material_apply material='0'`, with no material named `0`, answers `Material '0' not found`; it used to
+     apply legacy material 0 when the table had one.
+   - A material only the legacy table has: in Rhino's Python editor run `import Rhino, scriptcontext as sc;
+     m = Rhino.DocObjects.Material(); m.Name = 'OldOnly'; sc.doc.Materials.Add(m)`. `material_apply
+     ids='["<box id>"]', material='OldOnly'` succeeds with `material: "OldOnly"`, and the box's object properties
+     show that material. Record whether `material_list` shows `OldOnly`.
+   - A render material in use is not ambiguous with its own legacy entry: `material_create name='Painted'`, then
+     `material_apply ids='["<box id>"]', material='Painted'` succeeds. Draw a second box: `material_apply
+     ids='["<second box id>"]', material='Painted'` succeeds too, with `material: "Painted"`, not `Material name
+     'Painted' is ambiguous: …`.
+2. **A layer name means one layer (#227):** `rhino_scene` `layer_create name='A'`, `name='B'`, `name='Walls'
+   parent='A'`, `name='Walls' parent='B'`, `name='C'`, `name='Only' parent='C'`; put an object on `A::Walls`.
+   - `objects layer='Walls'` answers `success: false`, `Layer name 'Walls' is ambiguous: 2 layers have it. Use a
+     full path: 'A::Walls', 'B::Walls'`. `objects layer='a::walls'` lists the object on `A::Walls` and nothing on
+     `B::Walls`.
+   - `select layer='Walls'` is refused the same way and the selection is as it was. `layer_create name='Sub',
+     parent='Walls'` answers `parent: Layer name 'Walls' is ambiguous: …` and makes nothing.
+   - With a component whose output is a circle on the canvas, `gh_canvas(action='bake', id='<it>', layer='Walls')`
+     is refused the same way, and `layers` shows no new top-level `Walls`. `bake layer='Only'` bakes onto
+     `C::Only` (the reply's `layer` is `"C::Only"`), and `layers` shows no top-level `Only`.
+3. **`objects` refuses a filter it cannot read (#188):** `objects type='nosuch'` answers `Unknown type filter:
+   'nosuch'. Use brep, curve, mesh, point, surface, annotation, extrusion, subd, pointcloud, hatch, light — or
+   'all' to list every type`; `objects layer='NoSuchLayer'` answers `Layer 'NoSuchLayer' not found`; both
+   `success: false` with no `objects`. `objects type='all'` lists everything.
+4. **`layer_create` looks where it would make the layer:** with a top-level `X`, `layer_create name='X',
+   parent='A'` answers `created: true` and `fullPath: "A::X"`; the same call again answers `alreadyExists: true`
+   with `fullPath: "A::X"`. `layer_create name='X', color='notacolor'` answers `Invalid color: notacolor`.
+5. **A refused render setting changes nothing (#187):** read `rhino_render(action='sun')` and note Rhino's Undo
+   list (Edit menu).
+   - `sun sunEnabled='true', azimuth=90, sunAltitude=120` answers `success: false`, `Invalid sunAltitude: 120 (must
+     be -90 to 90).`; a second `sun` read shows `enabled` and `azimuth` as before, and the Undo list has no new
+     `Cordyceps sun`. The read itself added no Undo entry either.
+   - `sun azimuth=400, dateTime='never'` names both values in one error.
+   - `settings colorTop='#FF0000', colorBottom='notacolor'` is refused and `colorTop` reads as before.
+     `ground groundEnabled='true', material='NoSuch'` answers `Material 'NoSuch' not found` and `enabled` reads as
+     before. `skylight skylightEnabled='true', shadowIntensity=-1` answers `Invalid shadowIntensity: -1 (must be a
+     finite number >= 0).` and `enabled` reads as before.
+   - `ground material='<a material's id>'` succeeds with `material` in `modified`, and the ground plane shows it in
+     Rendered mode.
+6. **`bake` says what it did not bake (#184):** count the layers and note the Undo list.
+   - A `Maths/Addition` component with two numbers in: `bake id='<it>'` answers `success: false`, `Nothing was
+     baked: none of the 1 items could be baked (see skipped)`, `itemCount: 1`, `skipped: [{output, index: 0, type, reason: "not geometry, so there is
+     nothing to bake"}]` (`output` the output's nickname, `type` as Grasshopper names it), and the Undo list has no new `Cordyceps bake`. With `layer='Fresh'` it answers the same
+     with `layer: null`, and `layers` has no `Fresh`. With `layer='Fresh::Sub'` it answers the same with
+     `layer: null`, and `layers` has neither `Fresh` nor `Fresh::Sub`; the Undo list has no new `Cordyceps bake`.
+   - With a component whose output is a circle, and no layer `New` in the model: `bake layer='New::Deep'` succeeds
+     with `bakedCount: 1` and `layer: "New::Deep"`; `layers` shows a top-level `New` with `New::Deep` under it,
+     and the circle is on `New::Deep`. One Ctrl+Z in Rhino removes the circle. `bake layer='Other::'` answers
+     `Invalid layer path 'Other::': empty segment`, and `layers` has no `Other`.
+   - An `Evaluate Curve` component with a curve and one parameter wired in: `bake` succeeds with `bakedCount: 1`, `itemCount: 3`, the point in
+     `objectIds`, and the vector and the number in `skipped`, with a `note` `2 of 3 items were not baked: …`.
+   - A `Maths/Addition` component with nothing wired in (its output holds no items): `bake` succeeds with `itemCount: 0` and the note
+     `The component's outputs hold no items, so there was nothing to bake. …`.
+   - If an invalid item can be made upstream (a degenerate curve), its `reason` starts `the geometry is not
+     valid`; with only that item and `layer='Gone'`, the reply has `layer: null`, `layers` has no `Gone`; record whether
+     the Undo list has a new `Cordyceps bake`. Otherwise record it as not run.
+7. **One failed object is at the top of the reply (#218):** `gh_canvas(action='move', id='nosuch', x=0, y=0)`
+   answers `success: false`, `error: "No object named 'nosuch'."`, `code: "unknown_object"` and `candidates` at the
+   top, with `total: 1` and the same in `results[0]`. `preview ids='["nosuch"]', enabled='false'` answers with that
+   same `error` and `code`, not `1 of 1 id(s) failed — see results`; `enable` likewise.
+8. **`connect` makes a loop when asked (#131):** add two `Maths/Addition` components `P` and `Q`, and wire `P`'s
+   output into `Q`'s `A`.
+   - `gh_wire(action='connect', sourceId='Q', sourceParam='R', targetId='P', targetParam='A')` answers `success:
+     false`, `This wire closes a loop: …`, ending `If you want the loop, gh_wire(action='connect') makes it with
+     allowLoop=true`; nothing is wired. `validate` with the same ends answers the same error.
+   - The same `connect` with `allowLoop=true` succeeds, with `loop` naming both objects and ending where it
+     started. After `gh_document(action='recompute')`, `gh_inspect(action='status')` shows `Cyclical data stream
+     detected, parameter … is recursive.` on the loop, and the next calls keep answering.
+   - `validate` with `allowLoop=true` is refused with `code: "unused_argument"`.
+   - A Number parameter `N`: `connect sourceId='N', targetId='N', allowLoop=true` is refused, the error ending
+     `Grasshopper ignores a wire from a parameter to itself, so none can be made`.
+   - If HoopSnake or another feedback component is installed, the loop it needs is made with `allowLoop=true` and
+     runs; otherwise record it as not run.

@@ -28,6 +28,17 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-24.** To three asks, "1 yes go. 2. Will get later today 3. 76 defer, 131 yes but it must
+be default no and not annoying, your call on the rest": (1) go on the pre-release work, delegated,
+with PRs into `develop` merged once reviewed and green: automatic smoke checks for VRF-027 to 048
+run live (#221), #185 in the same live session, a catch-up review of the merges since v1.5.0 that
+no boundary review covers, and a fix batch for #187, #184, #188 and #227; (2) the eleven by-hand
+smoke checks the owner will run later the same day, so they are done before the release; (3) #76
+(net48 / Rhino 7) is deferred; #131 (letting `connect` wire a wanted feedback loop) is wanted, off
+unless the caller asks for it, and "not annoying"; #196, #208, #216 and #218 are the agent's to
+decide by inference, each recorded where it lands. Not covered: the `develop`→`main` release
+itself. Landed: #76 and #131 on their issues; the rest in the build plans this work opens.
+
 **2026-12-23 (later still).** To three asks, "1. yes 2. yes 3. skip for now": (1) open PRs into
 `develop` for `fix/live-findings` and `chore/post-sweep-records`, the fix branch first; (2) mark
 VRF-005, VRF-015, VRF-018 and VRF-026 verified, every step of each having passed live in the smoke
