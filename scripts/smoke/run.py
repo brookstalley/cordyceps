@@ -23,6 +23,7 @@ import checks_canvas  # noqa: E402,F401  (importing a module registers its check
 import checks_script  # noqa: E402,F401
 import checks_rhino  # noqa: E402,F401
 import checks_guided  # noqa: E402,F401
+import checks_replies  # noqa: E402,F401
 import probes  # noqa: E402,F401  (last: the revert probe may take the server down)
 import report  # noqa: E402
 from client import Client  # noqa: E402

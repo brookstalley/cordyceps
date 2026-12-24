@@ -35,7 +35,7 @@ the end (Chunk 05 is `cumulative-final`).
   in the sweep. `environment` lookups by name are covered by the same rule only if chunk 01's delegate
   finds them a one-line move onto the resolver; otherwise it reports them and they are filed.
 - **Owner's words on #131 (2026-12-24):** "yes but it must be default no and not annoying".
-- **Inferences** (the coordinator's, for the owner at the boundary):
+- **Inferences** (the coordinator's, put to the owner at the boundary). Confirmed by the owner on 2026-12-24 (`.prawduct/owner-rulings.md`, "decisions confirmed").
   1. *#131 is an argument, `allowLoop`, on `gh_wire connect`,* named after `allowSideEffects` on `sweep`.
      Without it nothing changes: a wire that closes a loop is refused, and the refusal now names the
      argument. With `allowLoop=true` the wire is made in the same call, single or bulk, and the reply
@@ -55,7 +55,7 @@ the end (Chunk 05 is `cumulative-final`).
   self-test and the release-script test on every PR; whoever changes those scripts runs them by hand
   first); #216 is answered by the bounded wait in `.prawduct/artifacts/build-plan-bounded-ui-wait.md`.
 
-- **Decided mid-build** (each the coordinator's unless it names a delegate; for the owner at the boundary):
+- **Decided mid-build** (each the coordinator's unless it names a delegate; put to the owner at the boundary). Confirmed by the owner on 2026-12-24 (`.prawduct/owner-rulings.md`, "decisions confirmed").
   - 2026-12-24, chunk 01 (the delegate's, kept): material and environment actions take an id as well as a
     name, so two same-named materials can be told apart; the `objects` and `select` layer filter no longer
     combines every layer that shares a short name (it was documented, so it is a Breaking entry);

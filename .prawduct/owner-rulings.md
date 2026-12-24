@@ -28,6 +28,19 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-24 (later the same day).** To five asks put after PRs #229, #246 and #247 merged into
+`develop`, "yes to all, I will get by-hand in a bit. screen is unlocked. decisions confirmed":
+(1) the 30 s bound on a call's wait for Rhino stands, with the amendment of the bounded-waits norm
+from 120 s and the Breaking change it ships as; the three smaller decisions put with it in PR
+#246's description stand too (30 s as the number, no `code` on the refusal, `success` kept true
+with `solve.unread`). (2) Keep the bounded-waits norm now that #185, which its reason cites, is
+closed. (3) The owner will run the eleven by-hand smoke checks "in a bit" and says before starting.
+(4) The screen is unlocked. (5) The nine decisions listed in PR #229's description are confirmed.
+Landed: the norm's entry in `.prawduct/artifacts/nonfunctional-requirements.md` § Direction (its
+`Why:` and a `Re-affirmed:` line), and the Goals of `build-plan-bounded-ui-wait.md` and
+`build-plan-pre-release-fixes.md`. Not covered: the `develop`→`main` release, which stays the
+owner's, and #76.
+
 **2026-12-24.** To three asks, "1 yes go. 2. Will get later today 3. 76 defer, 131 yes but it must
 be default no and not annoying, your call on the rest": (1) go on the pre-release work, delegated,
 with PRs into `develop` merged once reviewed and green: automatic smoke checks for VRF-027 to 048
