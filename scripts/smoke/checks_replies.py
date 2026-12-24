@@ -5,6 +5,8 @@ code. Where the host and a queue step disagree and the product is at fault, the 
 the step says with ctx.differs, so the run lists it as a known product difference.
 """
 
+import uuid
+
 from runner import Unclear, check
 
 
@@ -281,3 +283,96 @@ def wire_specs(ctx):
     ctx.need(len(lost) == 1 and lost[0].get("targetParam") == "x", f"the rename's lostConnections: {renamed.raw[:400]}")
     ctx.ok(ctx.wire("connect", connections=[{**lost[0], "targetParam": "q"}]), "reconnect with the new name")
     ctx.expect(ctx.ports(script)[0]["sourceCount"] == 1, "the slider is not wired into q")
+
+
+# ---- replies that say what was and was not done (VRF-038) ----
+
+@check("group-nested", "group_move counts nested members once; group_remove takes out an absent member",
+       ["038.1", "038.2"])
+def group_nested(ctx):
+    ctx.at("038.1")
+    a, b, c = ctx.add("slider", "A"), ctx.add("slider", "B"), ctx.add("Panel", "C")
+    inner = ctx.ok(ctx.canvas("group_create", name=ctx.n("IN"), ids=[b, c]), "the inner group")["id"]
+    outer = ctx.ok(ctx.canvas("group_create", name=ctx.n("OUT"), ids=[a, inner, b]), "the outer group")["id"]
+    start = [x_of(ctx, i) for i in (a, b, c)]
+    moved = ctx.ok(ctx.canvas("group_move", id=outer, dx=100, dy=0), "group_move the outer group")
+    ctx.expect(moved.get("movedCount") == 3 and moved.get("nestedGroups") == [inner] and moved.get("undo"),
+               f"group_move: {moved.raw[:300]}")
+    ctx.expect([x_of(ctx, i) for i in (a, b, c)] == [x + 100 for x in start], "A, B and C did not each move by 100")
+
+    ctx.at("038.2")
+    ctx.ok(ctx.canvas("delete", id=a), "delete A")
+    absent = ctx.ok(ctx.canvas("group_move", id=outer, dx=10, dy=0), "group_move with A gone")
+    ctx.expect([m["id"] for m in absent.get("notMoved") or []] == [a], f"group_move with A gone: {absent.raw[:300]}")
+    out = ctx.ok(ctx.canvas("group_remove", id=outer, ids=[a]), "group_remove A by its GUID")
+    ctx.expect(out.get("removedCount") == 1 and out.get("notOnCanvas") == [a] and out.get("undo"), f"group_remove: {out.raw[:300]}")
+    ctx.expect("notMoved" not in ctx.ok(ctx.canvas("group_move", id=outer, dx=10, dy=0), "group_move again"),
+               "group_move still names A")
+    members = next(g for g in ctx.canvas("group_list")["groups"] if g["id"] == outer)["memberIds"]
+    made_up = str(uuid.uuid4())
+    bad = ctx.canvas("group_remove", id=outer, ids=[made_up])
+    ctx.refused(bad, f"Nothing was changed: 1 of 1 ids did not resolve. ids[0] '{made_up}'", what="group_remove a made-up GUID")
+    ctx.expect(bad.get("code") == "unresolved_ids" and (bad.get("unresolved") or [{}])[0].get("code") == "unknown_object",
+               f"group_remove a made-up GUID: {bad.raw[:300]}")
+    ctx.expect(next(g for g in ctx.canvas("group_list")["groups"] if g["id"] == outer)["memberIds"] == members,
+               "the refused group_remove changed the group")
+
+
+@check("tree-params", "tree checks param on a slider as on a component", ["038.3"])
+def tree_params(ctx):
+    slider, add = ctx.add("slider", "B"), ctx.add("Addition", "ADD")
+    ctx.connect(slider, add, "A")
+    ctx.solve()
+    for spec, words in (("9", "Parameter index 9 is out of range for"), ("nope", "Parameter 'nope' not found on")):
+        reply = ctx.inspect("tree", id=slider, param=spec)
+        ctx.refused(reply, what=f"tree param={spec!r} on a slider")
+        said = " ".join(reply.get("errors") or [])
+        ctx.expect(words in said and f"Available: 0, 'Number Slider', '{ctx.n('B')}'" in said, f"tree param={spec!r}: {reply.raw[:300]}")
+    for spec in ("0", ctx.n("B"), None):
+        trees = ctx.ok(ctx.inspect("tree", id=slider, param=spec), f"tree param={spec!r}")["trees"]
+        ctx.expect(len(trees) == 1 and trees[0]["side"] == "parameter" and trees[0]["id"] == slider, f"tree param={spec!r}: {trees}")
+    for side, spec, port in (("input", "A", "A"), ("output", "R", "R (Result)")):
+        trees = ctx.ok(ctx.inspect("tree", id=add, side=side, param=spec), f"tree {side} {spec}")["trees"]
+        ctx.expect([t["port"] for t in trees] == [port], f"tree {side} param={spec!r}: {trees}")
+    wide = ctx.inspect("tree", id=add, side="input", param="9")
+    ctx.refused(wide, what="tree input param=9 on a component")
+    ctx.expect("Parameter index 9 is out of range for the input side (0-1)" in " ".join(wide.get("errors") or []),
+               f"tree input param=9: {wide.raw[:300]}")
+
+
+@check("reader-replies", "trace's direction is checked; outputs counts nulls; reports lists scripts", ["038.4"])
+def reader_replies(ctx):
+    add = ctx.add("Addition")
+    ctx.refused(ctx.inspect("trace", id=add, direction="sideways"), "direction must be 'upstream' or 'downstream' (got 'sideways')")
+    script = ctx.add("C# Script", "NUL")
+    ctx.ok(ctx.script("set", id=script, code="a = null;"), "set a script that gives a null")
+    # Body-only C# has no Print, so the report comes from Python, whose print goes to out.
+    talker = ctx.add("python", "TALK")
+    ctx.ok(ctx.script("set", id=talker, code='print("smoke report")\na = 1'), "set a script that prints")
+    ctx.solve()
+    out = ctx.outputs(script, "a")
+    ctx.expect(out.get("count") == 1 and out.get("nulls") == 1 and out.get("preview") == [], f"a null output: {out}")
+    listed = ctx.ok(ctx.inspect("reports"), "reports")["reports"]
+    ctx.expect([(r["componentId"], r["param"], r["report"]) for r in listed] == [(talker, "out", "smoke report")],
+               f"reports: {listed}")
+
+
+@check("outline-named", "outline names a nickname it cannot print by id, and leaves a Quick Graph out of ends", ["038.5"],
+       needs=["empty"])
+def outline_named(ctx):
+    slider, add, panel = ctx.add("slider"), ctx.add("Addition"), ctx.add("Panel")
+    nick = f"Sum (m) {ctx.run.tag}"
+    ctx.ok(ctx.canvas("rename", id=add, nickname=nick), "rename the addition")
+    ctx.connect(slider, add, "A")
+    ctx.connect(add, panel, "0", "R")
+    ctx.solve()
+    top = ctx.ok(ctx.canvas("outline"), "outline")
+    network = " ".join(top.get("networks") or [])
+    ctx.expect(f"named: {add[:8]} Addition" in network and (top.get("labels") or {}).get(add[:8]) == nick,
+               f"outline: {top.raw[:500]}")
+    ctx.expect(f"ends: {panel[:8]} Panel (1)" in network, f"the network's ends: {network}")
+    graph = ctx.add("Quick Graph")
+    ctx.connect(slider, graph)
+    ctx.solve()
+    again = " ".join(ctx.ok(ctx.canvas("outline"), "outline")["networks"])
+    ctx.expect(graph[:8] not in again.split("ends:")[-1], f"the Quick Graph is under ends: {again}")

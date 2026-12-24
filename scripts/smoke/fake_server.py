@@ -88,7 +88,7 @@ CATALOGUE = [
     ("Boolean Toggle", "Params", "Input", "Toggle", None, None, False),
     ("Value List", "Params", "Input", "List", None, None, False),
     ("Button", "Params", "Input", "Button", None, None, False),
-    ("Quick Graph", "Display", "Graphs", "Graph", "Data/D", "", False),
+    ("Quick Graph", "Display", "Graphs", "Graph", None, None, False),  # a parameter with no output grip, as on the live host
     *[(n, "Params", "Geometry", k, None, None, False) for n, k in
       (("Point", "Pt"), ("Curve", "Crv"), ("Circle", "Circle"), ("Line", "Line"), ("Rectangle", "Rec"), ("Box", "Box"))],
     *[(n, "Params", "Primitive", k, None, None, False) for n, k in
@@ -146,6 +146,7 @@ ALIAS = {"python": "Python 3 Script", "python script": "Python 3 Script", "ghpyt
          "num": "Number", "int": "Integer", "bool": "Boolean", "str": "Text", "string": "Text", "filter": "Stream Filter",
          "streamfilter": "Stream Filter"}
 SCRIPTS = ("C# Script", "Script", "Python 3 Script")
+NULL = object()  # a script output that holds a null item
 # As the live host refused them: these have no input grip, and a Quick Graph has no output grip.
 NO_INPUT_GRIP = ("Number Slider", "Boolean Toggle", "Value List", "Button")
 NO_OUTPUT_GRIP = ("Quick Graph",)
@@ -458,7 +459,11 @@ class Fake:
             text = match.group(1)
             literal = re.fullmatch(r'"(.*)"', text)
             told = re.fullmatch(r'str\((\w+)\) \+ "(.*)"', text)
-            if literal:
+            if text in ("null", "None"):
+                value = NULL
+            elif re.fullmatch(r"-?\d+(\.\d+)?", text):
+                value = float(text)
+            elif literal:
                 value = literal.group(1)
             elif told:
                 value = str(first.get(told.group(1))) + told.group(2)
@@ -478,7 +483,7 @@ class Fake:
         if "CordycepsComponent" in obj.source:
             return [{(0,): [self.bridge]} if p["name"] == "a" else {} for p in obj.outputs]
         alone = re.fullmatch(r"a = (\w+);", obj.source.strip())
-        if obj.kind.name == "C# Script" and alone and not re.fullmatch(r"\d+", alone.group(1)) and alone.group(1) not in first:
+        if obj.kind.name == "C# Script" and alone and not re.fullmatch(r"\d+|null", alone.group(1)) and alone.group(1) not in first:
             # Body-only C# runs with the component's ports as its variables, so a name that is not a
             # port does not compile.
             obj.level, obj.message = "Error", f"The name '{alone.group(1)}' does not exist in the current context [1:5]"
@@ -492,7 +497,12 @@ class Fake:
             obj.level, obj.message = "Error", "Can not determine input code language"
             value = None
         obj.delay = float(first.get("x") or 0) if "Sleep" in obj.source else 0
-        return [{(0,): [value]} if p["name"] == "a" and value is not None else {} for p in obj.outputs]
+        said = re.findall(r'^print\("(.*)"\)$', obj.source, re.M) if obj.kind.name == "Python 3 Script" else []
+        obj.printed = "\n".join(said) or None
+        out = [{(0,): [None if value is NULL else value]} if p["name"] == "a" and value is not None else {} for p in obj.outputs]
+        if said and obj.outputs and obj.outputs[0]["name"] == "out":
+            out[0] = {(0,): [obj.printed]}
+        return out
 
     def probe_lines(self):
         """What the #52 probe script would print if diagnostics are filled in by the rebuild."""
@@ -964,10 +974,27 @@ class Fake:
 
     @edits
     def gh_canvas__group_remove(self, a):
-        g, ids = self.group(a["id"]), self.members(json.loads(a["ids"]))
+        """GroupRemove as the live host answered: a member's full GUID is taken out even when the
+        object is gone; an id that names nothing refuses the whole call."""
+        g, specs = self.group(a["id"]), json.loads(a["ids"])
+        ids, bad = [], []
+        for i, spec in enumerate(specs):
+            if spec in g["members"]:
+                ids.append(spec)
+                continue
+            try:
+                thing = self.find(spec, groups=True)
+                ids.append(thing["id"] if isinstance(thing, dict) else thing.id)
+            except Refusal as ex:
+                bad.append({"index": i, "id": spec, "error": str(ex), "code": "unknown_object", "candidates": []})
+        if bad:
+            raise Refusal(f"Nothing was changed: {len(bad)} of {len(specs)} ids did not resolve. "
+                          + " ".join(f"ids[{b['index']}] '{b['id']}': {b['error']}" for b in bad), code="unresolved_ids", unresolved=bad)
         gone = [i for i in ids if i in g["members"]]
+        absent = [i for i in gone if i not in self.objects and i not in self.groups]
         g["members"] = [m for m in g["members"] if m not in gone]
-        return {"success": True, "removedCount": len(gone), "removedIds": gone, "notMembers": [i for i in ids if i not in gone]}
+        return {"success": True, "groupId": g["id"], "removedCount": len(gone), "removedIds": gone,
+                **({"notOnCanvas": absent} if absent else {}), "notMembers": [i for i in ids if i not in gone]}
 
     @reads
     def gh_canvas__group_list(self, a):
@@ -1154,8 +1181,33 @@ class Fake:
         return [t for t in self.objects.values() if any(s == o.id for p in t.inputs for s, _ in p["sources"])]
 
     def networks(self):
-        ends = [self.ref(o) for o in self.objects.values() if any(p["sources"] for p in o.inputs) and not self.fed_by(o)]
-        return [f"{len(self.objects)} objects · ends: {', '.join(ends)}"] if ends and not self.groups else []
+        """OutlineView.NetworkText for the wired objects, as one network:
+        network · N objects · inputs: … · named: … · ends: …"""
+        wired = [o for o in self.objects.values() if any(p["sources"] for p in o.inputs) or self.fed_by(o)]
+        if not wired or self.groups:
+            return []
+
+        def ref(o):
+            label = self.label(o)
+            return f"{label} {o.kind.name}" if label == o.id[:8] else label
+
+        controls = ("Number Slider", "Boolean Toggle", "Value List", "Button")
+        inputs = [o for o in wired if not any(p["sources"] for p in o.inputs)
+                  and (o.kind.name in controls or (o.kind.name == "Panel" and o.value))]
+        ends = [o for o in wired if o not in inputs and not self.fed_by(o) and o.kind.name not in NO_OUTPUT_GRIP]
+        named = [o for o in wired if o not in inputs + ends and o.nick and not self.is_default(o)]
+        parts = [self.count(len(wired), "object")]
+        if inputs:
+            parts.append("inputs: " + ", ".join(ref(o) + (f" = {show(float(o.value))} ({show(o.low)}..{show(o.high)})"
+                                                          if o.kind.name == "Number Slider" else "") for o in inputs))
+        if named:
+            parts.append("named: " + ", ".join(ref(o) for o in named))
+        if ends:
+            stale = " stale" if not self.solver_on or self.locked else ""
+            parts.append("ends: " + ", ".join(
+                f"{ref(o)} ({sum(len(v) for v in o.trees[0].values()) if o.trees else 0}{stale})" if o.enabled else f"{ref(o)} (disabled)"
+                for o in ends))
+        return ["network · " + " · ".join(parts)]
 
     def top_groups(self):
         """The groups no other group holds: the overview prints only these."""
@@ -1406,16 +1458,26 @@ class Fake:
     def gh_inspect__outputs(self, a):
         o = self.find(a["id"])
         found = [(p["name"], t) for p, t in zip(o.outputs or o.inputs, o.trees)]
-        return {"success": True, "id": o.id, "name": o.nick, "outputs": [
-            {"name": n, "type": "Data", "count": sum(map(len, t.values())), "branches": len(t),
-             "preview": [show(i) for v in t.values() for i in v][:10], "truncated": False} for n, t in found]}
+        def entry(n, t):
+            items = [i for v in t.values() for i in v]
+            nulls = sum(i is None for i in items)
+            return {"name": n, "type": "Data", "count": len(items), **({"nulls": nulls} if nulls else {}), "branches": len(t),
+                    "preview": [show(i) for i in items if i is not None][:10], "truncated": False}
+        return {"success": True, "id": o.id, "name": o.nick, "outputs": [entry(n, t) for n, t in found]}
+
+    @reads
+    def gh_inspect__reports(self, a):
+        """A script's 'out' output, which holds what Python printed."""
+        found = [{"componentId": o.id, "componentName": o.nick, "param": "out", "report": o.printed}
+                 for o in self.objects.values() if o.is_script and getattr(o, "printed", None)]
+        return {"success": True, "count": len(found), "reports": found}
 
     @reads
     def gh_inspect__trace(self, a):
         """TraceView: depth-first, port by port, each object once, as the live host listed them."""
         direction = (a.get("direction") or "upstream").lower()
         if direction not in ("upstream", "downstream"):
-            raise Refusal(f"Invalid direction '{a['direction']}'. Use 'upstream' or 'downstream'")
+            raise Refusal(f"direction must be 'upstream' or 'downstream' (got '{a['direction']}')")
         start = self.find(a["id"])
         found, seen = [], {start.id}
 
@@ -1471,20 +1533,26 @@ class Fake:
                 try:
                     trees += self.trees_of(self.find(spec), a, limit or 20)
                 except Refusal as ex:
-                    errors.append({"target": spec, "error": re.sub("this action.*", "tree reads components and parameters", str(ex))})
+                    # As the live host listed them: one line per failed id, and no top-level error.
+                    errors.append("id: " + re.sub("this action.*", "tree reads components and parameters", str(ex)))
             solver = self.solver_text()
             return {"success": not errors, "trees": trees, **({"solver": solver} if solver else {}),
-                    **({"errors": errors, "error": errors[0]["error"]} if errors else {})}
+                    **({"errors": errors} if errors else {})}
 
     def trees_of(self, o, a, limit):
+        def port_name(p):  # as the live host printed it: "R (Result)", or "A" when the two agree
+            return p["nick"] if p["nick"] == p["name"] else f"{p['nick']} ({p['name']})"
         if o.kind.is_param:
-            found = [("parameter", o.nick, o.trees[0] if o.trees else {})]
+            self.port(o, a.get("param"))
+            found = [("parameter", f"{o.nick} ({o.kind.name})", o.trees[0] if o.trees else {})]
         elif a.get("side") == "input":
-            found = [("input", p["nick"], t) for p, t in zip(o.inputs, o.input_trees)]
+            found = [("input", port_name(p), t) for p, t in zip(o.inputs, o.input_trees)]
             if a.get("param"):
                 found = [found[self.port(o, a["param"])]]
         else:
-            found = [("output", p["nick"], t) for p, t in zip(o.outputs, o.trees or [{}] * len(o.outputs))]
+            found = [("output", port_name(p), t) for p, t in zip(o.outputs, o.trees or [{}] * len(o.outputs))]
+            if a.get("param"):
+                found = [found[self.port(o, a["param"], False)]]
         many = [(n, len(t)) for _, n, t in found if len(t) > 1]
         out = []
         for side, name, tree in found:
