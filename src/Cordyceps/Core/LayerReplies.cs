@@ -152,7 +152,6 @@ namespace Cordyceps.Core
             ? string.Join(", ", layers)
             : $"{string.Join(", ", layers.Take(BulkOutcome.MaxListedSkips))} and {layers.Count - BulkOutcome.MaxListedSkips} more";
 
-        /// <summary>The refusal of a <c>layer_delete</c> for a <see cref="WhyNotRemovable"/> reason.</summary>
         /// <summary>
         /// Whether a layer is gone after Rhino was asked to delete it. Rhino's answer alone is not
         /// enough: for a layer with layers below it, the macOS host deletes the layer and those below
@@ -162,6 +161,7 @@ namespace Cordyceps.Core
         /// <param name="deletedNow">Whether the table shows the layer as deleted after the call.</param>
         public static bool LayerIsGone(bool deleteAnswered, bool deletedNow) => deleteAnswered || deletedNow;
 
+        /// <summary>The refusal of a <c>layer_delete</c> for a <see cref="WhyNotRemovable"/> reason.</summary>
         public static string DeleteRefused(string layerName, string why) =>
             DeleteReply(NothingChanged(layerName, why), layerDeleted: false, layerName, childLayersDeleted: null,
                 objectsDeleted: 0, objectsMoved: 0, movedToLayer: null, failed: null, skipped: null, note: null);

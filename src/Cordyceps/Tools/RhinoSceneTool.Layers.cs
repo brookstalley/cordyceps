@@ -285,7 +285,11 @@ namespace Cordyceps.Tools
 
                 // What the table shows afterwards decides, not only what Delete answers: for a layer with
                 // layers below it, Rhino on macOS deletes all of them and still answers false.
-                var deleted = LayerReplies.LayerIsGone(doc.Layers.Delete(layerIndex, true), doc.Layers[layerIndex].IsDeleted);
+                var answered = doc.Layers.Delete(layerIndex, true);
+                var deleted = LayerReplies.LayerIsGone(answered, doc.Layers[layerIndex].IsDeleted);
+                // Logged so it can be told whether Windows or a later Rhino still does this.
+                if (deleted && !answered)
+                    DebugLog.Warn($"[layer_delete] Rhino answered false for '{layerName}' ({layersBelow.Count} layer(s) below it) and the layer table shows it deleted; reported as deleted.");
 
                 // On failure, report the actual reason instead of guessing.
                 string deleteError = null;
