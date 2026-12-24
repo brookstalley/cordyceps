@@ -45,12 +45,8 @@ namespace Cordyceps.Tools
             if (!OutlineRequest.TryParse(id, group, depth, out var request, out var parseError))
                 return ResponseHelpers.ErrorResponse(parseError);
 
-            // Reading the canvas needs the UI thread; answer at once if it is blocked.
-            var liveness = SolverState.Shared.Derive();
-            if (liveness.Ui == UiLiveness.Blocked)
-                return StatusEnvelope.BusyResult(liveness);
-
-            return _context.ExecuteOnUiThread(() =>
+            // Reading the canvas needs the UI thread; busy when it is held, at once or at the bound.
+            return _context.ReadOrBusy(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var docError))
                     return ResponseHelpers.ErrorResponse(docError);

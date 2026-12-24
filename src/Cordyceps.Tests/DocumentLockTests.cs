@@ -89,6 +89,32 @@ namespace Cordyceps.Tests
         }
 
         [Fact]
+        public async Task TryEnter_FailsWithinItsOwnTimeout_WhileHeld_AndSucceedsOnceExited()
+        {
+            var lk = new DocumentLock(Guard);
+            Assert.True(lk.TryEnter(TimeSpan.Zero));
+
+            // WaitAsync throws TimeoutException past the guard, so a TryEnter that never returns fails here.
+            var took = await Task.Run(() => lk.TryEnter(TimeSpan.FromMilliseconds(50))).WaitAsync(Guard);
+            Assert.False(took);
+
+            lk.Exit();
+            Assert.True(lk.TryEnter(TimeSpan.Zero));
+            lk.Exit();
+        }
+
+        [Fact]
+        public void TryEnter_WithANegativeTimeout_TriesOnceInsteadOfWaitingForever()
+        {
+            var lk = new DocumentLock(Guard);
+            Assert.True(lk.TryEnter(TimeSpan.Zero));
+            var waiter = Task.Run(() => lk.TryEnter(TimeSpan.FromMilliseconds(-5)));
+            Assert.True(waiter.Wait(Guard), "a negative timeout waited");
+            Assert.False(waiter.Result);
+            lk.Exit();
+        }
+
+        [Fact]
         public void DocumentBusyException_MessageNamesTimeoutAndRecovery()
         {
             var ex = new DocumentBusyException(TimeSpan.FromSeconds(120));

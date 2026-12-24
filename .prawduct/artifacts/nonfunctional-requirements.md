@@ -34,7 +34,7 @@ What the product guarantees is bounds, not speeds:
 | Requirement | Bound | Where it is enforced |
 |---|---|---|
 | The liveness probe answers even when Rhino is stuck | `gh_inspect(action='connection')` and `GET /health` read cached state only; never the UI thread, never the document lock | `McpServer.HandleHealthCheckAsync`, `Core/SolverState.cs` |
-| No call waits forever for the document | A call waiting for another call's document work fails after **120 s** with a busy error | `Core/GrasshopperContext.cs` (`DOCUMENT_LOCK_TIMEOUT_SECONDS`) |
+| No call waits forever for the UI thread | A call whose work has not started after **30 s**, the wait for the document lock included, fails with a busy error and its work never runs; work that has started is waited for until it ends | `Core/BoundedUiInvoker.cs` (`DefaultStartBound`) |
 | A solve wait is bounded and caller-chosen | `timeout` 1–300 s, default **30 s**; past it the reply is `over_budget` and the solve keeps running | `Core/SolvePolicy.cs` |
 | Waiting for a solve does not block other calls | The wait holds no lock; it polls every 25 ms off the UI thread | `Core/SolveWait.cs` |
 | Edits do not run the solver inline | An edit schedules one solve and returns; `NewSolution` is never called | `Core/SolveCoordinator.cs` |

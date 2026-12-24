@@ -51,6 +51,21 @@ document modified, so closing Rhino during one leaves the saved file as it was.
 It is also the only way a tool gets the focused document or the canvas: `TryGetActiveDocument` and
 `TryGetActiveCanvas` first ask the document pin (`Core/DocumentPin.cs`, set by `gh_document target`),
 and `DocumentGateGuardTests` fails on a direct read.
+`ExecuteOnUiThread` hands the work to host-free `Core/BoundedUiInvoker.cs`, under the document lock
+(`Core/DocumentLock.cs`). A call waits at most 30 s (`BoundedUiInvoker.DefaultStartBound`), the wait for
+the lock included, for Rhino to start its work, and without limit for started work to end. The work's
+wrapper and the giving-up caller each try one compare-and-exchange, so a call either did its work or
+failed with `DocumentBusyException` having done nothing, and a callback Rhino runs after the caller
+gave up does nothing. Rhino can drop a queued callback (`InvokeHelper` runs its queue in one `try`), so
+without the bound a dropped one would hang its call and every call behind it. The post is made with
+`RhinoApp.InvokeOnUiThread` by one background loop, never by the request thread, because on macOS it does
+not return until the main thread has run it; the request thread waits on the item's own signal. The
+refusal's reason and wording (`solving`, `own_work`, `dialog`, `not_run`, `refused`) come from the cached
+status in `Core/UiWaitRefusal.cs`, and `outline`, `tree` and `status` answer it with the same busy
+reply they give at once when the UI thread is already held (`GrasshopperContext.ReadOrBusy`). The
+"UI work in flight" count that the liveness inference reads is raised only while the work runs, on the
+UI thread, so a call waiting its turn behind a dialog does not hide the dialog, and a cancelled call
+never raised it.
 
 **Core/Edits/** - The edit layer: every Cordyceps call that changes a Grasshopper document's canvas
 content runs as one `EditTransaction`, so it is one Grasshopper undo step a human can Ctrl+Z, and a call that

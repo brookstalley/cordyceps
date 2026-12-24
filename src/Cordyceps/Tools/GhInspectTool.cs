@@ -231,16 +231,10 @@ namespace Cordyceps.Tools
 
         private string ActionStatus(string category)
         {
-            // Enumerating component status needs the UI thread. If that thread is not responding,
-            // marshaling would hang until the document lock's timeout (or, behind a modal dialog,
-            // until a human intervenes) — the unbounded silence this feature exists to remove.
-            // Answer immediately with the reason instead. Checked BEFORE marshaling, from cached
-            // state only.
-            var liveness = SolverState.Shared.Derive();
-            if (liveness.Ui == UiLiveness.Blocked)
-                return StatusEnvelope.BusyResult(liveness);
-
-            return _context.ExecuteOnUiThread(() =>
+            // Enumerating component status needs the UI thread. When the cached status already says
+            // it is held, the answer is busy at once; a call that waits and finds it held at the
+            // bound answers the same.
+            return _context.ReadOrBusy(() =>
             {
                 if (!ToolHelpers.TryGetActiveDocument(_context, out var doc, out var error))
                     return ResponseHelpers.ErrorResponse(error);
