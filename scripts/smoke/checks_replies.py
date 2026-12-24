@@ -5,6 +5,7 @@ code. Where the host and a queue step disagree and the product is at fault, the 
 the step says with ctx.differs, so the run lists it as a known product difference.
 """
 
+import os
 import time
 import uuid
 
@@ -771,3 +772,117 @@ def batch_both_ends(ctx):
     one = ctx.wire("connect", sourceId="nobody", targetId=ctx.n("M"), targetParam="Zed")
     ctx.refused(one, "Source: No object named 'nobody'.", what="gh_wire connect with both ends wrong")
     ctx.expect(one.get("argument") == "sourceId" and "Target" not in one.error, f"gh_wire connect: {one.raw[:300]}")
+
+
+# ---- a call uses every argument it is given, or is refused (VRF-046) ----
+
+@check("save-unused", "save refuses a timeout it would not use, and without it writes a copy", ["046.1"], needs=["empty"])
+def save_unused(ctx):
+    # Only on a canvas that started empty: a run never saves someone's work, even as a copy.
+    path = os.path.join(ctx.run.workdir, f"{ctx.n('save')}.gh")
+    before = ctx.ok(ctx.doc("info"), "info")
+    timed = ctx.doc("save", path=path, timeout=5)
+    ctx.refused(timed, "'save' has no argument 'timeout'. It takes path. Nothing was run.", what="save with a timeout")
+    ctx.expect((timed.get("code"), timed.get("unused")) == ("unused_argument", ["timeout"]), f"save: {timed.raw[:300]}")
+    ctx.expect(not os.path.exists(path), "the refused save wrote the file")
+    try:
+        ctx.ok(ctx.doc("save", path=path), "save")
+        ctx.expect(os.path.exists(path), "save wrote no file")
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+    after = ctx.ok(ctx.doc("info"), "info")
+    ctx.expect((after.get("filePath"), after.get("displayName")) == (before.get("filePath"), before.get("displayName")),
+               f"save changed the document's own file: {after.get('filePath')!r}")
+
+
+@check("unused-arguments", "an argument a call would not use is refused, and nothing is done",
+       ["046.2", "046.3", "046.4", "046.7", "046.9"])
+def unused_arguments(ctx):
+    ctx.at("046.2")
+    panel = ctx.add("Panel")
+    delete = (ctx.canvas("help").get("actions") or {}).get("delete") or {}  # help has no success field
+    ctx.expect(delete.get("conditions") == ["id: not used when 'ids' is given"], f"delete's help: {delete}")
+
+    ctx.at("046.3")
+    both = ctx.canvas("delete", id=panel, ids=[panel])
+    ctx.refused(both, "'id' is not used when 'ids' is given. Nothing was run.", what="delete with id and ids")
+    ctx.expect((both.get("code"), both.get("unused")) == ("unused_argument", ["id"]), f"delete: {both.raw[:300]}")
+    ctx.expect(panel in {o["id"] for o in ctx.objects()}, "the refused delete removed the panel")
+
+    ctx.at("046.4")
+    count = len(ctx.objects())
+    valued = ctx.canvas("add", type="Panel", x=0, y=100, value="hi")
+    ctx.refused(valued, "'value' is not used when adding 'Panel'; add takes min, max, value, decimals for a Number Slider only.",
+                what="add a panel with a value")
+    ctx.expect((valued.get("code"), valued.get("unused")) == ("unused_argument", ["value"]), f"add: {valued.raw[:300]}")
+    ctx.expect(len(ctx.objects()) == count, "the refused add made a panel")
+    slider = ctx.add("Number Slider", "S", min=0, max=10, value=4)
+    ctx.expect(ctx.canvas("get", id=slider).get("value") == 4, "the slider does not hold 4")
+
+    ctx.at("046.7")
+    count = len(ctx.objects())
+    step = ctx.canvas("batch", steps=[{"action": "add", "type": "Panel", "x": 0, "y": 0, "min": 1}])
+    ctx.refused(step, "Nothing was changed: 1 of 1 step(s) cannot be done (failed).", what="a batch step with min on a panel")
+    ctx.expect([(f["step"], f.get("argument"), f.get("code"), f.get("unused")) for f in step.get("failed") or []]
+               == [(0, "min", "unused_argument", ["min"])], f"the batch: {step.raw[:400]}")
+    ctx.expect(len(ctx.objects()) == count, "the refused batch added something")
+
+    ctx.at("046.9")
+    values = ctx.add("Value List", "V")
+    held = (ctx.canvas("config", id=slider).raw, ctx.canvas("get", id=values).raw)
+    items = ctx.canvas("config", id=slider, items=[{"name": "A", "value": "1"}])
+    ctx.refused(items, "'items' is not used on a slider; it configures a value list.", what="config items on a slider")
+    low = ctx.canvas("config", id=values, min=0)
+    ctx.refused(low, "'min' is not used on a value list; config takes them for a slider.", what="config min on a value list")
+    ctx.expect((items.get("unused"), low.get("unused")) == (["items"], ["min"]) and items.get("code") == low.get("code") == "unused_argument",
+               f"config: {items.raw[:200]} / {low.raw[:200]}")
+    ctx.expect((ctx.canvas("config", id=slider).raw, ctx.canvas("get", id=values).raw) == held, "a refused config changed one")
+
+
+@check("positions", "a group has no position, and a position beyond the canvas is refused", ["046.5", "046.6"])
+def positions(ctx):
+    ctx.at("046.5")
+    panel = ctx.add("Panel")  # no nickname, as the entry's panel
+    group = ctx.ok(ctx.canvas("group_create", name=ctx.n("G"), ids=[panel]), "group_create")["id"]
+    start = ctx.ok(ctx.canvas("info", id=panel), "info")
+    x, y = start["x"], start["y"]
+    moved = ctx.canvas("move", id=group, x=500, y=500)
+    ctx.refused(moved, what="move a group")
+    entry = (moved.get("results") or [{}])[0]
+    ctx.expect(entry.get("code") == "wrong_kind" and "Move the members with gh_canvas(action='group_move'" in entry.get("error", ""),
+               f"move a group: {moved.raw[:400]}")
+    ctx.expect(x_of(ctx, panel) == x, "the refused move moved the panel")
+    ctx.ok(ctx.canvas("group_move", id=group, dx=50, dy=0), "group_move")
+    ctx.expect(x_of(ctx, panel) == x + 50, "group_move did not move the panel 50 to the right")
+
+    ctx.at("046.6")
+    view = ctx.ok(ctx.canvas("view"), "view")
+    far = ctx.canvas("move", id=panel, x=1e39, y=0)
+    ctx.refused(far, "'x' is 1E+39, which is beyond what the canvas can hold (3.4E+38 either way)", what="move to x=1e39")
+    off = ctx.canvas("view", centerX=1e39)
+    ctx.refused(off, "'centerX' is 1E+39, which is beyond what the canvas can hold (3.4E+38 either way)", what="view centerX=1e39")
+    ctx.expect(x_of(ctx, panel) == x + 50, "the refused move moved the panel")
+    now = ctx.ok(ctx.canvas("view"), "view")
+    ctx.expect((now["centerX"], now["centerY"], now["zoom"]) == (view["centerX"], view["centerY"], view["zoom"]), "the refused view moved it")
+    try:
+        first = ctx.canvas("group_move", id=group, dx=3e38, dy=0)
+        ctx.note(f"the first group_move by 3e38 {'succeeded' if first.ok else 'was refused: ' + first.error}")
+        second = ctx.canvas("group_move", id=group, dx=3e38, dy=0)
+        ctx.refused(second, "off the canvas: its 'x' is 6E+38, which is beyond what the canvas can hold (3.4E+38 either way). Nothing was moved.",
+                    what="a second group_move by 3e38")
+        ctx.differs(panel[:8] in second.error, f"the refusal names the panel only by its nickname, which is empty: {second.error!r}",
+                    "the second is refused naming the panel")
+    finally:
+        ctx.ok(ctx.canvas("move", id=panel, x=x, y=y), "move the panel back")
+
+
+@check("zoomable-index", "zoomable refuses a negative index and adds at the end without one", ["046.8"])
+def zoomable_index(ctx):
+    merge = ctx.add("Merge")
+    before = [p["name"] for p in ctx.ports(merge)]
+    ctx.refused(ctx.canvas("zoomable", id=merge, side="input", operation="add", index=-3),
+                "'index' must be 0 or more; got -3. Leave it out for the last position.", what="zoomable index=-3")
+    ctx.expect([p["name"] for p in ctx.ports(merge)] == before == ["Data 1", "Data 2"], "the refused zoomable changed the inputs")
+    added = ctx.ok(ctx.canvas("zoomable", id=merge, side="input", operation="add"), "zoomable add")
+    ctx.expect((added.get("index"), added.get("parameterName"), added.get("newCount")) == (2, "Data 3", 3), f"zoomable: {added.raw[:300]}")

@@ -53,6 +53,28 @@ def read_takes():
     return takes
 
 
+def read_given_rules():
+    """{(tool, action): [(trigger, names)]} from each ActionInfo's UnusedWhen.Given rules: names that
+    are not used when trigger is given."""
+    rules = {}
+    for path in sorted(TOOLS.glob("*.cs")):
+        tool = re.sub(r"(?<!^)(?=[A-Z])", "_", path.name.split(".")[0].removesuffix("Tool")).lower()
+        parts = re.split(r'\["(\w+)"\]\s*=\s*new ActionInfo', path.read_text(encoding="utf-8"))
+        for action, block in zip(parts[1::2], parts[2::2]):
+            block = block.split("new ActionInfo")[0]
+            for given in re.findall(r'UnusedWhen\.Given\(([^)]*)\)', block):
+                trigger, *names = re.findall(r'"(\w+)"', given)
+                rules.setdefault((tool, action), []).append((trigger, names))
+    return rules
+
+
+def beyond(name, value):
+    """CanvasPosition.Refusal, as the live host worded it, or None: the canvas holds a float."""
+    if abs(float(value)) > 3.4e38:
+        return f"'{name}' is {float(value):G}, which is beyond what the canvas can hold (3.4E+38 either way)"
+    return None
+
+
 def taken(required, optional):
     """What ActionArguments.Taken prints: `type, x, y, and optionally nickname`."""
     if not required:
@@ -305,7 +327,7 @@ class Fake:
 
     def __init__(self, faults=(), pace=0.05):
         self.faults, self.pace = set(faults), pace
-        self.contract, self.takes = read_contract(), read_takes()
+        self.contract, self.takes, self.given_rules = read_contract(), read_takes(), read_given_rules()
         self.bridge = str(uuid.uuid4())  # the Cordyceps component's own id: no tool lists it or acts on it
         self.ui = threading.RLock()
         self.document = {"id": str(uuid.uuid4()), "name": "Untitled"}
@@ -354,6 +376,11 @@ class Fake:
             if extra:
                 return {**unused(extra, f"'{action}' has no argument{'s' if len(extra) > 1 else ''} {quoted(extra)}. "
                                         f"It takes {taken(required, optional)}. Nothing was run."), "required": required}
+            for trigger, names in self.given_rules.get((tool, action), []):
+                both = [n for n in names if a.get(trigger) not in (None, "") and a.get(n) not in (None, "")]
+                if both:
+                    return {**unused(both, f"{quoted(both)} {'is' if len(both) == 1 else 'are'} not used when '{trigger}' is given. "
+                                           "Nothing was run."), "required": required, "optional": optional}
         method = getattr(self, f"{tool}__{action}", None)
         if method is None:
             raise LookupError(f"the fake does not implement {tool} {action}")
@@ -835,6 +862,27 @@ class Fake:
         # A group keeps listing a member that was deleted, as Grasshopper's does.
         return {**reply, "deletedIds": gone, "deleted": gone[0] if gone else None}
 
+    def gh_canvas__help(self, a):
+        """UnifiedToolHelpers' help, from the same ActionInfo tables; it has no success field."""
+        actions = {}
+        for (tool, action), (required, optional) in self.takes.items():
+            if tool != "gh_canvas":
+                continue
+            rules = [f"{', '.join(names)}: not used when '{trigger}' is given" for trigger, names in self.given_rules.get((tool, action), [])]
+            actions[action] = {"description": action, **({"required": required} if required else {}),
+                               **({"optional": optional} if optional else {}), **({"conditions": rules} if rules else {})}
+        return {"tool": "gh_canvas", "description": "Component operations on the Grasshopper canvas", "actions": actions}
+
+    @reads
+    def gh_canvas__view(self, a):
+        """The canvas view; centerX, centerY and zoom move it, and a coordinate beyond a float is refused."""
+        for name in ("centerX", "centerY"):
+            if a.get(name) is not None and beyond(name, a[name]):
+                raise Refusal(beyond(name, a[name]))
+        view = self.view = getattr(self, "view", {"centerX": 745.0, "centerY": 311.5, "zoom": 1.0})
+        view.update({k: float(a[k]) for k in ("centerX", "centerY", "zoom") if a.get(k) is not None})
+        return {"success": True, **view}
+
     BATCH_STEPS = ("add", "set", "connect", "move", "group_create")
 
     def gh_canvas__batch(self, a):
@@ -878,6 +926,9 @@ class Fake:
                     if action == "add":
                         args = {k: v for k, v in step.items() if k not in ("action", "ref")}
                         reply = Fake.gh_canvas__add.__wrapped__(self, args)
+                        if reply.get("success") is False:
+                            fail(i, step, reply["error"], reply["unused"][0], code=reply["code"], unused=reply["unused"])
+                            continue
                     elif action == "set":
                         reply = Fake.gh_canvas__set.__wrapped__(self, {**step, "id": named(step["id"])})
                     elif action == "move":
@@ -960,6 +1011,11 @@ class Fake:
                 if thing.id in seen:
                     raise Refusal(f"same object as entry {seen[thing.id]}: give one position per object")
                 seen[thing.id] = i
+                far = beyond("x", m["x"]) or beyond("y", m["y"])
+                if far and len(moves) == 1:
+                    return {"success": False, "error": far}  # as the live host refused one move: flat, no results
+                if far:
+                    raise Refusal(far)
                 thing.x, thing.y = m["x"], m["y"]
                 results.append({"success": True, "id": thing.id, "x": m["x"], "y": m["y"]})
             except Refusal as ex:
@@ -1028,6 +1084,14 @@ class Fake:
     @edits
     def gh_canvas__config(self, a):
         o = self.find(a["id"])
+        if o.kind.name == "Number Slider" and a.get("items") not in (None, ""):
+            return unused(["items"], "'items' is not used on a slider; it configures a value list. A slider takes min, max, value, "
+                                     "decimals. Nothing was changed.")
+        slider_only = [k for k in ("min", "max", "value", "decimals") if a.get(k) not in (None, "")]
+        if o.kind.name == "Value List" and slider_only:
+            return unused(slider_only, f"{quoted(slider_only)} {'is' if len(slider_only) == 1 else 'are'} not used on a value list; "
+                                       "config takes them for a slider. A value list takes items, and action='set' chooses one of "
+                                       "them. Nothing was changed.")
         if o.kind.name == "Number Slider":
             return self.configure_slider(o, a)
         items = json.loads(a["items"])
@@ -1071,6 +1135,8 @@ class Fake:
     @edits
     def gh_canvas__zoomable(self, a):
         operation, index = a["operation"], a.get("index", -1)
+        if a.get("index") is not None and int(a["index"]) < 0:
+            raise Refusal(f"'index' must be 0 or more; got {a['index']}. Leave it out for the last position.")
         o = self.find(a["id"])
         if o.kind.name not in VARIABLE:
             raise Refusal("Component does not support variable parameters")
@@ -1218,6 +1284,12 @@ class Fake:
                 else:
                     absent.append({"id": m, "error": "No longer on the canvas, though the group still lists it"})
         walk(g)
+        for m in movable:
+            o = self.objects[m]
+            far = beyond("x", o.x + float(a["dx"])) or beyond("y", o.y + float(a["dy"]))
+            if far:
+                # GroupMove.OffsetRefusal names the member by its nickname, as the live host printed it.
+                raise Refusal(f"The offset would take '{o.nick}' off the canvas: its {far}. Nothing was moved.")
         for m in movable:
             self.objects[m].x += a["dx"]
             self.objects[m].y += a["dy"]
@@ -1557,6 +1629,13 @@ class Fake:
         return {"success": True, "componentId": o.id, "clearedCount": cleared}
 
     # ---- gh_document ----
+
+    @reads
+    def gh_document__save(self, a):
+        """A copy at path, as the live host wrote one: the document keeps its own file and name."""
+        with open(a["path"], "wb") as file:
+            file.write(b"fake definition")
+        return {"success": True, "path": a["path"], "format": "binary"}
 
     @reads
     def gh_document__info(self, a):
