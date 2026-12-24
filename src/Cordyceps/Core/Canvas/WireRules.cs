@@ -157,7 +157,7 @@ namespace Cordyceps.Core.Canvas
                 : $"This wire closes a loop: {Circle(names)}";
             return what +
                    (usesAcceptedWires ? " (part of it is wired by earlier entries of this call)" : "") +
-                   ". Grasshopper reports an object that depends on itself as a cyclical data stream error when it solves. " +
+                   ". Grasshopper fails an object that depends on itself when it solves, with a recursive or cyclical data stream error. " +
                    (names.Count == 1 ? "Wire from a different object" : "Wire from an object that is not downstream of the target, or disconnect a wire of the loop first") +
                    (offerAllowLoop ? ". If you want the loop, gh_wire(action='connect') makes it with allowLoop=true" : "");
         }

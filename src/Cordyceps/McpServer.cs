@@ -726,7 +726,8 @@ Key points:
   0 or its own name or nickname; gh_wire, gh_canvas modifier and gh_inspect tree refuse any other
 - gh_wire connect refuses a wire that would make an object depend on itself, naming the loop. For a feedback
   component that needs one, connect again with allowLoop=true: the wire is made and the reply's loop names
-  it; Grasshopper then reports 'Cyclical data stream detected' on it unless a component in the loop is built for one
+  it; Grasshopper then reports 'Recursive data stream found' (on a component) or 'Cyclical data stream detected'
+  (on a parameter) in it unless a component in the loop is built for one
 - bake tries every item and lists the ones it did not bake in skipped ({output, index, type, reason});
   success=false only when it baked none. A layer path no layer has is created, one layer per missing
   'Parent::Child' segment, and only when the outputs hold geometry; layers it made that received nothing are removed
