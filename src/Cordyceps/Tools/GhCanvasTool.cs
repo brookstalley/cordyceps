@@ -109,7 +109,8 @@ namespace Cordyceps.Tools
                         "Use id/x/y for single, 'moves' JSON array for bulk",
                         "A group is refused (code wrong_kind): it has no position of its own. action='group_move' moves its members by an offset",
                         "Each id may be a GUID, an 8+ hex GUID prefix, or a unique nickname; every entry is resolved before anything moves, and failures are per-entry",
-                        "The entries that move are one undo step. An object already at its target is reported as moved but records nothing; an object with no canvas attributes fails its entry. A call that moves nothing returns no undo"
+                        "The entries that move are one undo step. An object already at its target is reported as moved but records nothing; an object with no canvas attributes fails its entry. A call that moves nothing returns no undo",
+                        "One object that moves answers with its own {success, id, x, y}. A call that fails for one object (id/x/y, or a single entry in moves) has error, and code when a name was refused, at the top of the reply, as delete has; the same fields are in results[0], and total, succeeded and failed are there too. Several entries answer with one result each"
                     }
                 },
                 ["rename"] = new ActionInfo
@@ -193,7 +194,13 @@ namespace Cordyceps.Tools
                     Required = new[] { "id" },
                     Optional = new[] { "layer", "name" },
                     Example = "action='bake', id='abc-123', layer='Baked'",
-                    Tips = new[] { "Creates permanent Rhino objects from component output", "Specify layer to organize baked geometry; it is created if it does not exist. Without it, objects go on the document's current layer. The reply's layer is the full path of the one used", "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake" }
+                    Tips = new[] {
+                        "Creates permanent Rhino objects from component output",
+                        "Specify layer to organize baked geometry; it is created if it does not exist. Without it, objects go on the document's current layer. The reply's layer is the full path of the one used",
+                        "All baked objects land in one undo record — a single Ctrl-Z in Rhino removes the whole bake",
+                        "Every item of every output is tried. The reply has bakedCount, objectIds and itemCount (how many items the outputs held); an item that was not baked is listed in skipped as {output, index, type, reason} (index is its 0-based position among that output's items, nulls not counted), and note counts them. At most 50 are listed",
+                        "success is false, with an error, when the outputs held items and none was baked: they are not geometry (numbers, text, vectors), the geometry is not valid, or Rhino refused to add it. If some were baked, success is true: read skipped to see what was left out. An empty component bakes nothing and succeeds with itemCount 0 and a note"
+                    }
                 },
                 ["zoom"] = new ActionInfo
                 {
@@ -269,6 +276,7 @@ namespace Cordyceps.Tools
                     Example = "action='preview', id='abc', enabled=false",
                     Tips = new[] {
                         "Returns per-id results with changedCount/failedCount; unresolvable ids or components without preview support are per-id failures and overall success is false",
+                        "One id that fails answers with its own error, and code when a name was refused, at the top of the reply (the same fields are in results[0]); with several ids error counts the failures",
                         "enabled accepts true/false, 1/0, yes/no (case-insensitive); anything else is a validation error",
                         "The ids that change are one undo step. An id already in the requested state counts in changedCount but records nothing"
                     }
@@ -283,6 +291,7 @@ namespace Cordyceps.Tools
                     Example = "action='enable', id='abc', enabled=false",
                     Tips = new[] {
                         "Returns per-id results with changedCount/failedCount; unresolvable ids or components that can't be locked are per-id failures and overall success is false",
+                        "One id that fails answers with its own error, and code when a name was refused, at the top of the reply (the same fields are in results[0]); with several ids error counts the failures",
                         "enabled accepts true/false, 1/0, yes/no (case-insensitive); anything else is a validation error",
                         "The ids that change are one undo step. An id already in the requested state counts in changedCount but records nothing"
                     }
@@ -404,7 +413,7 @@ namespace Cordyceps.Tools
                 LookupError.HelpNote + " With several ids they are on each failed entry; a list that must resolve whole answers code 'unresolved_ids' with 'unresolved' [{index, id, error, code, candidates}]",
                 "Undo: every call that changes the canvas is one Grasshopper undo step, so a human's Ctrl+Z reverts the whole call. The reply's undo field names the step ('Cordyceps: gh_canvas <action>') and is absent when nothing changed. bake is a Rhino undo record instead; zoom and view change only the view. Agents restore state with gh_document snapshot/revert",
                 "A call that fails partway rolls back: success=false, error, rolledBack=true, and the canvas is as it was. rolledBack=false with rollbackFailures means some changes could not be undone: check the canvas, because Ctrl+Z does not cover that call",
-                "Per-id actions (delete, move, preview, enable): an id refused at validation is reported in results and never touched, and the rest are one undo step. An unexpected failure while applying rolls the whole call back instead",
+                "Per-id actions (delete, move, preview, enable): an id refused at validation is reported in results and never touched, and the rest are one undo step. An unexpected failure while applying rolls the whole call back instead. A call that names one object and fails has its error, and code when a name was refused, at the top of the reply as well as in results[0]",
                 "A success can carry warning: the edit was made, but a step after it (restoring the solver, scheduling the solve) failed. Check gh_document(action='info'), then gh_document(action='recompute'). solve appears only when the solve the edit asked for was refused (solver_disabled while you have the solver off is expected); it never fails the edit. See gh://docs/common-errors"
             }
         };
@@ -849,14 +858,7 @@ namespace Cordyceps.Tools
                     return (entry.X, entry.Y, null);
                 });
 
-                string Reply()
-                {
-                    // A single move that worked replies with its one result, unwrapped.
-                    if (entries.Count == 1 && report.Succeeded == 1)
-                        return JsonConvert.SerializeObject(report.Results[0]);
-
-                    return JsonConvert.SerializeObject(new { success = report.Failed == 0, total = entries.Count, succeeded = report.Succeeded, failed = report.Failed, results = report.Results });
-                }
+                string Reply() => IdBatch.MoveReply(report);
 
                 // An object already at its position is reported as moved but records nothing, so a
                 // call that moves nothing pushes no undo step.
@@ -1094,67 +1096,90 @@ namespace Cordyceps.Tools
                     }
                 }
 
-                var bakedIds = new List<string>();
+                var outcome = new BakeOutcome();
                 var attr = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layerIndex };
                 if (!string.IsNullOrEmpty(name)) attr.Name = name;
 
                 foreach (var output in ghComp.Params.Output)
                 {
+                    int index = 0;
                     foreach (var item in output.VolatileData.AllData(true))
                     {
-                        Guid objId = Guid.Empty;
-
-                        // Handle specific geometry types that need conversion
-                        if (item is Grasshopper.Kernel.Types.GH_Circle ghCircle && ghCircle.Value.IsValid)
-                        {
-                            objId = rhinoDoc.Objects.AddCircle(ghCircle.Value, attr);
-                        }
-                        else if (item is Grasshopper.Kernel.Types.GH_Arc ghArc && ghArc.Value.IsValid)
-                        {
-                            objId = rhinoDoc.Objects.AddArc(ghArc.Value, attr);
-                        }
-                        else if (item is Grasshopper.Kernel.Types.GH_Line ghLine && ghLine.Value.IsValid)
-                        {
-                            objId = rhinoDoc.Objects.AddLine(ghLine.Value, attr);
-                        }
-                        else if (item is Grasshopper.Kernel.Types.GH_Point ghPoint && ghPoint.Value.IsValid)
-                        {
-                            objId = rhinoDoc.Objects.AddPoint(ghPoint.Value, attr);
-                        }
-                        else if (item is Grasshopper.Kernel.Types.GH_Rectangle ghRect && ghRect.Value.IsValid)
-                        {
-                            objId = rhinoDoc.Objects.AddPolyline(ghRect.Value.ToPolyline(), attr);
-                        }
-                        else if (item is Grasshopper.Kernel.Types.GH_Box ghBox && ghBox.Value.IsValid)
-                        {
-                            var brep = ghBox.Value.ToBrep();
-                            if (brep != null)
-                                objId = rhinoDoc.Objects.AddBrep(brep, attr);
-                        }
-                        else if (item is Grasshopper.Kernel.Types.IGH_GeometricGoo geoGoo)
-                        {
-                            // Try to cast to GeometryBase for other types
-                            if (geoGoo.CastTo(out Rhino.Geometry.GeometryBase castGeo) && castGeo != null)
-                            {
-                                objId = rhinoDoc.Objects.Add(castGeo, attr);
-                            }
-                        }
-
-                        if (objId != Guid.Empty)
-                            bakedIds.Add(objId.ToString());
+                        var step = BakeItem(rhinoDoc, item, attr, out var objId, out var whyInvalid);
+                        outcome.Record(output.NickName, index++, item?.TypeName ?? item?.GetType().Name,
+                            step, objId == Guid.Empty ? null : objId.ToString(), whyInvalid);
                     }
                 }
 
                 rhinoDoc.Views.Redraw();
 
-                return JsonConvert.SerializeObject(new
-                {
-                    success = true,
-                    bakedCount = bakedIds.Count,
-                    layer = rhinoDoc.Layers[layerIndex].FullPath,
-                    objectIds = bakedIds
-                });
+                return outcome.Reply(rhinoDoc.Layers[layerIndex].FullPath);
             }));
+        }
+
+        /// <summary>
+        /// Add one item of a component's output to the Rhino document and say what became of it. The
+        /// types Rhino adds by a call of their own come first; any other geometric item is cast to
+        /// Rhino geometry. An item that is not valid falls to that cast too, which can still add it.
+        /// </summary>
+        private static BakeStep BakeItem(Rhino.RhinoDoc rhinoDoc, Grasshopper.Kernel.Types.IGH_Goo item, Rhino.DocObjects.ObjectAttributes attr,
+            out Guid objId, out string whyInvalid)
+        {
+            objId = Guid.Empty;
+            whyInvalid = null;
+            bool convertible = true;
+            bool matchedType = true;
+
+            if (item is Grasshopper.Kernel.Types.GH_Circle ghCircle && ghCircle.Value.IsValid)
+            {
+                objId = rhinoDoc.Objects.AddCircle(ghCircle.Value, attr);
+            }
+            else if (item is Grasshopper.Kernel.Types.GH_Arc ghArc && ghArc.Value.IsValid)
+            {
+                objId = rhinoDoc.Objects.AddArc(ghArc.Value, attr);
+            }
+            else if (item is Grasshopper.Kernel.Types.GH_Line ghLine && ghLine.Value.IsValid)
+            {
+                objId = rhinoDoc.Objects.AddLine(ghLine.Value, attr);
+            }
+            else if (item is Grasshopper.Kernel.Types.GH_Point ghPoint && ghPoint.Value.IsValid)
+            {
+                objId = rhinoDoc.Objects.AddPoint(ghPoint.Value, attr);
+            }
+            else if (item is Grasshopper.Kernel.Types.GH_Rectangle ghRect && ghRect.Value.IsValid)
+            {
+                objId = rhinoDoc.Objects.AddPolyline(ghRect.Value.ToPolyline(), attr);
+            }
+            else if (item is Grasshopper.Kernel.Types.GH_Box ghBox && ghBox.Value.IsValid)
+            {
+                var brep = ghBox.Value.ToBrep();
+                if (brep != null)
+                    objId = rhinoDoc.Objects.AddBrep(brep, attr);
+                else
+                    convertible = false;
+            }
+            else if (item is Grasshopper.Kernel.Types.IGH_GeometricGoo geoGoo)
+            {
+                matchedType = false;
+                if (geoGoo.CastTo(out Rhino.Geometry.GeometryBase castGeo) && castGeo != null)
+                    objId = rhinoDoc.Objects.Add(castGeo, attr);
+                else
+                    convertible = false;
+            }
+            else
+            {
+                matchedType = false;
+            }
+
+            // A type with a call of its own is geometry whatever else it derives from.
+            bool isGeometry = matchedType || item is Grasshopper.Kernel.Types.IGH_GeometricGoo;
+            bool valid = item != null && item.IsValid;
+            if (!valid && isGeometry)
+            {
+                string why = item.IsValidWhyNot;
+                whyInvalid = string.IsNullOrWhiteSpace(why) ? null : why;
+            }
+            return BakeOutcome.Classify(isGeometry, valid, convertible, objId != Guid.Empty);
         }
 
         private string ActionZoom(string id, int padding)

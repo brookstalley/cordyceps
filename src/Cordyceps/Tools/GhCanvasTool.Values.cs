@@ -247,15 +247,7 @@ namespace Cordyceps.Tools
 
                     Grasshopper.Instances.ActiveCanvas?.Invalidate();
 
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = report.Failed == 0,
-                        previewEnabled = enabled,
-                        changedCount = report.Applied.Count,
-                        failedCount = report.Failed,
-                        results = report.Results,
-                        error = report.Failed > 0 ? $"{report.Failed} of {idList.Count} id(s) failed — see results" : null
-                    });
+                    return IdBatch.ToggleReply(report, "previewEnabled", enabled);
                 });
             });
         }
@@ -295,15 +287,7 @@ namespace Cordyceps.Tools
                         return null;
                     });
 
-                    return JsonConvert.SerializeObject(new
-                    {
-                        success = report.Failed == 0,
-                        enabled,
-                        changedCount = report.Applied.Count,
-                        failedCount = report.Failed,
-                        results = report.Results,
-                        error = report.Failed > 0 ? $"{report.Failed} of {idList.Count} id(s) failed — see results" : null
-                    });
+                    return IdBatch.ToggleReply(report, "enabled", enabled);
                 });
             });
         }
