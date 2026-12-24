@@ -95,7 +95,7 @@ reader to keep it (`keepUnreadable`), and its exception goes to the log. The lis
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
 case-sensitive nickname; group names in the Groups scope; inside a batch, a ref too). It also decides the `code` and
 `candidates` of a refusal, which `LookupError.cs` carries to the reply. `WireRules.cs` decides whether a wire
-would close a loop or end at a missing plugin's placeholder, and in what order its two ends are judged; `Core/WirePlanner.cs` is its Grasshopper
+would close a loop or end at a missing plugin's placeholder, and in what order its two ends are judged, and `WireLoopPolicy` there whether a loop is made when `connect` is given `allowLoop`; `Core/WirePlanner.cs` is its Grasshopper
 side and the one judgement of a wire, for `gh_wire` `connect` and `validate` and a batch's `connect`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and
 `reports` show of a port's values; `DataTreeReader.cs` is the Grasshopper side of both.
@@ -165,6 +165,12 @@ Rhino tools:
   visibility
 - **RhinoRenderTool** (`rhino_render`) - Display modes, camera and named views, render settings,
   materials, environments, lights, ground plane, sun and skylight
+
+Rhino layer, material and environment names resolve in host-free `Core/RhinoNames.cs`, through
+`RhinoSceneTool.FindLayer` and `RhinoRenderTool.FindRenderMaterial` / `FindEnvironment`: change name
+resolution there, not at a call site. The arguments of `sun`, `settings`, `ground` and `skylight` are
+read and checked in host-free `Core/RenderSettingsInputs.cs` before anything is written, and `bake`'s
+reply is decided in `Core/BakeOutcome.cs`.
 
 ## The user-facing documentation system
 

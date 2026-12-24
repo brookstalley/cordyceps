@@ -17,14 +17,14 @@ that consumers depend on, so they get the most care below.
 ## Direction
 
 The norm below binds this model; the owner ratified it on 2026-12-23 (`.prawduct/owner-rulings.md`).
-Its case clause and its split status are the agent's wording, written after the boundary review
+Its case clause and its status line are the agent's wording, written after the boundary review
 held the first wording against the code; the rule the owner ratified, exact or refused and never a
 guess, extended to Rhino layer and material names, is unchanged.
 The rest of this file describes the model as it is.
 
 - **A name given for an object, group, port, component type, Rhino layer or Rhino material resolves to exactly one thing or the call refuses it, listing what it could have meant; it never resolves by a partial or fuzzy match, and it never picks one of several. Whether case counts is fixed per kind of name: an object or group nickname matches exactly, case included; a component-type name matches with case ignored; a port name matches exactly, and with case ignored only when that leaves one port; a Rhino layer or material name matches with case ignored. Grasshopper object, group and component-type names resolve only in `src/Cordyceps/Core/Canvas/ObjectResolver.cs` and `src/Cordyceps/Core/Naming/TypeNameRule.cs`.**
   Why: a guess acts on the wrong object without saying so, and the server has grown stricter, refusing what it used to guess at (`api-contract.md` § Deprecation & Compatibility); one resolver per kind of name keeps the rule in one place (`CLAUDE.md` → Rules for code changes). A refused object, group or type name carries a stable `code` and `candidates` (`api-contract.md` → Codes).
-  Status: steady-state for object, group, port and component-type names. In-transition for Rhino layer and material names — #227 tracks the remaining work: a material name that fits two materials picks the first, `material_assign` falls back to reading the name as a material index, and a layer's leaf name that fits several layers is not refused. Interim rule: new code that takes a Rhino layer or material name refuses a name that fits more than one, and adds no fallback to an index.
+  Status: steady-state. Every lookup of a Rhino layer, material or environment by name in the tool classes goes through `src/Cordyceps/Core/RhinoNames.cs`, and no call reads a name as an index. A refused Rhino name is told apart by its sentence, which lists every candidate; it carries no `code` or `candidates` field.
 
 ## Entities
 
