@@ -23,6 +23,24 @@ import time
 import uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parents[2] / "src" / "Cordyceps" / "Tools"
+REGISTRY = TOOLS.parent / "Resources" / "ResourceRegistry.cs"
+# The five prompt templates and their arguments, as the live host listed them (VRF-048 step 2).
+PROMPTS = {"create_parametric_geometry": ["geometry_type", "parameter_count"], "debug_data_mismatch": ["component_id"],
+           "setup_script_component": ["language", "purpose"], "optimize_canvas": [], "plan_definition": ["goal"]}
+# Sentences of the help the live host gave (VRF-048 step 5); the fake's help is otherwise its ActionInfo tables.
+HELP_NOTES = {"gh_canvas": ["'Panel', 'Number Slider', 'C# Script', 'Python 3 Script' and 'Stream Filter' always mean the built-in "
+                            "Grasshopper type.", "A call refused because of the document answers 'code' pin_mismatch or no_document, "
+                            "and one given an argument it does not use unused_argument with 'unused'; neither has candidates, and "
+                            "nothing was run."],
+              "gh_document": ["One sweep at a time in this Rhino: another is refused, with nothing changed, while one is running "
+                              "(wait for its reply) or has not yet put its control back because a solve holds Rhino."]}
+
+
+def guides():
+    """{uri: (path, description)} of the embedded guides, read from ResourceRegistry as the build embeds them."""
+    found = re.findall(r'RegisterEmbeddedResource\("([^"]+)",\s*"Knowledge\.([^"]+)\.md",\s*"[^"]*",\s*"([^"]*)"',
+                       REGISTRY.read_text(encoding="utf-8"))
+    return {uri: (TOOLS.parent / "Knowledge" / (name.replace(".", "/") + ".md"), about) for uri, name, about in found}
 
 
 def read_contract():
@@ -298,6 +316,14 @@ def held(number_, decimals):
     return float(decimal.Decimal(repr(number_)).quantize(decimal.Decimal(1).scaleb(-places), decimal.ROUND_HALF_UP))
 
 
+def flag(a, *keys):
+    """BoolArguments: a flag that is not true/false, 1/0 or yes/no is refused, naming it, before anything runs."""
+    for key in keys:
+        if a.get(key) is not None and str(a[key]).lower() not in ("true", "false", "1", "0", "yes", "no"):
+            raise Refusal(f"Invalid '{key}' value: '{a[key]}'. Use true/false, 1/0, or yes/no.")
+    return {k: str(a[k]).lower() in ("true", "1", "yes") for k in keys if a.get(k) is not None}
+
+
 def number(item):
     try:
         return float(item)
@@ -370,6 +396,7 @@ class Fake:
         self.rhino, self.rhino_undo = {"objects": {}, "layers": ["Default"], "current": "Default"}, []
         self.hidden_layers, self.modal, self.keep_locked = set(), False, False
         self.locked_layers, self.lights, self.materials = set(), {}, {}
+        self.layer_colors = {}
         self.drop_next_reply = False
 
     def shown(self):
@@ -428,7 +455,7 @@ class Fake:
     # ---- solving ----
 
     def evaluate(self, delay=0.0):
-        done, visiting = {}, set()
+        done, visiting, cyclic = {}, set(), set()
 
         def output(obj, index):
             run(obj)
@@ -439,6 +466,9 @@ class Fake:
 
         def run(obj):
             nonlocal delay
+            if obj.id in visiting and obj.id not in done:
+                # As the live host reported a loop: the object the solve reached first and met again.
+                cyclic.add(obj.id)
             if obj.id in done or obj.id in visiting:
                 return
             visiting.add(obj.id)
@@ -450,6 +480,8 @@ class Fake:
                     obj.trees = [modified(t, p) for t, p in zip(obj.trees, obj.outputs)]
                 delay = max(delay, getattr(obj, "delay", 0) if obj.source.find("Sleep") >= 0 else 0)
             obj.input_trees = inputs
+            if obj.id in cyclic and not obj.kind.is_param:
+                obj.level, obj.message = "Error", "Recursive data stream found, this component depends on itself"
             done[obj.id] = True
         for obj in list(self.objects.values()):
             run(obj)
@@ -940,7 +972,13 @@ class Fake:
             rules = [f"{', '.join(names)}: not used when '{trigger}' is given" for trigger, names in self.given_rules.get((tool, action), [])]
             actions[action] = {"description": action, **({"required": required} if required else {}),
                                **({"optional": optional} if optional else {}), **({"conditions": rules} if rules else {})}
-        return {"tool": "gh_canvas", "description": "Component operations on the Grasshopper canvas", "actions": actions}
+        return {"tool": "gh_canvas", "description": "Component operations on the Grasshopper canvas", "actions": actions,
+                "notes": HELP_NOTES["gh_canvas"]}
+
+    def gh_document__help(self, a):
+        actions = {action: {"description": action, **({"tips": HELP_NOTES["gh_document"]} if action == "sweep" else {})}
+                   for (tool, action) in self.takes if tool == "gh_document"}
+        return {"tool": "gh_document", "description": "Document operations", "actions": actions}
 
     @reads
     def gh_canvas__view(self, a):
@@ -1284,9 +1322,9 @@ class Fake:
         o = self.find(a["id"])
         self.save_rhino()
         # As the live host baked: with no layer, onto Rhino's current layer, which a named one leaves alone.
-        where = a.get("layer") or self.rhino["current"]
+        where = self.layer_path(a["layer"]) if a.get("layer") else self.rhino["current"]
         self.make_layer(where)
-        made = [self.draw(where) for items in o.trees[0].values() for _ in items]
+        made = [self.draw(where, item=item) for items in o.trees[0].values() for item in items]
         return {"success": True, "bakedCount": len(made), "itemCount": len(made), "layer": where, "objectIds": made,
                 "skipped": None, "note": None}
 
@@ -1645,9 +1683,13 @@ class Fake:
         unsolvable = "Grasshopper reports an object that depends on itself as a cyclical data stream error when it solves."
         offer = "If you want the loop, gh_wire(action='connect') makes it with allowLoop=true"
         loops = str(c.get("allowLoop")).lower() == "true"
-        if s.id == t.id and not loops:
-            raise Refusal(f"This wire would feed {t.nick} ({t.kind.name}) its own output. {unsolvable} Wire from a different object. {offer}")
-        path = None if loops else self.downstream_path(t.id, s.id)
+        if s.id == t.id and (not loops or t.kind.is_param):
+            end = ("Grasshopper ignores a wire from a parameter to itself, so none can be made" if loops else offer)
+            raise Refusal(f"This wire would feed {t.nick} ({t.kind.name}) its own output. {unsolvable} Wire from a different object. {end}")
+        closing = self.downstream_path(t.id, s.id)
+        looped = " → ".join(f"{self.objects[i].nick} ({self.objects[i].kind.name})" for i in closing + [t.id]) \
+            if loops and closing else None
+        path = None if loops else closing
         if path:
             names = " → ".join(f"{(labels or {}).get(i, self.objects[i].nick)} ({self.objects[i].kind.name})" for i in path + [t.id])
             ours = " (part of it is wired by earlier entries of this call)" if any(
@@ -1661,7 +1703,7 @@ class Fake:
                 t.inputs.append(new_port(f"Data {len(t.inputs) + 1}", f"D{len(t.inputs) + 1}"))
         sp = (s.outputs or s.inputs)[si]["name"]
         return {"success": True, "source": {"id": s.id, "name": s.nick, "param": sp},
-                "target": {"id": t.id, "name": t.nick, "param": t.inputs[ti]["name"]}}
+                "target": {"id": t.id, "name": t.nick, "param": t.inputs[ti]["name"]}, **({"loop": looped} if looped else {})}
 
     def downstream_path(self, start, goal):
         """The objects from `start` along wires to `goal`, or None when it is not downstream."""
@@ -2026,6 +2068,7 @@ class Fake:
 
     @reads
     def gh_inspect__log(self, a):
+        flag(a, "clear")
         if a.get("limit", 0) < 0:
             raise Refusal("limit must be 0 or more")
         return {"success": True, "count": len(self.log), "total": len(self.log), "cleared": False, "entries": self.log}
@@ -2202,90 +2245,180 @@ class Fake:
             if full not in self.rhino["layers"]:
                 self.rhino["layers"].append(full)
 
-    def draw(self, layer, visible=True):
+    def draw(self, layer, visible=True, item=None):
+        """One Rhino object; a baked point is where its text says ({x, y, z})."""
         id_ = str(uuid.uuid4())
-        self.rhino["objects"][id_] = {"id": id_, "type": "Point", "layer": layer, "name": None, "visible": visible, "selected": False}
+        numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", str(item))][:3] if item is not None else []
+        self.rhino["objects"][id_] = {"id": id_, "type": "Point", "layer": layer, "name": None, "visible": visible, "selected": False,
+                                      "at": tuple(numbers) if len(numbers) == 3 else (0.0, 0.0, 0.0)}
         return id_
 
     def layer(self, spec):
+        """RhinoNames as the live host resolved a layer: a full path, or one short name in any case."""
         if spec in self.rhino["layers"]:
             return spec
-        hits = [p for p in self.rhino["layers"] if p.split("::")[-1] == spec]
+        hits = [p for p in self.rhino["layers"] if p.split("::")[-1].lower() == spec.lower()]
         if len(hits) > 1:
-            raise Refusal(f"Layer name '{spec}' is ambiguous — multiple layers share it. Use a full path: {', '.join(hits)}")
+            raise Refusal(f"Layer name '{spec}' is ambiguous: {len(hits)} layers have it. Use a full path: "
+                          + ", ".join(f"'{h}'" for h in hits))
         return hits[0] if hits else None
+
+    def layer_path(self, spec):
+        """A layer to put objects on: refused, before anything changes, if the path cannot be one."""
+        for segment in spec.split("::"):
+            if not segment:
+                raise Refusal(f"Invalid layer path '{spec}': empty segment")
+            if segment[0] in "([{" or any(ch in segment for ch in '"'):
+                raise Refusal(f"Invalid layer path '{spec}': '{segment}' is not a valid layer name")
+        return self.layer(spec) or spec
 
     @reads
     def rhino_scene__objects(self, a):
-        found = [{**o, "layer": o["layer"].split("::")[-1]} for o in self.rhino["objects"].values()
-                 if (o["visible"] or a.get("includeHidden") == "true") and o["layer"] not in self.hidden_layers][:a.get("limit", 100)]
+        kinds = ("brep", "curve", "mesh", "point", "surface", "annotation", "extrusion", "subd", "pointcloud", "hatch", "light")
+        if a.get("type") and a["type"] not in kinds + ("all",):
+            raise Refusal(f"Unknown type filter: '{a['type']}'. Use {', '.join(kinds)} — or 'all' to list every type")
+        on = None
+        if a.get("layer"):
+            on = self.layer(a["layer"]) or next((p for p in self.rhino["layers"] if p.lower() == a["layer"].lower()), None)
+            if not on:
+                raise Refusal(f"Layer '{a['layer']}' not found")
+        # As the live host listed them: includeHidden adds hidden objects and those on hidden layers, as visible: false.
+        shown = lambda o: o["visible"] and o["layer"] not in self.hidden_layers  # noqa: E731
+        found = [{**{k: v for k, v in o.items() if k not in ("locked", "at")}, "layer": o["layer"].split("::")[-1], "visible": shown(o)}
+                 for o in self.rhino["objects"].values() if (shown(o) or a.get("includeHidden") == "true")
+                 and (on is None or o["layer"] == on)][:a.get("limit", 100)]
         return {"success": True, "count": len(found), "truncated": False, "objects": found}
 
     @reads
     def rhino_scene__select(self, a):
         if not (a.get("ids") or a.get("type") or a.get("layer")):
             raise Refusal("select requires ids, type, or layer — to select everything pass type='all'")
+        if a.get("layer"):
+            self.layer(a["layer"])  # a short name two layers share is refused before anything is selected
         ids = json.loads(a["ids"]) if a.get("ids") else list(self.rhino["objects"])
-        stuck = [i for i in ids if self.rhino["objects"][i]["layer"] in self.locked_layers]
-        return {"success": True, "selectedCount": len(ids) - len(stuck), "notFound": [], "notSelectable": stuck}
+        for i in ids:
+            if i in self.rhino["objects"]:
+                self.rhino["objects"][i]["selected"] = True
+        missing = [i for i in ids if i not in self.rhino["objects"]]
+        stuck = [i for i in ids if i not in missing and self.rhino["objects"][i]["layer"] in self.locked_layers]
+        return {"success": not missing, **({"error": f"Not every object was selected: {len(missing)} of {len(ids)} do not exist in "
+                                                      "the document (see notFound)"} if missing else {}),
+                "selectedCount": len(ids) - len(stuck) - len(missing), "notFound": missing or None, "notSelectable": stuck or None}
 
     @reads
     def rhino_scene__deselect(self, a):
+        for o in self.rhino["objects"].values():
+            o["selected"] = False
         return {"success": True}
 
-    def on_ids(self, a, act):
-        ids = json.loads(a["ids"])
+    def on_ids(self, a, act, verb, count, extra=None, skipped=None):
+        """BulkOutcome as the live host replied: each id once; the ones that do not exist in notFound;
+        `skipped` names the ones already as asked (alreadyHidden, alreadyVisible)."""
+        ids = list(dict.fromkeys(json.loads(a["ids"])))
         missing = [i for i in ids if i not in self.rhino["objects"]]
+        extra = extra or {}
         if len(missing) == len(ids):
-            raise Refusal("No objects were changed: none of the given ids exist in the document", deletedCount=0, notFound=missing)
+            raise Refusal(f"No objects were {verb}: none of the given ids exist in the document", **{count: 0}, **extra,
+                          **({skipped[0]: None} if skipped else {}), notFound=missing, failed=None)
         self.save_rhino()
+        done = already = 0
         for i in ids:
-            if i not in missing:
-                act(i)
-        return {"success": not missing, "deletedCount": len(ids) - len(missing), "notFound": missing,
-                **({"error": "Not every object was changed"} if missing else {})}
+            if i in missing:
+                continue
+            if skipped and skipped[1](self.rhino["objects"][i]):
+                already += 1
+                continue
+            act(i)
+            done += 1
+        return {"success": not missing, **({"error": f"Not every object was {verb}: {len(missing)} of {len(ids)} do not exist in "
+                                                      "the document (see notFound)"} if missing else {}),
+                count: done, **extra, **({skipped[0]: already or None} if skipped else {}), "notFound": missing or None, "failed": None}
+
+    def rhino_object(self, i):
+        return self.rhino["objects"][i]
 
     @reads
     def rhino_scene__delete(self, a):
-        return self.on_ids(a, lambda i: self.rhino["objects"].pop(i))
+        # As the live host refused it: Rhino will not delete a hidden object.
+        refused = [i for i in json.loads(a["ids"]) if i in self.rhino["objects"] and not self.rhino["objects"][i]["visible"]]
+        reply = self.on_ids(a, lambda i: None if i in refused else self.rhino["objects"].pop(i), "deleted", "deletedCount")
+        if refused:
+            reply.update(success=False, deletedCount=reply["deletedCount"] - len(refused),
+                         error=f"Not every object was deleted: Rhino refused the change for {len(refused)} of "
+                               f"{len(set(json.loads(a['ids'])))} (see failed)", failed=[f"{i}: Rhino refused the change" for i in refused])
+        return reply
 
     @reads
     def rhino_scene__hide(self, a):
-        return self.on_ids(a, lambda i: None)
+        return self.on_ids(a, lambda i: self.rhino_object(i).update(visible=False), "hidden", "hiddenCount",
+                           skipped=("alreadyHidden", lambda o: not o["visible"]))
 
-    rhino_scene__show = rhino_scene__set_name = rhino_scene__set_color = rhino_scene__hide
+    @reads
+    def rhino_scene__show(self, a):
+        return self.on_ids(a, lambda i: self.rhino_object(i).update(visible=True), "shown", "shownCount",
+                           skipped=("alreadyVisible", lambda o: o["visible"]))
+
+    @reads
+    def rhino_scene__set_name(self, a):
+        return self.on_ids(a, lambda i: self.rhino_object(i).update(name=a["name"]), "renamed", "renamedCount", {"name": a["name"]})
+
+    @reads
+    def rhino_scene__set_color(self, a):
+        return self.on_ids(a, lambda i: self.rhino_object(i).update(color=a["color"]), "recolored", "coloredCount",
+                           {"color": a["color"]})
 
     @reads
     def rhino_scene__set_layer(self, a):
+        path = self.layer_path(a["layer"])
         ids = json.loads(a["ids"])
         if not any(i in self.rhino["objects"] for i in ids):
-            raise Refusal("No objects were moved: none of the given ids exist in the document", notFound=ids)
-        path = self.layer(a["layer"]) or a["layer"]
-        self.save_rhino()
+            raise Refusal("No objects were moved: none of the given ids exist in the document", movedCount=0, notFound=ids, failed=None)
         self.make_layer(path)
-        for i in ids:
-            self.rhino["objects"][i]["layer"] = path
-        return {"success": True, "movedCount": len(ids), "layer": path, "notFound": []}
+        return self.on_ids(a, lambda i: self.rhino_object(i).update(layer=path), "moved", "movedCount", {"layer": path})
 
     @reads
     def rhino_scene__layers(self, a):
         return {"success": True, "count": len(self.rhino["layers"]), "layers": [
             {"name": p.split("::")[-1], "fullPath": p, "index": i, "visible": p not in self.hidden_layers,
-             "locked": p in self.locked_layers, "objectCount": sum(o["layer"] == p for o in self.rhino["objects"].values())} for i, p in enumerate(self.rhino["layers"])]}
+             "locked": p in self.locked_layers, "color": self.layer_colors.get(p, "#000000"), "objectCount": sum(o["layer"] == p for o in self.rhino["objects"].values())} for i, p in enumerate(self.rhino["layers"])]}
 
     @reads
     def rhino_scene__layer_create(self, a):
-        path = f"{a['parent']}::{a['name']}" if a.get("parent") else a["name"]
+        if a.get("color") and not re.fullmatch(r"#[0-9A-Fa-f]{6}", a["color"]):
+            raise Refusal(f"Invalid color: {a['color']}")
+        parent = None
+        if a.get("parent"):
+            try:
+                parent = self.layer(a["parent"]) or a["parent"]
+            except Refusal as ex:
+                raise Refusal(f"parent: {ex}") from ex
+        path = f"{parent}::{a['name']}" if parent else a["name"]
+        if path in self.rhino["layers"]:
+            # As the live host answered: it looks where it would make the layer, under the parent.
+            return {"success": True, "created": False, "alreadyExists": True, "name": a["name"], "fullPath": path}
         self.make_layer(path)
+        self.layer_colors[path] = a.get("color") or "#000000"
         return {"success": True, "created": True, "name": a["name"], "fullPath": path}
 
     @reads
     def rhino_scene__layer_set(self, a):
+        given = flag(a, "visible", "locked")
+        path = self.layer(a["name"])
+        if a.get("color"):
+            self.layer_colors[path] = a["color"]
+        if "visible" in given:
+            (self.hidden_layers.discard if given["visible"] else self.hidden_layers.add)(path)
+        if "locked" not in given:
+            return {"success": True, "error": None, "name": path.split("::")[-1], "fullPath": path,
+                    "visible": path not in self.hidden_layers, "locked": path in self.locked_layers,
+                    "modified": [k for k in ("visible", "color") if k in given or (k == "color" and a.get("color"))],
+                    "alreadySet": None, "notApplied": None, "note": None}
         (self.locked_layers.add if a.get("locked") == "true" else self.locked_layers.discard)(a["name"])
         return {"success": True}
 
     @reads
     def rhino_scene__layer_delete(self, a):
+        removing = flag(a, "deleteObjects").get("deleteObjects", False)
         path = self.layer(a["name"])
         if not path:
             raise Refusal(f"Layer '{a['name']}' not found")
@@ -2293,24 +2426,40 @@ class Fake:
         target = next(p for p in self.rhino["layers"] if p != path)
         moved = [o for o in self.rhino["objects"].values() if o["layer"] == path]
         for o in moved:
-            o["layer"] = target
+            if removing:
+                self.rhino["objects"].pop(o["id"])
+            else:
+                o["layer"] = target
         self.rhino["layers"].remove(path)
         if self.rhino["current"] == path:
             self.rhino["current"] = target
-        return {"success": True, "layerDeleted": True, "layerName": path, "objectsDeleted": 0, "objectsMoved": len(moved),
-                "movedToLayer": target if moved else None}
+        return {"success": True, "layerDeleted": True, "layerName": path.split("::")[-1], "childLayersDeleted": None,
+                "objectsDeleted": len(moved) if removing else 0, "objectsMoved": 0 if removing else len(moved),
+                "movedToLayer": target if moved and not removing else None, "failed": None, "skipped": None, "note": None, "error": None}
 
     @reads
     def rhino_scene__place_image(self, a):
         if not pathlib.Path(a["path"]).read_bytes().startswith(b"\x89PNG"):
             raise Refusal(f"File is not a recognized image: {a['path']}. Its first bytes are not those of an image format "
                           "Cordyceps recognises (such as PNG, JPEG, TIFF, BMP, GIF, WebP, HDR, EXR, TGA or PCX). Nothing was changed")
-        self.make_layer(a["layer"])
+        self.make_layer(self.layer_path(a["layer"]))
         # Rhino gives every picture frame a render material named after the file, and no reply names it.
         stem = pathlib.Path(a["path"]).stem
         name = stem if stem not in self.materials else f"{stem} (1)"
         self.materials[name] = {"id": str(uuid.uuid4()), "name": name, "type": "RenderMaterial"}
-        return {"success": True, "objectId": self.draw(a["layer"]), "layer": a["layer"].split("::")[-1], "replaced": False}
+        # replace removes the earlier pictures of this name that Rhino lets it: a locked one stays (VRF-042 step 6).
+        earlier = [i for i, o in self.rhino["objects"].items() if a.get("name") and o["name"] == a["name"]] \
+            if str(a.get("replace")).lower() == "true" else []
+        kept = [i for i in earlier if self.rhino["objects"][i].get("locked")]
+        for i in earlier:
+            if i not in kept:
+                self.rhino["objects"].pop(i)
+        made = self.draw(a["layer"])
+        self.rhino["objects"][made]["name"] = a.get("name")
+        note = (f"{len(kept)} of {len(earlier)} earlier objects with this name were not replaced and are still there: Rhino refused, "
+                "as it does for objects that are locked, hidden, or on a locked or hidden layer") if kept else None
+        return {"success": True, "objectId": made, "layer": a["layer"].split("::")[-1], "replaced": len(earlier) - len(kept),
+                "notReplaced": kept or None, "note": note, "warning": None}
 
     @reads
     def rhino_scene__script(self, a):
@@ -2318,6 +2467,11 @@ class Fake:
         current = re.search(r'_Current "(.+)"', command)
         if command == "_Undo" and "no-rhino-undo" not in self.faults:
             self.rhino = self.rhino_undo.pop()
+        elif command in ("_Lock", "_Unlock"):
+            # Rhino's Lock locks what is selected; Unlock unlocks every locked object.
+            for o in self.rhino["objects"].values():
+                if command == "_Unlock" or o["selected"]:
+                    o["locked"] = command == "_Lock"
         elif command.startswith("_Point"):
             self.draw(self.rhino["current"])
         elif current:
@@ -2340,19 +2494,98 @@ class Fake:
         if not 0 < angle <= 90:
             raise Refusal(f"Invalid spotAngle: {angle} (must be > 0 and <= 90 degrees)")
         id_ = str(uuid.uuid4())
-        self.lights[id_] = {"id": id_, "name": a.get("name"), "lightType": a["type"], "intensity": 1.0}
+        # A new light's colour as the live host gave it (#219: Rhino's default is not quite white).
+        self.lights[id_] = {"id": id_, "name": a.get("name"), "lightType": a["type"], "intensity": 1.0, "color": "#FFFEFF",
+                            **({"spotAngle": angle} if a["type"] == "spot" else {})}
         return {"success": True, "id": id_, "name": a.get("name"), "lightType": a["type"]}
 
     @reads
     def rhino_render__light_set(self, a):
         if a.get("color", "#").find("#") != 0:
             raise Refusal(f"Invalid color: {a['color']}")
-        ids = json.loads(a["ids"])
+        ids = list(dict.fromkeys(json.loads(a["ids"])))
         missing = [i for i in ids if i not in self.lights]
-        for i in set(ids) - set(missing):
-            self.lights[i]["intensity"] = a["intensity"]
-        return {"success": not missing, "modifiedCount": len(ids) - len(missing), "notFound": missing, "failed": None,
-                **({"error": "Not every light was modified"} if missing else {})}
+        # As the live host answered: a property applies only to the light types that have it (a spot's angle).
+        wanted = [k for k in ("intensity", "spotAngle", "color") if a.get(k) is not None]
+        failed, changed, modified = [], 0, []
+        for i in ids:
+            if i in missing:
+                continue
+            apply = [k for k in wanted if k != "spotAngle" or self.lights[i]["lightType"] == "spot"]
+            if not apply:
+                failed.append(f"{i}: none of the requested properties apply to this light type")
+                continue
+            for k in apply:
+                self.lights[i][k] = a[k]
+                modified += [k] if k not in modified else []
+            changed += 1
+        if failed and not changed:
+            error = "No lights were modified: none of the requested properties apply to the matching lights' types (see failed)"
+        elif failed:
+            error = f"Not every light was modified: none of the requested properties apply to {len(failed)} of {len(ids)} (see failed)"
+        else:
+            error = (f"Not every light was modified: {len(missing)} of {len(ids)} match no light in the document (see notFound)"
+                     if missing else None)
+        return {"success": not (missing or failed), **({"error": error} if error else {}), "modifiedCount": changed,
+                **({"modified": modified} if changed else {}), "notFound": missing or None, "failed": failed or None}
+
+    def measured(self, a, verb):
+        """The ids that exist, refused as the live host refused them when none do."""
+        ids = list(dict.fromkeys(json.loads(a["ids"])))
+        found = [i for i in ids if i in self.rhino["objects"]]
+        missing = [i for i in ids if i not in found]
+        return ids, found, missing
+
+    @reads
+    def rhino_scene__bbox(self, a):
+        ids, found, missing = self.measured(a, "measured")
+        if not found:
+            raise Refusal("No objects were measured: none of the given ids exist in the document", objectCount=0, notFound=missing,
+                          failed=None)
+        at = [self.rhino["objects"][i].get("at", (0.0, 0.0, 0.0)) for i in found]
+        low, high = [min(p[k] for p in at) for k in range(3)], [max(p[k] for p in at) for k in range(3)]
+        xyz = lambda v: dict(zip("xyz", v))  # noqa: E731
+        return {"success": not missing, **({"error": f"Not every object was measured: {len(missing)} of {len(ids)} do not exist in "
+                                                      "the document (see notFound)"} if missing else {}),
+                "objectCount": len(found), "min": xyz(low), "max": xyz(high), "center": xyz([(p + q) / 2 for p, q in zip(low, high)]),
+                "size": xyz([q - p for p, q in zip(low, high)]), "notFound": missing or None, "failed": None}
+
+    @reads
+    def rhino_render__material_apply(self, a):
+        ids, found, missing = self.measured(a, "applied")
+        for i in found:
+            self.rhino["objects"][i]["material"] = a["material"]
+        return {"success": not missing, **({"error": f"The material was not applied to every object: {len(missing)} of {len(ids)} "
+                                                      "do not exist in the document (see notFound)"} if missing else {}),
+                "total": len(ids), "succeeded": len(found), "material": a["material"], "notFound": missing or None, "failed": None}
+
+    @reads
+    def rhino_render__zoom(self, a):
+        ids, found, missing = self.measured(a, "fitted")
+        if not found:
+            raise Refusal("The view was not changed: none of the given ids exist in the document", objectCount=0, notFound=missing,
+                          failed=None)
+        x, y, z = self.rhino["objects"][found[0]].get("at", (0.0, 0.0, 0.0))
+        self.camera = {"location": f"{x + 0.902:.3f},{y - 1.563:.3f},{z + 1.042:.3f}", "target": f"{x:.3f},{y:.3f},{z:.3f}"}
+        return {"success": not missing, **({"error": f"The view was not fitted to every object: {len(missing)} of {len(ids)} do not "
+                                                      "exist in the document (see notFound)"} if missing else {}),
+                "objectCount": len(found), "view": "Perspective", **self.camera, "notFound": missing or None, "failed": None}
+
+    @reads
+    def rhino_render__camera(self, a):
+        return {"success": True, "view": "Perspective", **getattr(self, "camera", {"location": "0.000,-10.000,5.000",
+                                                                                 "target": "0.000,0.000,0.000"}),
+                "lens": 50.0, "isPerspective": True}
+
+    @reads
+    def rhino_render__ground(self, a):
+        flag(a, "groundEnabled", "autoAltitude", "shadowOnly")
+        return {"success": True, "enabled": True, "altitude": 0.0, "autoAltitude": True, "shadowOnly": True, "modified": []}
+
+    @reads
+    def gh_document__capture_canvas(self, a):
+        flag(a, "fit")
+        raise LookupError("the fake writes no canvas capture")
 
     @reads
     def rhino_render__light_list(self, a):
@@ -2360,15 +2593,32 @@ class Fake:
 
     @reads
     def rhino_render__light_delete(self, a):
-        ids = json.loads(a["ids"])
+        ids = list(dict.fromkeys(json.loads(a["ids"])))
         gone = [i for i in ids if self.lights.pop(i, None)]
-        return {"success": gone == ids, "deletedCount": len(gone), "notFound": [i for i in ids if i not in gone]}
+        if not gone:
+            raise Refusal("No lights were deleted: none of the given ids match lights in the document", deletedCount=0,
+                          notFound=ids, failed=None)
+        return {"success": gone == ids, "deletedCount": len(gone), "notFound": [i for i in ids if i not in gone] or None, "failed": None}
 
     @reads
     def rhino_render__material_create(self, a):
-        self.materials[a["name"]] = {"id": str(uuid.uuid4()), "name": a["name"], "type": "pbr", "metallic": a["metallic"],
-                                     "roughness": a["roughness"]}
-        return {"success": True, "created": True, "name": a["name"]}
+        for key in ("color", "emission"):
+            if a.get(key) and not re.fullmatch(r"#[0-9A-Fa-f]{6}", a[key]):
+                raise Refusal(f"Invalid color: {a[key]}" + (" (emission)" if key == "emission" else ""))
+        made = {"id": str(uuid.uuid4()), "name": a["name"], "type": "RenderMaterial", "baseColor": (a.get("color") or "#FFFFFF").upper(),
+                "metallic": a.get("metallic", 0.0), "roughness": a.get("roughness", 0.5)}
+        self.materials[a["name"]] = made
+        return {"success": True, "created": True, "id": made["id"], "name": a["name"], "color": made["baseColor"],
+                "roughness": made["roughness"], "metallic": made["metallic"], "notApplied": None, "note": None}
+
+    @reads
+    def rhino_render__material_instantiate(self, a):
+        if a.get("color") and not re.fullmatch(r"#[0-9A-Fa-f]{6}", a["color"]):
+            raise Refusal(f"Invalid color: {a['color']}")
+        made = {"id": str(uuid.uuid4()), "name": a["name"], "type": "RenderMaterial", "baseColor": (a.get("color") or "#FFFFFF").upper()}
+        self.materials[a["name"]] = made
+        return {"success": True, "created": True, "id": made["id"], "name": a["name"], "type": a["type"],
+                "typeGuid": str(uuid.uuid5(uuid.NAMESPACE_OID, a["type"])), "notApplied": None, "note": None}
 
     @reads
     def rhino_render__material_list(self, a):
@@ -2426,7 +2676,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         fake = self.server.fake
-        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        try:
+            message = json.loads(body)
+        except ValueError:
+            # As the live host answered a body that is not JSON (VRF-043 step 1): 400, and a log line naming the port.
+            fake.log.append({"time": "", "level": "ERROR", "message": f"Malformed request (port {self.server.server_address[1]}): "
+                             f"The request body is not valid JSON: {body[:40]!r}"})
+            self.send_response(400)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
         method, params, answer = message["method"], message.get("params") or {}, {"jsonrpc": "2.0", "id": message["id"]}
         if not any(t in self.headers.get("Accept", "") for t in ("application/json", "*/*", "application/*")):
             return self.reply({}, 406)
@@ -2434,7 +2694,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if method == "initialize":
                 answer["result"] = {"protocolVersion": "2025-06-18", "serverInfo": {"name": "Cordyceps", "version": "9.9.9+build20260101000000"}}
             elif method == "resources/read":
-                answer["result"] = {"contents": [{"uri": params["uri"], "mimeType": "text/markdown", "text": "# docs"}]}
+                known = guides().get(params["uri"])
+                text = known[0].read_text(encoding="utf-8") if known else "# docs"
+                answer["result"] = {"contents": [{"uri": params["uri"], "mimeType": "text/markdown", "text": text}]}
+            elif method == "resources/list":
+                answer["result"] = {"resources": [{"uri": u, "name": u, "description": d, "mimeType": "text/markdown"}
+                                                  for u, (_, d) in guides().items()]}
+            elif method == "tools/list":
+                answer["result"] = {"tools": [{"name": name} for name in sorted(fake.contract)]}
+            elif method == "prompts/list":
+                answer["result"] = {"prompts": [{"name": n, "arguments": [{"name": k} for k in ks]} for n, ks in PROMPTS.items()]}
+            elif method == "prompts/get":
+                if params["name"] not in PROMPTS:
+                    raise LookupError(f"Template '{params['name']}' not found.")
+                given = params.get("arguments") or {}
+                text = f"# {params['name']}\n\n" + "\n".join(f"{k}: {given.get(k, '[' + k + ']')}" for k in PROMPTS[params["name"]])
+                answer["result"] = {"description": params["name"], "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
             elif method == "tools/call":
                 result = fake.handle(params["name"], params.get("arguments") or {})
                 answer["result"] = {"content": [{"type": "text", "text": json.dumps(result)}], "isError": result.get("success") is False}

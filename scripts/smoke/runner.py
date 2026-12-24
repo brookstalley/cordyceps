@@ -462,7 +462,7 @@ class Run:
             self.rhino_ids.append(reply["objectId"])
         elif key == ("rhino_render", "light_add"):
             self.light_ids.append(reply["id"])
-        elif key == ("rhino_render", "material_create") and reply.get("created"):
+        elif key in {("rhino_render", "material_create"), ("rhino_render", "material_instantiate")} and reply.get("created"):
             self.materials.append(reply["name"])
         elif key == ("rhino_scene", "layer_create") and reply.get("created"):
             self.layers.append(reply["fullPath"])

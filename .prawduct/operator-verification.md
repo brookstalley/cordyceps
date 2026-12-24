@@ -1885,7 +1885,7 @@ correctly are facts of the running host, taken here from the SDK's documentation
 1. **Booleans:** `layer_create name='L'`, move a box onto it, then `layer_delete name='L'
    deleteObjects='maybe'` answers `Invalid 'deleteObjects' value: 'maybe'. Use true/false, 1/0, or
    yes/no.`; the layer and the box are still there. `layer_delete name='L' deleteObjects='yes'` deletes both.
-   `rhino_render(action='ground', enabled='maybe')` answers the same way and changes nothing.
+   `rhino_render(action='ground', groundEnabled='maybe')` answers the same way and changes nothing.
    `gh_document(action='capture_canvas', fit='maybe')` writes no file, and
    `gh_inspect(action='log', clear='maybe')` leaves the log as it was; both name the argument.
 2. **Deleted and stale ids:** delete a box and keep its id. `bbox` with that id and a live one answers

@@ -5,6 +5,7 @@ code. Where the host and a queue step disagree and the product is at fault, the 
 the step says with ctx.differs, so the run lists it as a known product difference.
 """
 
+import json
 import os
 import re
 import time
@@ -1374,3 +1375,426 @@ def sweep_followups(ctx):
     both = ctx.ok(sweep(ctx, control=spelled, values=[1.0, 2.0], read=[spelled]), "sweep [1.0, 2.0]")
     ctx.expect([row.get("value") for row in both.get("steps") or []] == ["1.0", "2.0"] and previews(both) == [["1"], ["2"]],
                f"a value list spelled 1.0: {both.raw[:600]}")
+
+
+# ---- Rhino: bad input creates nothing, and bulk replies list what they could not do (VRF-032, VRF-035) ----
+
+def materials(ctx):
+    return {m["name"]: m for m in ctx.ok(ctx.render("material_list"), "material_list")["materials"]}
+
+
+def forget(ctx, gone):
+    """Ids a check deleted itself, so the run does not try to remove them again."""
+    ctx.run.rhino_ids = [i for i in ctx.run.rhino_ids if i not in gone]
+
+
+@check("material-colors", "a bad material color creates nothing; good ones apply", ["032.1", "032.2", "032.3"], needs=["rhino"])
+def material_colors(ctx):
+    ctx.at("032.1")
+    ctx.refused(ctx.render("material_instantiate", type="Metal", name=ctx.n("Bad"), color="notacolor"), "Invalid color: notacolor")
+    ctx.expect(ctx.n("Bad") not in materials(ctx), "a refused material_instantiate made a material")
+    ctx.at("032.2")
+    ctx.refused(ctx.render("material_create", name=ctx.n("Bad2"), color="#FF0000", emission="notacolor"),
+                "Invalid color: notacolor (emission)")
+    ctx.expect(ctx.n("Bad2") not in materials(ctx), "a refused material_create made a material")
+    ctx.at("032.3")
+    made = ctx.ok(ctx.render("material_instantiate", type="Plastic", name=ctx.n("Ok"), color="#00FF00"), "material_instantiate")
+    glow = ctx.ok(ctx.render("material_create", name=ctx.n("Glow"), color="#000000", emission="#FF0000"), "material_create")
+    ctx.expect("notApplied" in made and made["notApplied"] is None and "notApplied" in glow and glow["notApplied"] is None,
+               f"notApplied: {made.raw[:300]} / {glow.raw[:300]}")
+    listed = materials(ctx)
+    ctx.expect([listed.get(n, {}).get("baseColor") for n in (ctx.n("Ok"), ctx.n("Glow"))] == ["#00FF00", "#000000"],
+               f"the materials' colors: {[listed.get(n) for n in (ctx.n('Ok'), ctx.n('Glow'))]}")
+
+
+@check("ambiguous-layer", "a short layer name two layers share is refused by set_layer and place_image, moving nothing",
+       ["032.4"], needs=["rhino"])
+def ambiguous_layer(ctx):
+    from checks_rhino import PNG, bake_points, layer, layers, rhino_objects
+    leaf = ctx.n("X")
+    paths = [layer(ctx, leaf, layer(ctx, ctx.n(top))) for top in ("A", "B")]
+    ids = bake_points(ctx, layer(ctx, ctx.n("HOME")))
+    table, where = set(layers(ctx)), {i: o["layer"] for i, o in rhino_objects(ctx).items() if i in ids}
+    said = "Layer name '{}' is ambiguous: 2 layers have it. Use a full path: '{}', '{}'".format(leaf, *paths)
+    ctx.refused(ctx.scene("set_layer", ids=ids[:1], layer=leaf), said, what="set_layer")
+    picture = os.path.join(ctx.run.workdir, f"{ctx.n('amb')}.png")
+    with open(picture, "wb") as file:
+        file.write(PNG)
+    ctx.refused(ctx.scene("place_image", path=picture, x=0, y=0, z=0, width=1, height=1, layer=leaf), said, what="place_image")
+    ctx.expect(set(layers(ctx)) == table, "a refused call changed the layer table")
+    ctx.expect({i: o["layer"] for i, o in rhino_objects(ctx).items() if i in ids} == where, "a refused set_layer moved an object")
+
+
+@check("layer-refusals", "layer_set and set_layer refuse bad input whole, and a missing layer is made, then reused",
+       ["032.5", "035.1", "035.2", "035.3"], needs=["rhino"])
+def layer_refusals(ctx):
+    from checks_rhino import PNG, bake_points, layer, layers, rhino_objects
+    ctx.at("035.1")
+    plain = layer(ctx, ctx.n("L"))
+    ctx.ok(ctx.scene("layer_set", name=plain, color="#000000"), "layer_set black")
+    for key in ("visible", "locked"):
+        ctx.refused(ctx.scene("layer_set", name=plain, color="#FF0000", **{key: "maybe"}),
+                    f"Invalid '{key}' value: 'maybe'. Use true/false, 1/0, or yes/no.")
+    ctx.expect(layers(ctx)[plain].get("color") == "#000000", f"a refused layer_set changed the color: {layers(ctx)[plain]}")
+    ctx.at("035.2")
+    point = bake_points(ctx, plain)[0]
+    fresh = ctx.n("New")
+    picture = os.path.join(ctx.run.workdir, f"{ctx.n('lay')}.png")
+    with open(picture, "wb") as file:
+        file.write(PNG)
+    for call in (lambda p: ctx.scene("set_layer", ids=[point], layer=p),
+                 lambda p: ctx.scene("place_image", path=picture, x=0, y=0, z=0, width=1, height=1, layer=p)):
+        ctx.refused(call(f"{fresh}::"), f"Invalid layer path '{fresh}::': empty segment")
+    ctx.refused(ctx.scene("set_layer", ids=[point], layer=f"{fresh}::(bad"), "'(bad' is not a valid layer name")
+    ctx.expect(fresh not in layers(ctx), "a refused path made a layer")
+    ctx.at("035.3")
+    stale, ghost = str(uuid.uuid4()), ctx.n("Ghost")
+    nobody = ctx.scene("set_layer", ids=[stale], layer=ghost)
+    ctx.refused(nobody, "No objects were moved: none of the given ids exist in the document")
+    ctx.expect(nobody.get("notFound") == [stale] and ghost not in layers(ctx), f"stale ids: {nobody.raw[:300]}")
+    ctx.at("032.5")
+    deep = f"{fresh}::{ctx.n('Sub')}"
+    ctx.run.layers += [fresh, deep]
+    moved = ctx.ok(ctx.scene("set_layer", ids=[point], layer=deep), "set_layer to a new path")
+    ctx.expect(moved.get("layer") == deep and {fresh, deep} <= set(layers(ctx)), f"set_layer: {moved.raw[:300]}")
+    again = ctx.ok(ctx.scene("set_layer", ids=[point], layer=ctx.n("Sub").lower()), "set_layer by the short name in lower case")
+    ctx.expect(again.get("layer") == deep and rhino_objects(ctx)[point]["layer"] == ctx.n("Sub"), f"reused: {again.raw[:300]}")
+
+
+@check("bulk-replies", "each bulk action changes the object it has and lists the id that is gone", ["032.6"], needs=["rhino"])
+def bulk_replies(ctx):
+    from checks_rhino import bake_points, layer
+    home = layer(ctx, ctx.n("BULK"))
+    point, stale = bake_points(ctx, home)[0], str(uuid.uuid4())
+    for action, count, extra in (("select", "selectedCount", {}), ("set_name", "renamedCount", {"name": ctx.n("nm")}),
+                                 ("set_color", "coloredCount", {"color": "#FF0000"}), ("hide", "hiddenCount", {}),
+                                 ("show", "shownCount", {}), ("set_layer", "movedCount", {"layer": home})):
+        reply = ctx.scene(action, ids=[point, stale], **extra)
+        ctx.refused(reply, "1 of 2 do not exist in the document (see notFound)", what=action)
+        ctx.expect(reply.get(count) == 1 and reply.get("notFound") == [stale], f"{action}: {reply.raw[:300]}")
+    ctx.ok(ctx.scene("deselect"), "deselect")
+    ctx.ok(ctx.scene("hide", ids=[point]), "hide")
+    twice = ctx.ok(ctx.scene("hide", ids=[point]), "hide again")
+    ctx.expect((twice.get("hiddenCount"), twice.get("alreadyHidden")) == (0, 1), f"hide twice: {twice.raw[:300]}")
+    ctx.ok(ctx.scene("show", ids=[point]), "show")
+    nobody = ctx.scene("delete", ids=[stale])
+    ctx.refused(nobody, "No objects were deleted: none of the given ids exist in the document")
+    gone = ctx.scene("delete", ids=[point, stale])
+    ctx.refused(gone, "1 of 2 do not exist in the document (see notFound)", what="delete")
+    ctx.expect(gone.get("deletedCount") == 1, f"delete: {gone.raw[:300]}")
+    forget(ctx, [point])
+
+
+@check("deleted-ids", "a repeated id is deleted once; a deleted id is notFound, beside a live one", ["035.7"], needs=["rhino"])
+def deleted_ids(ctx):
+    from checks_rhino import bake_points, layer
+    first, second = bake_points(ctx, layer(ctx, ctx.n("DEL")))[:2]
+    once = ctx.ok(ctx.scene("delete", ids=[first, first]), "delete one id twice")
+    ctx.expect(once.get("deletedCount") == 1, f"delete twice: {once.raw[:300]}")
+    forget(ctx, [first])
+    named = ctx.scene("set_name", ids=[first, second], name=ctx.n("z"))
+    ctx.refused(named, "1 of 2 do not exist in the document (see notFound)", what="set_name with a deleted id")
+    ctx.expect(named.get("renamedCount") == 1 and named.get("notFound") == [first], f"set_name: {named.raw[:300]}")
+    again = ctx.scene("delete", ids=[first])
+    ctx.refused(again, "No objects were deleted", what="deleting it again")
+    ctx.expect(again.get("notFound") == [first] and not again.get("failed"), f"delete again: {again.raw[:300]}")
+
+
+@check("light-replies", "light_set says a property does not apply to a light; light_delete counts each light once",
+       ["032.7", "035.8"], needs=["rhino"])
+def light_replies(ctx):
+    point = ctx.ok(ctx.render("light_add", type="point", location="0,0,10", name=ctx.n("LP")), "a point light")["id"]
+    spot = ctx.ok(ctx.render("light_add", type="spot", location="0,0,10", target="0,0,0", name=ctx.n("LS")), "a spot light")["id"]
+    ctx.at("032.7")
+    alone = ctx.render("light_set", ids=[point], spotAngle=30)
+    ctx.refused(alone, "none of the requested properties apply", what="a spot angle on a point light")
+    ctx.expect(any(point in f for f in alone.get("failed") or []), f"light_set: {alone.raw[:400]}")
+    ctx.refused(ctx.render("light_delete", ids=[str(uuid.uuid4())]), "No lights were deleted: none of the given ids match lights")
+    ctx.at("035.8")
+    ctx.expect("light table" not in alone.raw, f"light_set names the light table: {alone.raw[:400]}")
+    both = ctx.render("light_set", ids=[point, spot], spotAngle=30)
+    ctx.refused(both, "none of the requested properties apply to 1 of 2", what="a spot angle on both")
+    ctx.expect((both.get("modifiedCount"), both.get("modified")) == (1, ["spotAngle"]), f"light_set both: {both.raw[:400]}")
+    gone = ctx.ok(ctx.render("light_delete", ids=[point, spot, point]), "light_delete with a repeat")
+    ctx.expect(gone.get("deletedCount") == 2, f"light_delete: {gone.raw[:300]}")
+    ctx.run.light_ids = [i for i in ctx.run.light_ids if i not in (point, spot)]
+
+
+# ---- Rhino replies against what Rhino did (VRF-042), and the listener's log (VRF-043) ----
+
+@check("rhino-booleans", "a flag that is not true or false is refused, naming it, and changes nothing", ["042.1"], needs=["rhino"])
+def rhino_booleans(ctx):
+    from checks_rhino import bake_points, layer, layers, rhino_objects
+    home = layer(ctx, ctx.n("L"))
+    point = bake_points(ctx, home)[0]
+    ctx.refused(ctx.scene("layer_delete", name=home, deleteObjects="maybe"),
+                "Invalid 'deleteObjects' value: 'maybe'. Use true/false, 1/0, or yes/no.")
+    ctx.expect(home in layers(ctx) and point in rhino_objects(ctx), "a refused layer_delete changed the model")
+    gone = ctx.ok(ctx.scene("layer_delete", name=home, deleteObjects="yes"), "layer_delete deleteObjects='yes'")
+    ctx.expect(gone.get("objectsDeleted") == 10 and home not in layers(ctx) and point not in rhino_objects(ctx), f"layer_delete: {gone.raw[:300]}")
+    forget(ctx, ctx.run.rhino_ids)
+    ctx.run.layers = [p for p in ctx.run.layers if p != home]
+    ctx.refused(ctx.render("ground", groundEnabled="maybe"), "Invalid 'groundEnabled' value: 'maybe'.")
+    ctx.refused(ctx.doc("capture_canvas", fit="maybe"), "Invalid 'fit' value: 'maybe'.")
+    before = ctx.ok(ctx.inspect("log", limit=1), "log")["total"]
+    ctx.refused(ctx.inspect("log", clear="maybe"), "Invalid 'clear' value: 'maybe'.")
+    ctx.expect(ctx.ok(ctx.inspect("log", limit=1), "log")["total"] >= before, "a refused clear='maybe' cleared the log")
+
+
+@check("rhino-stale-ids", "bbox, material_apply and zoom act on the ids that exist and list the deleted one", ["042.2"],
+       needs=["rhino"])
+def rhino_stale_ids(ctx):
+    from checks_rhino import bake_points, layer
+    dead, live = bake_points(ctx, layer(ctx, ctx.n("BOX")))[:2]
+    ctx.ok(ctx.scene("delete", ids=[dead]), "delete one")
+    forget(ctx, [dead])
+    mixed = ctx.scene("bbox", ids=[dead, live])
+    ctx.refused(mixed, "Not every object was measured: 1 of 2 do not exist in the document (see notFound)", what="bbox")
+    alone = ctx.ok(ctx.scene("bbox", ids=[live]), "bbox of the live one")
+    ctx.expect(mixed.get("notFound") == [dead] and mixed.get("objectCount") == 1
+               and (mixed.get("min"), mixed.get("max")) == (alone.get("min"), alone.get("max")), f"bbox: {mixed.raw[:400]}")
+    paint = ctx.n("M")
+    ctx.ok(ctx.render("material_create", name=paint, color="#FF0000"), "material_create")
+    applied = ctx.render("material_apply", ids=[dead, live], material=paint)
+    ctx.refused(applied, "The material was not applied to every object: 1 of 2 do not exist", what="material_apply")
+    ctx.expect((applied.get("total"), applied.get("succeeded"), applied.get("notFound")) == (2, 1, [dead]),
+               f"material_apply: {applied.raw[:300]}")
+    ctx.ok(ctx.render("material_apply", ids=[live], material=paint), "material_apply to the live one")
+    fitted = ctx.render("zoom", ids=[dead, live])
+    ctx.refused(fitted, "The view was not fitted to every object: 1 of 2 do not exist", what="zoom")
+    camera = ctx.ok(ctx.render("camera"), "camera")
+    ctx.expect(fitted.get("objectCount") == 1 and fitted.get("notFound") == [dead] and camera.get("target") == fitted.get("target"),
+               f"zoom: {fitted.raw[:300]}; camera {camera.get('target')}")
+    ctx.refused(ctx.render("zoom", ids=[dead]), "The view was not changed: none of the given ids exist in the document")
+    after = ctx.ok(ctx.render("camera"), "camera")
+    ctx.expect((after.get("location"), after.get("target")) == (camera.get("location"), camera.get("target")),
+               "a zoom on a deleted id moved the view")
+
+
+@check("light-not-a-light", "light_set with a light and an object changes the light and lists the object", ["042.4"],
+       needs=["rhino"])
+def light_not_a_light(ctx):
+    from checks_rhino import bake_points, layer
+    point = bake_points(ctx, layer(ctx, ctx.n("LIT")))[0]
+    light = ctx.ok(ctx.render("light_add", type="point", location="0,0,10", name=ctx.n("L")), "light_add")["id"]
+    reply = ctx.render("light_set", ids=[light, point], intensity=0.5)
+    ctx.refused(reply, "Not every light was modified: 1 of 2 match no light in the document (see notFound)")
+    held = {i["id"]: i["intensity"] for i in ctx.ok(ctx.render("light_list"), "light_list")["lights"]}
+    ctx.expect(reply.get("notFound") == [point] and held.get(light) == 0.5, f"light_set: {reply.raw[:300]}; intensity {held.get(light)}")
+
+
+@check("picture-replace", "replace keeps a locked picture and says so, and replaces both once it is unlocked", ["042.6"],
+       needs=["rhino", "rhino-empty"])
+def picture_replace(ctx):
+    from checks_rhino import PNG, layer, rhino_objects
+    home, name = layer(ctx, ctx.n("PICS")), ctx.n("PIC")
+    picture = os.path.join(ctx.run.workdir, f"{ctx.n('pic')}.png")
+    with open(picture, "wb") as file:
+        file.write(PNG)
+    where = {"path": picture, "x": 0, "y": 0, "z": 0, "width": 1, "height": 1, "layer": home, "name": name}
+    first = ctx.ok(ctx.scene("place_image", **where), "place_image")["objectId"]
+    ctx.ok(ctx.scene("deselect"), "deselect")
+    ctx.ok(ctx.scene("select", ids=[first]), "select it")
+    ctx.ok(ctx.scene("script", cmd="_Lock"), "lock it")  # the model holds nothing else, so _Unlock below touches only ours
+    try:
+        kept = ctx.ok(ctx.scene("place_image", replace="true", **where), "place_image replace on a locked one")
+        named = [i for i, o in rhino_objects(ctx).items() if o.get("name") == name]
+        ctx.expect((kept.get("replaced"), kept.get("notReplaced")) == (0, [first]) and len(named) == 2
+                   and "1 of 1 earlier objects with this name were not replaced" in (kept.get("note") or ""), f"replace: {kept.raw[:500]}")
+    finally:
+        ctx.ok(ctx.scene("script", cmd="_Unlock"), "unlock")
+    both = ctx.ok(ctx.scene("place_image", replace="true", **where), "place_image replace on both")
+    named = [i for i, o in rhino_objects(ctx).items() if o.get("name") == name]
+    ctx.expect((both.get("replaced"), both.get("notReplaced")) == (2, None) and named == [both.get("objectId")],
+               f"replace both: {both.raw[:400]}; named {named}")
+    forget(ctx, [i for i in ctx.run.rhino_ids if i not in named])
+
+
+@check("hidden-objects", "objects lists a hidden object and one on a hidden layer as not visible, only with includeHidden",
+       ["042.9"], needs=["rhino"])
+def hidden_objects(ctx):
+    from checks_rhino import bake_points, layer
+    shown_on, hidden_on = layer(ctx, ctx.n("SEEN")), layer(ctx, ctx.n("UNSEEN"))
+    hidden, free = bake_points(ctx, shown_on)[:2]
+    under = bake_points(ctx, hidden_on)[0]
+    ctx.ok(ctx.scene("hide", ids=[hidden]), "hide one")
+    ctx.ok(ctx.scene("layer_set", name=hidden_on, visible="false"), "hide a layer")
+    try:
+        every = {o["id"]: o for o in ctx.ok(ctx.scene("objects", limit=100000, includeHidden="true"), "objects")["objects"]}
+        ctx.expect([every.get(i, {}).get("visible") for i in (hidden, under, free)] == [False, False, True],
+                   f"includeHidden='true': {[every.get(i) for i in (hidden, under, free)]}")
+        seen = {o["id"] for o in ctx.ok(ctx.scene("objects", limit=100000, includeHidden="false"), "objects")["objects"]}
+        ctx.expect(hidden not in seen and under not in seen and free in seen, "includeHidden='false' listed a hidden object")
+    finally:
+        ctx.ok(ctx.scene("layer_set", name=hidden_on, visible="true"), "show the layer")
+        ctx.ok(ctx.scene("show", ids=[hidden]), "show the object")  # Rhino will not delete a hidden one
+
+
+@check("malformed-request", "a body that is not JSON answers 400 and the log names the port", ["043.1"])
+def malformed_request(ctx):
+    import http.client
+    client = ctx.run.client
+    conn = http.client.HTTPConnection(client.host, client.port, timeout=30)
+    try:
+        conn.request("POST", "/mcp", b"not json", {"Accept": "application/json", "Content-Type": "application/json"})
+        status = conn.getresponse().status
+    finally:
+        conn.close()
+    ctx.expect(status == 400, f"a body that is not JSON answered {status}")
+    log = ctx.ok(ctx.inspect("log", limit=200), "log")["entries"]
+    ctx.expect(any(e["message"].startswith(f"Malformed request (port {client.port}): ") for e in log),
+               f"the log has no 'Malformed request (port {client.port})' line")
+
+
+# ---- after the renames, the plugin serves its tools, prompts, guides and help (VRF-048) ----
+
+SEVEN = ["gh_canvas", "gh_document", "gh_inspect", "gh_script", "gh_wire", "rhino_render", "rhino_scene"]
+PROMPT_ARGS = {"create_parametric_geometry": {"geometry_type": "zzspiral", "parameter_count": "7"},
+               "debug_data_mismatch": {"component_id": "zzcomp"}, "setup_script_component": {"language": "python", "purpose": "zzpurpose"},
+               "optimize_canvas": {}, "plan_definition": {"goal": "zzgoal"}}
+# Each guide's opening, as the live host returned it.
+GUIDE_OPENINGS = {"gh://docs/getting-started": "# Grasshopper via Cordyceps", "gh://docs/best-practices": "<!-- The working method",
+                  "gh://docs/common-errors": "# Common Errors", "gh://patterns/grid-array": "# Grid Array"}
+
+
+@check("renamed-plugin", "the plugin names its seven tools and five prompts, and serves each guide's own text", ["048.1", "048.2", "048.3"])
+def renamed_plugin(ctx):
+    client = ctx.run.client
+    ctx.at("048.1")
+    ctx.ok(ctx.inspect("connection"), "connection")
+    tools = sorted(t["name"] for t in client.rpc("tools/list")["result"]["tools"])
+    ctx.expect(tools == SEVEN, f"tools/list: {tools}")
+    ctx.at("048.2")
+    listed = {p["name"]: [a["name"] for a in p.get("arguments") or []] for p in client.rpc("prompts/list")["result"]["prompts"]}
+    ctx.expect({n: sorted(a) for n, a in listed.items()} == {n: sorted(a) for n, a in PROMPT_ARGS.items()}, f"prompts/list: {listed}")
+    for name, given in PROMPT_ARGS.items():
+        got = client.rpc("prompts/get", {"name": name, "arguments": given})
+        text = " ".join(m["content"]["text"] for m in (got.get("result") or {}).get("messages") or [])
+        ctx.expect(text and all(v in text for v in given.values()) and "not found" not in text.lower(),
+                   f"prompts/get {name}: {json.dumps(got)[:300]}")
+    ctx.at("048.3")
+    for uri, opening in GUIDE_OPENINGS.items():
+        text = client.rpc("resources/read", {"uri": uri})["result"]["contents"][0]["text"]
+        ctx.expect(text.startswith(opening) and "Documentation content coming soon" not in text, f"{uri}: {text[:120]!r}")
+    about = {r["uri"]: r.get("description") or "" for r in client.rpc("resources/list")["result"]["resources"]}
+    ctx.expect(about.get("gh://docs/common-errors") and "connection failed" not in about["gh://docs/common-errors"],
+               f"resources/list describes common-errors as {about.get('gh://docs/common-errors')!r}")
+
+
+@check("renamed-replies", "a Grasshopper and a Rhino refusal, colours as #RRGGBB, and the help text read as before",
+       ["048.4", "048.5"], needs=["rhino"])
+def renamed_replies(ctx):
+    ctx.at("048.4")
+    missing = ctx.canvas("info", id="nothing-here")
+    ctx.refused(missing, "No object named 'nothing-here'.")
+    ctx.expect(missing.get("code") == "unknown_object", f"info: {missing.raw[:200]}")
+    ctx.refused(ctx.scene("layer_set", name="Default", visible="maybe"), "Invalid 'visible' value: 'maybe'. Use true/false, 1/0, or yes/no.")
+    default = next((entry for entry in ctx.ok(ctx.scene("layers"), "layers")["layers"] if entry["fullPath"] == "Default"), {})
+    ctx.expect(default.get("visible") is True, f"the refused layer_set changed Default: {default}")
+    light = ctx.ok(ctx.render("light_add", type="point", location="0,0,10", name=ctx.n("L")), "light_add")["id"]
+    colour = next(i for i in ctx.ok(ctx.render("light_list"), "light_list")["lights"] if i["id"] == light)["color"]
+    ctx.expect(re.fullmatch(r"#[0-9A-F]{6}", colour), f"a light's color is {colour!r}")
+    paint = ctx.n("PBR")
+    ctx.ok(ctx.render("material_create", name=paint, color="#12AB34"), "material_create")
+    base = materials(ctx).get(paint, {}).get("baseColor")
+    ctx.expect(base == "#12AB34", f"a PBR material's baseColor is {base!r}")
+    ctx.at("048.5")
+    sweep_help = json.dumps(ctx.doc("help").get("actions", {}).get("sweep"))
+    ctx.expect("One sweep at a time in this Rhino: another is refused, with nothing changed, while one is running" in sweep_help
+               and "or has not yet put its control back" in sweep_help, f"gh_document help, sweep: {sweep_help[:300]}")
+    canvas_help = ctx.canvas("help").raw
+    for said in ("'Python 3 Script' and 'Stream Filter' always mean the built-in Grasshopper type",
+                 "answers 'code' pin_mismatch or no_document, and one given an argument it does not use unused_argument"):
+        ctx.expect(said in canvas_help, f"gh_canvas help lacks {said!r}")
+
+
+# ---- names that mean one thing, refusals that change nothing (VRF-050) ----
+
+@check("one-layer-name", "a layer name two layers share is refused by objects, select, layer_create and bake",
+       ["050.2"], needs=["rhino"])
+def one_layer_name(ctx):
+    from checks_rhino import bake_points, layer, layers
+    walls, only = ctx.n("Walls"), ctx.n("Only")
+    a, b = layer(ctx, ctx.n("A")), layer(ctx, ctx.n("B"))
+    paths = [layer(ctx, walls, a), layer(ctx, walls, b)]
+    home = layer(ctx, only, layer(ctx, ctx.n("C")))
+    point = bake_points(ctx, paths[0])[0]
+    said = "Layer name '{}' is ambiguous: 2 layers have it. Use a full path: '{}', '{}'".format(walls, *paths)
+    ctx.refused(ctx.scene("objects", layer=walls), said, what="objects")
+    listed = ctx.ok(ctx.scene("objects", layer=paths[0].lower(), limit=100000), "objects by the full path in lower case")["objects"]
+    ctx.expect(point in [o["id"] for o in listed] and all(o["layer"] == walls for o in listed), f"objects on {paths[0]}: {listed[:2]}")
+    ctx.ok(ctx.scene("deselect"), "deselect")
+    ctx.refused(ctx.scene("select", layer=walls), said, what="select")
+    chosen = [o["id"] for o in ctx.ok(ctx.scene("objects", limit=100000), "objects")["objects"] if o.get("selected")]
+    ctx.expect(not chosen, f"a refused select selected {chosen}")
+    ctx.refused(ctx.scene("layer_create", name=ctx.n("Sub"), parent=walls), "parent: " + said, what="layer_create under it")
+    circle = ctx.add("Curve/Circle", "CIRC")
+    ctx.solve()
+    before = set(layers(ctx))
+    ctx.refused(ctx.canvas("bake", id=circle, layer=walls), said, what="bake")
+    ctx.expect(set(layers(ctx)) == before, "a refused bake made a layer")
+    baked = ctx.ok(ctx.canvas("bake", id=circle, layer=only), "bake onto a short name")
+    ctx.expect(baked.get("layer") == home and only not in layers(ctx), f"bake layer={only!r}: {baked.raw[:300]}")
+
+
+@check("objects-filters", "objects refuses a type or layer it cannot read; layer_create looks where it would make the layer",
+       ["050.3", "050.4"], needs=["rhino"])
+def objects_filters(ctx):
+    from checks_rhino import layer
+    ctx.at("050.3")
+    nosuch = ctx.scene("objects", type="nosuch")
+    ctx.refused(nosuch, "Unknown type filter: 'nosuch'. Use brep, curve, mesh, point, surface, annotation, extrusion, subd, "
+                        "pointcloud, hatch, light — or 'all' to list every type")
+    missing = ctx.scene("objects", layer=ctx.n("NoSuchLayer"))
+    ctx.refused(missing, f"Layer '{ctx.n('NoSuchLayer')}' not found")
+    ctx.expect("objects" not in nosuch and "objects" not in missing, "a refused objects call listed objects")
+    ctx.ok(ctx.scene("objects", type="all"), "objects type='all'")
+    ctx.at("050.4")
+    name, parent = ctx.n("X"), layer(ctx, ctx.n("PA"))
+    layer(ctx, name)
+    under = ctx.ok(ctx.scene("layer_create", name=name, parent=parent), "layer_create under a parent")
+    ctx.expect(under.get("created") is True and under.get("fullPath") == f"{parent}::{name}", f"layer_create: {under.raw[:300]}")
+    again = ctx.ok(ctx.scene("layer_create", name=name, parent=parent), "the same layer_create again")
+    ctx.expect(again.get("alreadyExists") is True and again.get("fullPath") == f"{parent}::{name}", f"again: {again.raw[:300]}")
+    ctx.refused(ctx.scene("layer_create", name=ctx.n("Y"), color="notacolor"), "Invalid color: notacolor")
+
+
+@check("one-failed-id", "one failed id on move, preview or enable is at the top of the reply", ["050.7"])
+def one_failed_id(ctx):
+    moved = ctx.canvas("move", id="nosuch", x=0, y=0)
+    ctx.refused(moved, "No object named 'nosuch'.", what="move")
+    entry = (moved.get("results") or [{}])[0]
+    ctx.expect((moved.get("code"), moved.get("total"), "candidates" in moved) == ("unknown_object", 1, True)
+               and (entry.get("error"), entry.get("code")) == ("No object named 'nosuch'.", "unknown_object"), f"move: {moved.raw[:400]}")
+    for action in ("preview", "enable"):
+        reply = ctx.canvas(action, ids=["nosuch"], enabled="false")
+        ctx.refused(reply, "No object named 'nosuch'.", what=action)
+        ctx.expect(reply.get("code") == "unknown_object" and "see results" not in reply.error, f"{action}: {reply.raw[:300]}")
+
+
+@check("loop-when-asked", "connect makes a loop with allowLoop, Grasshopper reports it, and a parameter cannot feed itself",
+       ["050.8"])
+def loop_when_asked(ctx):
+    p, q = ctx.add("Addition", "P"), ctx.add("Addition", "Q")
+    ctx.connect(p, q, "A")
+    back = {"sourceId": q, "sourceParam": "R", "targetId": p, "targetParam": "A"}
+    offer = "If you want the loop, gh_wire(action='connect') makes it with allowLoop=true"
+    refused = ctx.wire("connect", **back)
+    ctx.refused(refused, "This wire closes a loop:")
+    ctx.expect(refused.error.endswith(offer), f"the refusal's end: {refused.error!r}")
+    ctx.refused(ctx.wire("validate", **back), "This wire closes a loop:", what="validate")
+    made = ctx.ok(ctx.wire("connect", allowLoop="true", **back), "connect with allowLoop")
+    names = f"{ctx.n('P')} (Addition) → {ctx.n('Q')} (Addition) → {ctx.n('P')} (Addition)"
+    ctx.expect(made.get("loop") == names, f"loop: {made.get('loop')!r}")
+    ctx.solve()
+    health = ctx.health_of(p)
+    ctx.expect((health.get("status"), health.get("message")) == ("ERROR", "Recursive data stream found, this component depends on itself"),
+               f"P after a solve: {health}")
+    unused = ctx.wire("validate", allowLoop="true", **back)
+    ctx.refused(unused, "'validate' has no argument 'allowLoop'")
+    ctx.expect(unused.get("code") == "unused_argument", f"validate allowLoop: {unused.raw[:300]}")
+    number = ctx.add("Params/Number", "N")
+    itself = ctx.wire("connect", sourceId=number, targetId=number, allowLoop="true")
+    ctx.refused(itself, "This wire would feed")
+    ctx.expect(itself.error.endswith("Grasshopper ignores a wire from a parameter to itself, so none can be made"), f"{itself.error!r}")
+    ctx.ok(ctx.inspect("connection"), "the next call")
