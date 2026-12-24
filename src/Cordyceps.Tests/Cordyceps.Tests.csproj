@@ -24,10 +24,13 @@
   <ItemGroup>
     <Compile Include="..\Cordyceps\Core\JsonTypeConverter.cs" Link="JsonTypeConverter.cs" />
     <Compile Include="..\Cordyceps\Core\DocumentLock.cs" Link="DocumentLock.cs" />
+    <Compile Include="..\Cordyceps\Core\BoundedUiInvoker.cs" Link="BoundedUiInvoker.cs" />
+    <Compile Include="..\Cordyceps\Core\UiWaitRefusal.cs" Link="UiWaitRefusal.cs" />
     <Compile Include="..\Cordyceps\Core\InFlightRequests.cs" Link="InFlightRequests.cs" />
     <Compile Include="..\Cordyceps\Core\AcceptBackoff.cs" Link="AcceptBackoff.cs" />
     <Compile Include="..\Cordyceps\Core\CommandStats.cs" Link="CommandStats.cs" />
     <Compile Include="..\Cordyceps\Core\CoalescingPoster.cs" Link="CoalescingPoster.cs" />
+    <Compile Include="..\Cordyceps\Core\HeartbeatGate.cs" Link="HeartbeatGate.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptDirective.cs" Link="ScriptDirective.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptParamDefs.cs" Link="ScriptParamDefs.cs" />
     <Compile Include="..\Cordyceps\Core\ScriptSourceWriter.cs" Link="ScriptSourceWriter.cs" />
@@ -74,6 +77,7 @@
     <Compile Include="..\Cordyceps\Core\PlaceImageValidation.cs" Link="PlaceImageValidation.cs" />
     <Compile Include="..\Cordyceps\Core\LayerInputs.cs" Link="LayerInputs.cs" />
     <Compile Include="..\Cordyceps\Core\LayerReplies.cs" Link="LayerReplies.cs" />
+    <Compile Include="..\Cordyceps\Core\RhinoNames.cs" Link="RhinoNames.cs" />
     <Compile Include="..\Cordyceps\Core\ParseHelpers.cs" Link="ParseHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\BoolArguments.cs" Link="BoolArguments.cs" />
     <Compile Include="..\Cordyceps\Core\IdBatch.cs" Link="IdBatch.cs" />
@@ -86,7 +90,9 @@
     <Compile Include="..\Cordyceps\Core\GroupMove.cs" Link="GroupMove.cs" />
     <Compile Include="..\Cordyceps\Core\GroupRemove.cs" Link="GroupRemove.cs" />
     <Compile Include="..\Cordyceps\Core\BulkOutcome.cs" Link="BulkOutcome.cs" />
+    <Compile Include="..\Cordyceps\Core\BakeOutcome.cs" Link="BakeOutcome.cs" />
     <Compile Include="..\Cordyceps\Core\MaterialColor.cs" Link="MaterialColor.cs" />
+    <Compile Include="..\Cordyceps\Core\RenderSettingsInputs.cs" Link="RenderSettingsInputs.cs" />
     <Compile Include="..\Cordyceps\Core\ResponseHelpers.cs" Link="ResponseHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\McpNaming.cs" Link="McpNaming.cs" />
     <Compile Include="..\Cordyceps\Core\PromptTemplate.cs" Link="PromptTemplate.cs" />

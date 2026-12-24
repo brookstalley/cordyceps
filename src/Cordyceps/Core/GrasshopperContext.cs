@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.ExceptionServices;
 using Cordyceps.Core.Canvas;
 using Grasshopper;
 using Grasshopper.GUI.Canvas;
@@ -13,78 +12,57 @@ namespace Cordyceps.Core
     /// <summary>
     /// Provides thread-safe access to Grasshopper documents.
     /// All Grasshopper operations must run on the UI thread.
-    /// Uses a <see cref="DocumentLock"/> (a bounded mutex) to serialize document
-    /// modifications from concurrent HTTP requests without letting a single slow or
-    /// wedged operation block every subsequent request forever.
+    /// Calls from request threads are serialized by a <see cref="DocumentLock"/> and handed to
+    /// the UI thread by a <see cref="BoundedUiInvoker"/>, so no call waits without a bound for its
+    /// work to start, and a call that gave up never has its work run later.
     /// </summary>
     public class GrasshopperContext
     {
         /// <summary>
-        /// Maximum time to wait to acquire the document lock before failing fast with
-        /// <see cref="DocumentBusyException"/>. Generous, so a legitimate long single
-        /// operation doesn't trip it, but finite, so a wedged UI thread no longer makes
-        /// every request hang indefinitely. RhinoCommon's <c>InvokeAndWait</c> cannot
-        /// itself be cancelled (see <c>.prawduct/artifacts/api-notes-rhinocommon.md</c>),
-        /// so this bounds the <em>waiters</em>, not the holder of a wedged operation.
+        /// Every call's hand-off to the UI thread, shared by all contexts because they share one Rhino
+        /// document and one UI thread. A call waits at most
+        /// <see cref="BoundedUiInvoker.DefaultStartBound"/> for the document lock and for Rhino to
+        /// start its work, then fails with <see cref="DocumentBusyException"/> having done nothing;
+        /// once the work has started, the call waits for it to end. It posts with
+        /// <c>RhinoApp.InvokeOnUiThread</c> from a background thread, never with
+        /// <c>RhinoApp.InvokeAndWait</c>, which waits without a bound on a done flag every plugin in
+        /// the process shares (<c>.prawduct/artifacts/api-notes-rhinocommon.md</c>).
         /// </summary>
-        private const int DOCUMENT_LOCK_TIMEOUT_SECONDS = 120;
+        private static readonly BoundedUiInvoker _ui = new BoundedUiInvoker(
+            new DocumentLock(),
+            work => RhinoApp.InvokeOnUiThread(work),
+            SolverState.Shared,
+            () => SolverState.Shared.Derive(),
+            BoundedUiInvoker.DefaultStartBound,
+            ex => DebugLog.Error($"A Cordyceps call failed on the UI thread outside its own work: {ex}"));
 
         /// <summary>
-        /// Lock serializing document access. Static so a single shared Rhino document is
-        /// serialized across all contexts (and any additional server instances).
+        /// Execute an action on the Rhino UI thread and return the result. Waits a bounded time for
+        /// the work to start and then for as long as it runs; see <see cref="_ui"/>.
         /// </summary>
-        private static readonly DocumentLock _documentLock =
-            new DocumentLock(TimeSpan.FromSeconds(DOCUMENT_LOCK_TIMEOUT_SECONDS));
-
-        /// <summary>
-        /// Execute an action on the Rhino UI thread and return the result.
-        /// Serializes document access via the bounded <see cref="DocumentLock"/>.
-        /// </summary>
+        /// <exception cref="DocumentBusyException">The work did not start in time, or Rhino refused
+        /// it. It has not run and will not.</exception>
         public T ExecuteOnUiThread<T>(Func<T> action)
         {
-            // Re-entrancy guard: if we're already on the UI thread, run inline. Re-marshaling
-            // via InvokeAndWait from the UI thread would deadlock, and acquiring the document
-            // lock here could deadlock against a worker thread already blocked in InvokeAndWait.
+            // Re-entrancy guard: if we're already on the UI thread, run inline. Posting from the UI
+            // thread would wait for itself, and taking the document lock here could deadlock against
+            // a request thread that holds it and waits for this thread.
             if (!RhinoApp.InvokeRequired)
                 return action();
 
-            return _documentLock.Run(() =>
+            try
             {
-                T result = default;
-                ExceptionDispatchInfo captured = null;
-
-                // Occupying the UI thread here starves the liveness heartbeat exactly as a modal
-                // dialog would. Recording it lets the status layer tell "we asked Rhino to do
-                // something slow" apart from "the host is stuck waiting on a human" — states that
-                // are indistinguishable from a stale heartbeat alone.
-                SolverState.Shared.BeginUiWork();
-                try
-                {
-                    RhinoApp.InvokeAndWait(new Action(() =>
-                    {
-                        try
-                        {
-                            result = action();
-                        }
-                        catch (Exception ex)
-                        {
-                            captured = ExceptionDispatchInfo.Capture(ex);
-                        }
-                    }));
-                }
-                finally
-                {
-                    SolverState.Shared.EndUiWork();
-                }
-
-                captured?.Throw();
-                return result;
-            });
+                return _ui.Run(action);
+            }
+            catch (DocumentBusyException ex)
+            {
+                DebugLog.Warn($"UI call not started ({ex.Reason}): {ex.Message}");
+                throw;
+            }
         }
 
         /// <summary>
-        /// Execute an action on the Rhino UI thread (no return value).
-        /// Serializes document access via the bounded <see cref="DocumentLock"/>.
+        /// Execute an action on the Rhino UI thread (no return value). See the generic overload.
         /// </summary>
         public void ExecuteOnUiThread(Action action)
         {
@@ -95,34 +73,32 @@ namespace Cordyceps.Core
                 return;
             }
 
-            _documentLock.Run(() =>
+            ExecuteOnUiThread<object>(() => { action(); return null; });
+        }
+
+        /// <summary>
+        /// Run a read that needs the UI thread, answering with the busy reply instead when the UI
+        /// thread is held: at once when the cached status already says so, and when the bound passes
+        /// with the status saying so then. The readers that can be asked during a solve (outline,
+        /// tree, status) answer through this, so a read refused at the bound says what one refused
+        /// at once says. A refusal for any other cause keeps its own message.
+        /// </summary>
+        internal string ReadOrBusy(Func<string> read)
+        {
+            var before = SolverState.Shared.Derive();
+            if (UiWaitRefusal.ReaderAnswersBusy(before))
+                return StatusEnvelope.BusyResult(before);
+
+            try
             {
-                ExceptionDispatchInfo captured = null;
-
-                // See the generic overload: recorded so a slow operation of ours is not mistaken
-                // for a host wedged behind a dialog.
-                SolverState.Shared.BeginUiWork();
-                try
-                {
-                    RhinoApp.InvokeAndWait(new Action(() =>
-                    {
-                        try
-                        {
-                            action();
-                        }
-                        catch (Exception ex)
-                        {
-                            captured = ExceptionDispatchInfo.Capture(ex);
-                        }
-                    }));
-                }
-                finally
-                {
-                    SolverState.Shared.EndUiWork();
-                }
-
-                captured?.Throw();
-            });
+                return ExecuteOnUiThread(read);
+            }
+            catch (DocumentBusyException)
+            {
+                var after = SolverState.Shared.Derive();
+                if (!UiWaitRefusal.ReaderAnswersBusy(after)) throw;
+                return StatusEnvelope.BusyResult(after);
+            }
         }
 
         /// <summary>

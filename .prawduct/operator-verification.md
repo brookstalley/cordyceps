@@ -22,8 +22,11 @@ so this was reasoned + statically reviewed, not executed.
   return identical results to before, with no added latency.
 - **Wedge no longer hangs the server:** configure a Python script component with an infinite loop
   (e.g. `while True: pass`) and trigger it; while it's stuck, issue another MCP request. Expected:
-  the second request returns within ~120s with `{"success": false, "error": "Document is busy…"}`
-  (a structured error), **not** an indefinite hang. Before this change every later request hung forever.
+  the second request returns within about 30 s with `{"success": false, "error": "Rhino did not start
+  this call within 30 s: Grasshopper has been solving …"}` (a structured error; the loop runs inside a
+  solve, so the solving wording), **not** an indefinite hang. Before this change every later request hung
+  forever; from this entry until the bounded UI wait (VRF-051) it returned after ~120 s with "Document is
+  busy…".
 - **Server stays responsive after:** subsequent requests keep returning the busy error (rather than
   the connection dying); restarting Rhino clears the wedged holder.
 - (Optional) Confirm no deadlock if any UI-thread-originated path calls a tool (the inline branch).
@@ -461,8 +464,8 @@ not executed. The reporter's stale program was never reproduced here.
   hooks were chosen because they never call `ExpireSolution(true)`/`NewSolution`, which is what
   corrupted clusters before v1.4.6.
 - **Latency:** `set` now compiles inline, so the first script write of a session can take
-  noticeably longer. Confirm it is seconds, not minutes — a compile over ~120s would start tripping
-  the document-lock timeout for concurrent requests.
+  noticeably longer. Confirm it is seconds, not minutes — a compile over ~30s would get concurrent
+  requests refused with "Rhino did not start this call within 30 s: another Cordyceps operation …".
 - **Version reporting (Chunk 03):** the MCP `initialize` response reports
   `1.5.0-rc.2+build<stamp>`, not `1.5.0.0`. This is what lets a tester prove which build they are on.
 
@@ -876,8 +879,9 @@ outline does need real files and real runtime messages.
 15. Hold the UI thread with a long solve (15 s or more) and call `outline` once the UI thread has
     been held for more than five seconds (`gh_inspect(action='connection')` reads `ui: blocked`):
     it returns the busy result (`success: false`, `solving: true`) at once instead of waiting. An
-    `outline` sent earlier, while the UI still reads as responsive, waits for the solve and then
-    answers; `tree` and `status` do the same. (`recompute` refuses as soon as any solve runs.)
+    `outline` sent earlier, while the UI still reads as responsive, waits at most 30 s: it answers
+    when the solve ends sooner, and otherwise returns the same busy result at about 30 s; `tree` and
+    `status` do the same. (`recompute` refuses as soon as any solve runs.)
 16. `outline id='<a group's id>', depth=3` is an error; `outline depth=3` without `id` is an error;
     `outline id='<a group's id>'` shows that group's detail.
 17. `gh_inspect(action='status', category='Params')` returns the sliders, panels and free
@@ -2171,3 +2175,192 @@ after the review's fixes):
   with "File is not a recognized image" and no layer was made
 - not run: 2 (no Windows machine), 3 (no dialog was opened), and the placing of a real `.tga`, `.hdr` or
   `.exr` picture in step 4 (none at hand; the signatures are unit-tested)
+
+## VRF-050 — pre-release-fixes Chunks 01–05 — refusals that change nothing, names that mean one thing, replies that say what was done
+
+**Status:** pending
+**Added:** 2026-12-24 (pre-release-fixes)
+**Where to verify:** Rhino 8 + Grasshopper on a new, empty definition in an empty model, with the `.gha` built
+from this branch, and the smoke harness or an MCP client connected.
+
+**Why this needs a human:** the name rule, the render-settings checks, bake's outcome and the loop decision are
+host-free and tested, but what they are handed is Rhino's: its layer, material and environment tables (whether it
+keeps two materials of one name, whether `Materials` lists legacy materials as read), its undo list, whether every
+`RenderSettings`, `GroundPlane`, `Skylight` and `Sun` setter writes through at once (read in the decompiled SDK and
+runtime; the native macOS setter was not read), whether `Objects.Add*` returns an empty id for geometry it refuses on
+macOS, and what `IGH_Goo.IsValid`, `IsValidWhyNot` and `TypeName` give. That Grasshopper accepts a wire that closes a
+loop and reports it at the next solve was read in its source, not seen; no feedback component (HoopSnake) was tried.
+
+**Verify:**
+
+1. **A material or environment name means one (#227):** in Rhino's Materials panel make two materials named `Twin`
+   (duplicate one and rename the copy; if Rhino will not keep the name, name the copy `twin`), and in the
+   Environments panel two environments named `Sky` the same way. Bake or draw a box.
+   - `rhino_render(action='material_apply', ids='["<box id>"]', material='Twin')` answers `success: false`,
+     `Material name 'Twin' is ambiguous: 2 materials have it: 'Twin' (id …), 'twin' (id …). Pass the id of the one
+     you mean`, and the box keeps its material. The same call with `material='<one of those ids>'` succeeds, and
+     `material` is that one's name.
+   - `material_texture`, `material_delete name='Twin'`, `ground material='Twin'`, `env_set environment='Sky'`,
+     `env_delete name='Sky'` and `skylight customEnvironment='Sky'` are each refused the same way (`Environment
+     name 'Sky' is ambiguous: …` for the last three), and `material_list` and `env_list` show nothing removed.
+     `material_delete name='<id>'` succeeds with `deleted: true` and that material's own `name` and `id`.
+   - `material_create name='Twin'` and `env_create name='Sky', color='#87CEEB'` are refused with `… Choose a name
+     no other material has` (`… environment has`), and nothing is created.
+   - `material_apply material='0'`, with no material named `0`, answers `Material '0' not found`; it used to
+     apply legacy material 0 when the table had one.
+   - A material only the legacy table has: in Rhino's Python editor run `import Rhino, scriptcontext as sc;
+     m = Rhino.DocObjects.Material(); m.Name = 'OldOnly'; sc.doc.Materials.Add(m)`. `material_apply
+     ids='["<box id>"]', material='OldOnly'` succeeds with `material: "OldOnly"`, and the box's object properties
+     show that material. Record whether `material_list` shows `OldOnly`.
+   - A render material in use is not ambiguous with its own legacy entry: `material_create name='Painted'`, then
+     `material_apply ids='["<box id>"]', material='Painted'` succeeds. Draw a second box: `material_apply
+     ids='["<second box id>"]', material='Painted'` succeeds too, with `material: "Painted"`, not `Material name
+     'Painted' is ambiguous: …`.
+2. **A layer name means one layer (#227):** `rhino_scene` `layer_create name='A'`, `name='B'`, `name='Walls'
+   parent='A'`, `name='Walls' parent='B'`, `name='C'`, `name='Only' parent='C'`; put an object on `A::Walls`.
+   - `objects layer='Walls'` answers `success: false`, `Layer name 'Walls' is ambiguous: 2 layers have it. Use a
+     full path: 'A::Walls', 'B::Walls'`. `objects layer='a::walls'` lists the object on `A::Walls` and nothing on
+     `B::Walls`.
+   - `select layer='Walls'` is refused the same way and the selection is as it was. `layer_create name='Sub',
+     parent='Walls'` answers `parent: Layer name 'Walls' is ambiguous: …` and makes nothing.
+   - With a component whose output is a circle on the canvas, `gh_canvas(action='bake', id='<it>', layer='Walls')`
+     is refused the same way, and `layers` shows no new top-level `Walls`. `bake layer='Only'` bakes onto
+     `C::Only` (the reply's `layer` is `"C::Only"`), and `layers` shows no top-level `Only`.
+3. **`objects` refuses a filter it cannot read (#188):** `objects type='nosuch'` answers `Unknown type filter:
+   'nosuch'. Use brep, curve, mesh, point, surface, annotation, extrusion, subd, pointcloud, hatch, light — or
+   'all' to list every type`; `objects layer='NoSuchLayer'` answers `Layer 'NoSuchLayer' not found`; both
+   `success: false` with no `objects`. `objects type='all'` lists everything.
+4. **`layer_create` looks where it would make the layer:** with a top-level `X`, `layer_create name='X',
+   parent='A'` answers `created: true` and `fullPath: "A::X"`; the same call again answers `alreadyExists: true`
+   with `fullPath: "A::X"`. `layer_create name='X', color='notacolor'` answers `Invalid color: notacolor`.
+5. **A refused render setting changes nothing (#187):** read `rhino_render(action='sun')` and note Rhino's Undo
+   list (Edit menu).
+   - `sun sunEnabled='true', azimuth=90, sunAltitude=120` answers `success: false`, `Invalid sunAltitude: 120 (must
+     be -90 to 90).`; a second `sun` read shows `enabled` and `azimuth` as before, and the Undo list has no new
+     `Cordyceps sun`. The read itself added no Undo entry either.
+   - `sun azimuth=400, dateTime='never'` names both values in one error.
+   - `settings colorTop='#FF0000', colorBottom='notacolor'` is refused and `colorTop` reads as before.
+     `ground groundEnabled='true', material='NoSuch'` answers `Material 'NoSuch' not found` and `enabled` reads as
+     before. `skylight skylightEnabled='true', shadowIntensity=-1` answers `Invalid shadowIntensity: -1 (must be a
+     finite number >= 0).` and `enabled` reads as before.
+   - `ground material='<a material's id>'` succeeds with `material` in `modified`, and the ground plane shows it in
+     Rendered mode.
+6. **`bake` says what it did not bake (#184):** count the layers and note the Undo list.
+   - A `Maths/Addition` component with two numbers in: `bake id='<it>'` answers `success: false`, `Nothing was
+     baked: none of the 1 items could be baked (see skipped)`, `itemCount: 1`, `skipped: [{output, index: 0, type, reason: "not geometry, so there is
+     nothing to bake"}]` (`output` the output's nickname, `type` as Grasshopper names it), and the Undo list has no new `Cordyceps bake`. With `layer='Fresh'` it answers the same
+     with `layer: null`, and `layers` has no `Fresh`. With `layer='Fresh::Sub'` it answers the same with
+     `layer: null`, and `layers` has neither `Fresh` nor `Fresh::Sub`; the Undo list has no new `Cordyceps bake`.
+   - With a component whose output is a circle, and no layer `New` in the model: `bake layer='New::Deep'` succeeds
+     with `bakedCount: 1` and `layer: "New::Deep"`; `layers` shows a top-level `New` with `New::Deep` under it,
+     and the circle is on `New::Deep`. One Ctrl+Z in Rhino removes the circle. `bake layer='Other::'` answers
+     `Invalid layer path 'Other::': empty segment`, and `layers` has no `Other`.
+   - An `Evaluate Curve` component with a curve and one parameter wired in: `bake` succeeds with `bakedCount: 1`, `itemCount: 3`, the point in
+     `objectIds`, and the vector and the number in `skipped`, with a `note` `2 of 3 items were not baked: …`.
+   - A `Maths/Addition` component with nothing wired in (its output holds no items): `bake` succeeds with `itemCount: 0` and the note
+     `The component's outputs hold no items, so there was nothing to bake. …`.
+   - If an invalid item can be made upstream (a degenerate curve), its `reason` starts `the geometry is not
+     valid`; with only that item and `layer='Gone'`, the reply has `layer: null`, `layers` has no `Gone`; record whether
+     the Undo list has a new `Cordyceps bake`. Otherwise record it as not run.
+   - The case its review found untested: a bake onto a new nested path `P::Q` whose items are geometry but
+     none is baked, where Rhino deletes `Q` again but keeps `P`. The reply's `layer` should then be `"P"`, the
+     deepest layer made for the bake that stayed (and `"P::Q"` if both stayed), not null. This cannot be
+     provoked by hand: `ActionBake` in `src/Cordyceps/Tools/GhCanvasTool.cs` creates the layers and removes
+     them again inside one call on Rhino's UI thread, so nothing a person does lands between the two, and no
+     way is known to make Rhino refuse to delete a fresh, empty layer it has just made. Record it as not run;
+     the reply's rule was read in `ActionBake`, not seen.
+7. **One failed object is at the top of the reply (#218):** `gh_canvas(action='move', id='nosuch', x=0, y=0)`
+   answers `success: false`, `error: "No object named 'nosuch'."`, `code: "unknown_object"` and `candidates` at the
+   top, with `total: 1` and the same in `results[0]`. `preview ids='["nosuch"]', enabled='false'` answers with that
+   same `error` and `code`, not `1 of 1 id(s) failed — see results`; `enable` likewise.
+8. **`connect` makes a loop when asked (#131):** add two `Maths/Addition` components `P` and `Q`, and wire `P`'s
+   output into `Q`'s `A`.
+   - `gh_wire(action='connect', sourceId='Q', sourceParam='R', targetId='P', targetParam='A')` answers `success:
+     false`, `This wire closes a loop: …`, ending `If you want the loop, gh_wire(action='connect') makes it with
+     allowLoop=true`; nothing is wired. `validate` with the same ends answers the same error.
+   - The same `connect` with `allowLoop=true` succeeds, with `loop` naming both objects and ending where it
+     started. After `gh_document(action='recompute')`, `gh_inspect(action='status')` shows `Cyclical data stream
+     detected, parameter … is recursive.` on the loop, and the next calls keep answering.
+   - `validate` with `allowLoop=true` is refused with `code: "unused_argument"`.
+   - A Number parameter `N`: `connect sourceId='N', targetId='N', allowLoop=true` is refused, the error ending
+     `Grasshopper ignores a wire from a parameter to itself, so none can be made`.
+   - If HoopSnake or another feedback component is installed, the loop it needs is made with `allowLoop=true` and
+     runs; otherwise record it as not run.
+
+## VRF-051 — bounded-ui-wait Chunk 01 — no call waits more than 30 s for Rhino, and a call that gave up never runs later
+
+**Status:** pending
+**Added:** 2026-12-24 (bounded-ui-wait)
+**Where to verify:** Rhino 8 + Grasshopper on macOS, on a new, empty definition in an empty model, with the `.gha`
+built from this branch and an MCP client connected; step 1 also on a build from before it (1.5.0); step 8 on Windows.
+
+**Why this needs a human:** the start-or-cancel decision, the shared 30 s budget and each refusal's wording are
+host-free and tested, the race with real threads (`BoundedUiInvokerTests`, `UiWaitRefusalTests`). What they are
+handed is Rhino's, and was read, not seen: that `InvokeHelper` drops the callbacks queued behind one that throws
+(decompiled 8.0.23304 and 8.38), that on macOS the post returns once the main thread has processed it whether or
+not its callback ran (`otool` on `RhCommon.framework`), and whether a dialog's modal run loop runs posted work.
+The cause each refusal names comes from the live heartbeat and solve state, which only a running Rhino produces.
+The Windows native side of `RhinoApp.InvokeOnUiThread` was not read. Steps 1, 2 and 4 and part of 7 were run
+once by the builder on macOS, Rhino 8.38, on 2026-12-24 (what was seen is in `build-plan-bounded-ui-wait.md`, under
+Live proof); the rest has not been run live.
+
+**Verify:**
+
+1. **A dropped callback no longer hangs the bridge (#185):** run the lost-callback script with Rhino's
+   `rhinocode`: `"/Applications/Rhino 8.app/Contents/Resources/bin/rhinocode" script scripts/smoke/repro/lost_callback.py`
+   From background threads it
+   posts a callback that holds Rhino's UI thread for 3 s, then one that raises, then sends `gh_document(action='info')`
+   so that Cordyceps's callback is queued behind the raising one; at 50 s it sends a second `info`. It writes one
+   JSON line per event to `cordyceps-lost-callback-repro.jsonl` in the temp directory (the path is in the file's `start` line and the script's `OUT`), with `health` lines at 10 s and 35 s and
+   `verdict` lines at about 70 s and 180 s.
+   - Before this branch: the first call never answers (no answer when the script gives up at 150 s), and the second
+     fails after about 120 s with `Document is busy` or never answers; `/health` answers throughout. Restart Rhino
+     afterwards.
+   - On this branch: the first call fails at about 30 s with `Rhino did not start this call within 30 s: Rhino took
+     the request off its queue without running it. …`, and the second succeeds at once. If the heartbeat's own stamp
+     was queued behind the raising callback too, it was dropped with it; on macOS its post returns without it having
+     run, which releases the heartbeat's gate (`Core/HeartbeatGate.cs`), so the next tick's stamp runs and the 35 s
+     `health` line shows the UI thread responsive. A first call that says `… a dialog is almost certainly open …`, or
+     a 35 s `health` line with `modal_inferred: true` and no dialog open, is a failure of that release. (On Windows a
+     returned post is not known to mean the stamp was dropped, so the gate waits out its 30 s and that wording can
+     still appear.) Record which wording it gave and what the `health` lines said.
+   - The drop did not happen (the first call succeeds within seconds, and the `batch` lines show whether the raising
+     callback ran): run it again, or raise `HOLD_S` in the script. Record how many runs it took.
+2. **A call behind a long solve is refused at 30 s, and its work never runs later:** add a Python 3 Script
+   component whose code is `import time` and `time.sleep(45)` on two lines, a Number Slider `S`, and note Rhino's
+   Undo list. `gh_document(action='recompute', timeout=5)` answers `over_budget` while the solve goes on. At once
+   send `gh_canvas(action='move', id='S', x=600, y=600)`: at about 30 s it answers `success: false` with `Rhino did
+   not start this call within 30 s: Grasshopper has been solving '<the document>' for Ns, and the call waited
+   behind the solve. Nothing was done, so the call is safe to repeat. …` and `status.solving: true`. Poll
+   `gh_inspect(action='connection')` until `solving` is false: the solve completed (`gh_inspect(action='status')`
+   reads the script as OK), `S` has not moved, and the Grasshopper Undo list has no `Cordyceps: gh_canvas move`.
+3. **A read sent early in a long solve answers busy at 30 s (#216):** start the 45 s solve again
+   (`recompute, timeout=1`), and within its first 5 s, while `connection` still reads `ui: responsive`, send
+   `gh_canvas(action='outline')`, `gh_inspect(action='tree', id='S')` and `gh_inspect(action='status')` together.
+   Each answers at about 30 s with `success: false`, `solving: true` and the hint as `error`, the same reply the same
+   read gets at once when sent again at about 35 s. None says `Rhino did not start this call`.
+4. **A call behind another long call is refused with the "another Cordyceps operation" wording:** save a file
+   holding `import time` and `time.sleep(45)`, and send `rhino_scene(action='script', cmd='_-RunPythonScript
+   "<its path>"')`. A few seconds later send `gh_document(action='info')`: at about 30 s it answers `success: false`
+   with `Rhino did not start this call within 30 s: another Cordyceps operation is running on the Rhino UI thread.
+   …`, and meanwhile `connection` reads `ui: blocked`, `solving: false`, no `modal_inferred`. The `script` call
+   answers `success: true` after about 45 s. If the `script` call returns before the sleep ends (Rhino ran the
+   script off the UI thread), record that and this step as not run. A Grasshopper script component that sleeps does
+   not do for this: it runs inside a solve, so the wording is step 2's.
+5. **Behind a dialog:** with no solve running, open a modal dialog in Rhino by hand (Rhino's Options, say) and leave
+   it open. Within about 5 s `connection` shows `modal_inferred: true`. Then send `gh_document(action='info')`: it
+   answers at about 30 s with `Rhino did not start this call within 30 s: Rhino's UI thread has not responded for
+   Ns, no solve is running and Cordyceps is not using it, so a dialog is almost certainly open in Rhino and waiting
+   for a human. …`, and `connection` shows `modal_inferred: true` throughout the wait. On macOS a dialog's modal run
+   loop may run posted work instead: then the heartbeat stays fresh, `modal_inferred` stays false and the call
+   answers at once while the dialog is open. Either is right; record which, and which dialog. Wrong: the call
+   answering after much more than 30 s, or with the "another Cordyceps operation" wording. After the dialog is
+   closed, the next call succeeds.
+6. **`solve.unread`:** it needs a second solve to take the UI thread between the end of a recompute's solve and the
+   call that counts its errors, and hold it past 30 s. No way to force that order by hand is known, so this is
+   covered by unit tests only (`SolvePolicyTests` `CountAfter_*`, and `SweepPlanTests` for the sweep's two busy
+   stops). If a definition at hand starts a long solve of its own right after each one ends, try `recompute` on it
+   and record whether `solve.unread` appeared with `success: true`; otherwise record this step as not run.
+7. **The probe answers throughout:** during each of steps 1 to 5, `gh_inspect(action='connection')` and
+   `GET /health` answer within a second. Record the slowest.
+8. **The same on Windows:** steps 2 to 5 on a Windows machine. Record each wording and how long each refusal took.

@@ -51,6 +51,24 @@ document modified, so closing Rhino during one leaves the saved file as it was.
 It is also the only way a tool gets the focused document or the canvas: `TryGetActiveDocument` and
 `TryGetActiveCanvas` first ask the document pin (`Core/DocumentPin.cs`, set by `gh_document target`),
 and `DocumentGateGuardTests` fails on a direct read.
+`ExecuteOnUiThread` hands the work to host-free `Core/BoundedUiInvoker.cs`, under the document lock
+(`Core/DocumentLock.cs`). A call waits at most 30 s (`BoundedUiInvoker.DefaultStartBound`), the wait for
+the lock included, for Rhino to start its work, and without limit for started work to end. The work's
+wrapper and the giving-up caller each try one compare-and-exchange, so a call either did its work or
+failed with `DocumentBusyException` having done nothing, and a callback Rhino runs after the caller
+gave up does nothing. Rhino can drop a queued callback (`InvokeHelper` runs its queue in one `try`), so
+without the bound a dropped one would hang its call and every call behind it. The post is made with
+`RhinoApp.InvokeOnUiThread` by one background loop, never by the request thread, because on macOS it does
+not return until the main thread has run it; the request thread waits on the item's own signal. The
+refusal's reason (`UiWaitReason`) and wording come from the cached status in `Core/UiWaitRefusal.cs`,
+and when that status shows the UI thread held, `outline`, `tree` and `status` answer with the same busy
+reply they give at once when it is already held (`GrasshopperContext.ReadOrBusy`). A refusal says
+nothing was done, so an action whose work has run and that then needs one more UI call (counting a
+solve's errors in `Core/SolveCoordinator.cs`, a sweep's read) catches it and says what ran instead
+(`SolvePolicy.CountAfter`, `solve.unread`; `SweepPlan`'s busy stops). The
+"UI work in flight" count that the liveness inference reads is raised only while the work runs, on the
+UI thread, so a call waiting its turn behind a dialog does not hide the dialog, and a cancelled call
+never raised it.
 
 **Core/Edits/** - The edit layer: every Cordyceps call that changes a Grasshopper document's canvas
 content runs as one `EditTransaction`, so it is one Grasshopper undo step a human can Ctrl+Z, and a call that
@@ -95,7 +113,7 @@ reader to keep it (`keepUnreadable`), and its exception goes to the log. The lis
 `ObjectResolver.cs` is the one resolver for object and group ids (GUID, 8+ hex prefix, unique
 case-sensitive nickname; group names in the Groups scope; inside a batch, a ref too). It also decides the `code` and
 `candidates` of a refusal, which `LookupError.cs` carries to the reply. `WireRules.cs` decides whether a wire
-would close a loop or end at a missing plugin's placeholder, and in what order its two ends are judged; `Core/WirePlanner.cs` is its Grasshopper
+would close a loop or end at a missing plugin's placeholder, and in what order its two ends are judged, and `WireLoopPolicy` there whether a loop is made when `connect` is given `allowLoop`; `Core/WirePlanner.cs` is its Grasshopper
 side and the one judgement of a wire, for `gh_wire` `connect` and `validate` and a batch's `connect`. `Core/DataTrees/` holds the
 `gh_inspect(action='tree')` summaries and, in `ValuePreview.cs`, what `outputs`, `geometry` and
 `reports` show of a port's values; `DataTreeReader.cs` is the Grasshopper side of both.
@@ -165,6 +183,14 @@ Rhino tools:
   visibility
 - **RhinoRenderTool** (`rhino_render`) - Display modes, camera and named views, render settings,
   materials, environments, lights, ground plane, sun and skylight
+
+Rhino layer, material and environment names resolve in host-free `Core/RhinoNames.cs`, through
+`RhinoSceneTool.FindLayer` and `RhinoRenderTool.FindRenderMaterial` / `FindEnvironment`: change name
+resolution there, not at a call site. The layer an action puts objects on and creates when it is missing
+(`bake`, `set_layer`, `place_image`) is found or made, segment by segment, by `LayerTarget` in host-free
+`Core/LayerInputs.cs`, which also removes the layers a call made when nothing lands on them. The arguments of `sun`, `settings`, `ground` and `skylight` are
+read and checked in host-free `Core/RenderSettingsInputs.cs` before anything is written, and `bake`'s
+reply is decided in `Core/BakeOutcome.cs`.
 
 ## The user-facing documentation system
 

@@ -44,8 +44,10 @@ The rest of this file describes the signals as they are.
 
 **Liveness is derived, not measured directly.** The health probe never goes to the UI thread, so
 it keeps answering while Rhino is wedged. "UI blocked" is inferred from UI-thread occupancy,
-recorded where `GrasshopperContext` marshals calls onto that thread. The probe's own requests do
-not count. That inference is the most safety-relevant signal: a false `modal_inferred` tells an
+recorded where `GrasshopperContext` marshals calls onto that thread: `Core/BoundedUiInvoker` raises
+the count on the UI thread as a call's work starts and lowers it as the work ends, so a call still
+waiting its turn does not count, and one that gave up at the bound never touched it. The probe's own
+requests do not count. That inference is the most safety-relevant signal: a false `modal_inferred` tells an
 agent to stop and fetch a human (`Core/SolverState.cs`; learning in `.claude/rules/learnings/core.md`).
 
 **With several bridges, a status describes the server that sent it.** Each request names its server
@@ -118,9 +120,13 @@ user that the log may hold script source before they paste it into a public issu
   never enters the UI thread, and neither does the path every call takes before its tool runs: a
   probe that answers from cache is still late if the server waited for the UI thread before
   calling it. Work for the UI thread from a thread that must not wait is requested through
-  `Core/CoalescingPoster`, never by calling `RhinoApp.InvokeOnUiThread` directly, because on macOS
-  that call returns only once the main thread has run the work
+  `Core/CoalescingPoster` (work a later request supersedes) or `Core/BoundedUiInvoker` (a call's
+  own work, through `ExecuteOnUiThread`), never by calling `RhinoApp.InvokeOnUiThread` directly,
+  because on macOS that call returns only once the main thread has run the work
   (`api-notes-rhinocommon.md`).
+- A call that gives up waiting for the UI thread says why, from cached status, in its
+  `DocumentBusyException` (`Core/UiWaitRefusal`), and logs it at WARN with the reason, so
+  `gh_inspect(action='log')` shows each refusal.
 - A buffer that grows with use has a cap (the log ring buffer is 500 entries).
 
 ## Gaps

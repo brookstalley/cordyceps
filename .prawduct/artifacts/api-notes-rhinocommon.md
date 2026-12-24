@@ -53,6 +53,27 @@ Signatures verified against `RhinoCommon 8.0.23304.9001` (net48 ref assembly) vi
   makes the call on one background thread and folds repeats into one post.
   Not guaranteed to run: `InvokeHelper.InvokeCallback` empties the queue and runs what was in it in one
   `try`, so a callback that throws, anyone's, drops the ones queued behind it.
+- **How a callback is lost** (read 2026-12-24 in both the pinned 8.0.23304 and the shipped 8.38
+  `RhinoCommon.dll`; the two `InvokeHelper`s differ only in a `RiskyAction` line number). Each
+  `InvokeHelper.Invoke` adds its callback to the one static list under a lock and then makes its own
+  native request (`CRhMainFrame_Invoke(InvokeCallback)`). Each `InvokeCallback` takes the WHOLE list,
+  clears it, and runs the copy in one `try` whose `catch` only calls `HostUtils.ExceptionReport` (a
+  debug string and the `OnExceptionReport` event; no dialog). So when several callbacks pile up while
+  the UI thread is busy, the first native request to run takes all of them, and one that throws ends
+  the loop: the ones after it are gone, and the native requests that follow find an empty list.
+  - *macOS (8.38, read with `otool -arch arm64` on `RhCommon.framework`):* the native request itself is
+    not lost: `+[MRunOnMainThread start:]` posts it with `waitUntilDone:YES`, so the posting thread
+    returns once the main run loop has processed it, whether or not its callback ran. A post that
+    returns while its callback has not started is therefore a dropped callback, unless the callback was
+    taken by an earlier batch that is still running (a dialog opened inside an earlier callback runs a
+    modal run loop, which also processes posts; per Apple's documentation the selector is queued on the
+    common modes). The poster cannot tell those apart, so it waits for its bound either way.
+  - `RhinoApp.InvokeAndWait` then polls the static `m_done` for ever: its `ActionWrapper` never ran.
+  - *Windows:* the managed side is the same; what `CRhMainFrame_Invoke` does natively was not read.
+- **`RhinoApp.Idle`** — the pinned 8.0.23304 raises every handler inside one `try`
+  (`m_idle_occured(null, EventArgs.Empty)`), so a handler that throws stops the handlers after it; 8.38
+  raises each one in its own `try` (`SafeInvoke`, or a per-handler loop when tracing). Either way the
+  throw reaches only Rhino's debug output.
 - **`void RhinoApp.InvokeAndWait(Action action)`** (implementation) — calls `InvokeOnUiThread`
   and then polls a **static** `m_done` flag every 100 ms (`m_ex` carries a thrown exception).
   On macOS the wait has already happened inside `InvokeOnUiThread`. The flags are shared by every
@@ -74,22 +95,31 @@ and on the NuGet `rhinocommon/8.0.23304.9001/lib/net48/RhinoCommon.dll` (`Rhino.
 
 ## Design consequence
 
-Because `InvokeAndWait` can't be timed out, the timeout is applied to the **document
-mutex acquire**, not the UI work:
+Cordyceps does not call `InvokeAndWait`. `Core/BoundedUiInvoker` (host-free, tested with real threads)
+posts each call's work with `InvokeOnUiThread` from one background loop, so the request thread never
+waits inside the host, and waits on a signal of its own:
 
-- A bounded `SemaphoreSlim.Wait(timeout)` (pure .NET) means that when one operation holds
-  the document lock too long, **other** requests fail fast with a structured
-  `DocumentBusyException` instead of blocking forever. The server stays responsive
-  (returns errors) rather than becoming a black hole for every request.
-- **Re-entrancy guard:** if `!RhinoApp.InvokeRequired`, run the action inline WITHOUT
-  acquiring the lock — on the UI thread we already have exclusive UI access (single
-  thread), and acquiring the lock there could deadlock against a worker thread blocked in
-  `InvokeAndWait`.
-- **Residual (documented, not fixed here):** a genuinely wedged UI thread still holds the
-  lock until Rhino is restarted; the holder's own call cannot be aborted. The win is that
-  every *other* request now fails fast and clearly instead of hanging. Forcible abort of
-  UI work is not supported by RhinoCommon.
+- **The bound is on the start.** A call waits at most `BoundedUiInvoker.DefaultStartBound` (30 s) for the
+  document lock and for Rhino to start its work, one budget for both. Past it the call fails with
+  `DocumentBusyException`, whose reason (one of `UiWaitReason`) and
+  message come from the cached status (`Core/UiWaitRefusal`). Work that has started is waited for
+  however long it runs: it cannot be aborted, and abandoning it would report "failed" for an edit that
+  then happens.
+- **One decision.** The work's wrapper and the caller each try one compare-and-exchange on the item's
+  state (pending to started, pending to cancelled). A callback Rhino runs late finds it cancelled and
+  returns without doing anything, so a refused call did nothing and is safe to repeat.
+- **What a lost callback costs:** that one call, at the bound. The lock is released and the in-flight
+  count was never raised (it counts only work that has started, on the UI thread). The posting loop
+  is not stuck by a dropped callback on macOS (its native request still completes); while the UI
+  thread is wedged it is the one thread that waits, and calls cancelled meanwhile are skipped, never
+  posted.
+- **Re-entrancy guard:** if `!RhinoApp.InvokeRequired`, run the action inline WITHOUT the lock or the
+  poster — on the UI thread we already have exclusive UI access, and posting would wait for itself.
+- **Residual:** work that has started and never ends still holds the UI thread, and a Cordyceps call's
+  own such work (an infinite-loop script run by `rhino_scene script`) also holds the lock, until Rhino is
+  restarted. Every other call is refused at the bound: with `own_work`, which says only a restart clears
+  it, when the stuck work is a Cordyceps call's; with `solving` when it is a Grasshopper solve (a script
+  component stuck in a loop), whose message says to wait for `solving` to turn false.
 
-The timeout/release logic is host-free (`SemaphoreSlim` only) and is extracted into
-`Core/DocumentLock` so it can be unit-tested in CI; only the `InvokeRequired`/
-`InvokeAndWait` marshaling stays host-coupled and is verified live in Rhino.
+The decision logic is host-free and unit-tested; only the `InvokeRequired`/`InvokeOnUiThread` wiring
+in `GrasshopperContext` is host-coupled, and is proven only by a live run in Rhino.

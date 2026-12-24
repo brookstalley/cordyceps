@@ -197,14 +197,15 @@ namespace Cordyceps
 
             // Drain OFF the calling thread (MCP-3D8V). Stop() is invoked on the UI thread (the
             // component's port-change, RemovedFromDocument, and DocumentContextChanged paths),
-            // while an in-flight handler is typically a worker blocked in RhinoApp.InvokeAndWait
-            // waiting for that same UI thread — so a synchronous drain here could never succeed
-            // for exactly the handlers it protects and stalled the UI for the full budget.
-            // Returning first lets the blocked handler's UI work run, so the drain genuinely
+            // while an in-flight handler is typically a worker waiting for its work to start on
+            // that same UI thread, or to finish there — so a synchronous drain here could never
+            // succeed for exactly the handlers it protects and stalled the UI for the full budget.
+            // Returning first lets the waiting handler's UI work run, so the drain genuinely
             // observes handlers finishing against a still-valid context; only then is the
             // context released. A handler that outlives the budget is detached; it reads the
-            // context defensively (see HandleToolCallAsync) and the document-lock timeout
-            // bounds any wedged work, so the background wait stays finite.
+            // context defensively (see HandleToolCallAsync), and one whose work has not started
+            // gives up within Core.BoundedUiInvoker.DefaultStartBound, so the background wait
+            // stays finite unless work that has started never ends.
             Task.Run(() =>
             {
                 try
@@ -676,9 +677,14 @@ cached state and never touches the document, so it replies even when everything 
                                   see one while Cordyceps holds the thread, so ask a human to check.
 - ui='responsive' + solving=true -> a solve is running and has held the UI thread under 5 s. A busy
                                   refusal (recompute, sweep) is expected: poll connection until
-                                  solving is false. Reads (outline, tree, status) wait for the solve
-                                  until the UI thread has been held 5 s, and are refused after that.
+                                  solving is false. Reads (outline, tree, status) sent now wait up to
+                                  30 s for the solve, then give the busy reply they give at once later.
 - ui='responsive', solving=false -> the host is fine; treat any error as a real tool error.
+No call waits more than 30 s for Rhino to start it. Then it fails with an error starting
+'Rhino did not start this call within 30 s', having done nothing, so it is safe to repeat. The
+error says why: solving (poll connection, then call again), another Cordyceps operation (wait), a
+dialog (ask a human), or Rhino did not run the request (call again). solve.unread means the solve
+ran but its errors and warnings were not counted: read status, do not solve again.
 
 Key points:
 - Disable solver: gh_document(action='solver', enabled=false). recompute, solver enabled=true and revert solve and wait (timeout=1-300s, default 30), then report solve: {state, elapsedMs, solveMs, errors, warnings, remedy}; success is true only when solve.state is completed. clear only schedules its solve (solve.state='scheduled') and returns before it runs: recompute before reading results after a clear
@@ -703,6 +709,10 @@ Key points:
   the error prints). Group actions (group_*, group=) take a group's exact name
   or id; a group name is not an object id. A name that fits two things acts on nothing and the
   error lists their ids; outline prints a usable name for every object
+- Rhino names (rhino_scene, rhino_render, gh_canvas bake layer=): a layer is a full path 'Parent::Child' or a
+  short name only one layer has; a material or environment is its id or a name only one has; case
+  ignored. A name several share is refused, listing each (full paths; name and id), and nothing
+  changed: pass one back. A number is never a material index. These refusals have no code
 - A refused object name replies code (ambiguous_name, unknown_object, default_nickname, uncertain_nickname, wrong_kind, id_required) and candidates [{id, nickname, type}]: pass one's id. In a list, look on each failed entry, or in unresolved
 - code pin_mismatch: work is pinned to a Grasshopper document that is not the focused one, or that cannot be told from another open one. The call did nothing and answers the same until the focus or the pin changes, so do not retry it: do what error says. code no_document: no Grasshopper document or canvas is open; ask the human to open one
 - A call that removes something also refuses a nickname while another object's nickname cannot be read (code uncertain_nickname): pass the id
@@ -714,6 +724,12 @@ Key points:
   action='zoomable') rather than re-asking. A free-floating parameter object has no ports of its
   own, so it IS the target: omit the spec (except in gh_wire disconnect, which needs both), or give
   0 or its own name or nickname; gh_wire, gh_canvas modifier and gh_inspect tree refuse any other
+- gh_wire connect refuses a wire that would make an object depend on itself, naming the loop. For a feedback
+  component that needs one, connect again with allowLoop=true: the wire is made and the reply's loop names
+  it; Grasshopper then reports 'Cyclical data stream detected' on it unless a component in the loop is built for one
+- bake tries every item and lists the ones it did not bake in skipped ({output, index, type, reason});
+  success=false only when it baked none. A layer path no layer has is created, one layer per missing
+  'Parent::Child' segment, and only when the outputs hold geometry; layers it made that received nothing are removed
 - Spacing: 150px horizontal, 70px vertical
 - Annotate with labeled groups (group_create with name/color), panels, or scribbles — do NOT rename components while building; renamed components are hard to find on the canvas and it is not the Grasshopper convention. Track components by the returned id
 - CRITICAL: Inside a cluster editor, NEVER advise the user to press F5 or use Grasshopper's native recompute. It will destroy cluster inputs. Use gh_document(action='recompute') instead — it is cluster-safe.

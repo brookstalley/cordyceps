@@ -19,9 +19,10 @@ The norms below bind these requirements; the owner ratified them on 2026-12-23
 (`.prawduct/owner-rulings.md`). The release gate is in `operational-spec.md` § Direction. The rest
 of this file describes the product as it is.
 
-- **No caller waits without a bound: a call waiting for another call's document work fails after 120 s with a busy error, a solve wait is caller-chosen (1–300 s, default 30 s) and holds no lock, and an edit schedules its solve rather than running it in the call.**
-  Why: one stuck operation once wedged every later request until Rhino restarted (`project-state.yaml` → `technical_decisions`, 2026-06-21); the owner confirmed the solve policy on 2026-11-11 (`build-plan-solve-policy.md` § Goals). The bound is on waiters, because the work holding the UI thread cannot be bounded: `RhinoApp.InvokeAndWait` cannot be cancelled.
+- **No caller waits without a bound: a call waits at most 30 s, the wait for another call's document work included, for Rhino's UI thread to start its work, then fails with a busy error having done nothing; a solve wait is caller-chosen (1–300 s, default 30 s) and holds no lock, and an edit schedules its solve rather than running it in the call.**
+  Why: one stuck operation once wedged every later request until Rhino restarted (`project-state.yaml` → `technical_decisions`, 2026-06-21); the owner confirmed the solve policy on 2026-11-11 (`build-plan-solve-policy.md` § Goals). The bound is on the start, because work the UI thread has begun cannot be aborted: a call that gives up cancels its queued work in one atomic step (`Core/BoundedUiInvoker.cs`), so nothing runs after its caller was told nothing was done, and the call whose work is running waits for it to end. Amended 2026-12-24 on `fix/bounded-ui-wait`: the owner said go on #185 (`.prawduct/owner-rulings.md`), and the number and the scope are the builder's draft, open to the owner's veto until the release (`build-plan-bounded-ui-wait.md` § Goals carries the decision). Before it, the wait for the UI thread had no bound at all and only the wait for another call's work did, at 120 s.
   Status: steady-state
+  Retires: "fails after 120 s with a busy error" — the bound moved from the document lock alone to the lock and the start together, and from 120 s to 30 s
 - **Every in-memory buffer or store that grows with use has a cap: request bodies (10 MB), the debug log (500 entries) and snapshots (20).**
   Why: growth inside the Rhino process is invisible to the user until Rhino slows or fails, and snapshots are whole documents (`project-state.yaml` → `technical_decisions`, 2026-07-02). Files on disk, such as temp captures, are outside this norm.
   Status: steady-state
@@ -34,7 +35,7 @@ What the product guarantees is bounds, not speeds:
 | Requirement | Bound | Where it is enforced |
 |---|---|---|
 | The liveness probe answers even when Rhino is stuck | `gh_inspect(action='connection')` and `GET /health` read cached state only; never the UI thread, never the document lock | `McpServer.HandleHealthCheckAsync`, `Core/SolverState.cs` |
-| No call waits forever for the document | A call waiting for another call's document work fails after **120 s** with a busy error | `Core/GrasshopperContext.cs` (`DOCUMENT_LOCK_TIMEOUT_SECONDS`) |
+| No call waits forever for the UI thread | A call whose work has not started after **30 s**, the wait for the document lock included, fails with a busy error and its work never runs; work that has started is waited for until it ends | `Core/BoundedUiInvoker.cs` (`DefaultStartBound`) |
 | A solve wait is bounded and caller-chosen | `timeout` 1–300 s, default **30 s**; past it the reply is `over_budget` and the solve keeps running | `Core/SolvePolicy.cs` |
 | Waiting for a solve does not block other calls | The wait holds no lock; it polls every 25 ms off the UI thread | `Core/SolveWait.cs` |
 | Edits do not run the solver inline | An edit schedules one solve and returns; `NewSolution` is never called | `Core/SolveCoordinator.cs` |
