@@ -1798,3 +1798,38 @@ def loop_when_asked(ctx):
     ctx.refused(itself, "This wire would feed")
     ctx.expect(itself.error.endswith("Grasshopper ignores a wire from a parameter to itself, so none can be made"), f"{itself.error!r}")
     ctx.ok(ctx.inspect("connection"), "the next call")
+
+
+# ---- the benchmark's reference calls in a real Grasshopper (VRF-047) ----
+
+@check("benchmark-reference", "the benchmark's six reference sequences reach their goals and leave nothing, and a canvas that is not "
+       "empty is not run", ["047.1", "047.2", "047.3"], needs=["empty"])
+def benchmark_reference(ctx):
+    import contextlib
+    import io
+
+    import benchmark
+
+    def play(*more):
+        said = io.StringIO()
+        path = os.path.join(ctx.run.workdir, f"{ctx.n('bench')}.json")
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = benchmark.main(["--port", str(ctx.run.client.port), "--json", path, *more], pace=ctx.run.pace)
+        return code, said.getvalue(), path
+
+    ctx.at("047.1")
+    code, said, path = play()
+    with open(path, encoding="utf-8") as file:
+        ran = json.load(file)
+    errors = {r["task"]: (r["reached"], r["errors"]) for r in ran["results"]}
+    wanted = {name: (True, 1 if name in ("bad-name", "half-done") else 0)
+              for name in ("build", "rewire", "explore", "bad-name", "half-done", "repair")}
+    failed = {r["task"]: r["failedCalls"] for r in ran["results"] if errors[r["task"]] != wanted.get(r["task"])}
+    ctx.expect(code == benchmark.EXIT_OK and errors == wanted, f"the benchmark answered {code}: {errors}; failed calls {failed}")
+    ctx.at("047.2")
+    ctx.expect(not ran["leftovers"] and "left behind" not in said and not ctx.objects(), f"left behind: {ran['leftovers']}")
+    ctx.at("047.3")
+    slider = ctx.add("slider", "HANDS", min=0, max=10, value=4)
+    code, said, _ = play()
+    ctx.expect(code == benchmark.EXIT_REFUSED and "Not run: the canvas of" in said and "is not empty" in said, f"{code}: {said[-300:]}")
+    ctx.expect(ctx.ok(ctx.canvas("get", id=slider), "get")["value"] == 4, "the benchmark moved the slider")
