@@ -65,13 +65,17 @@ Build `1.5.0+build20261224195122`, from `develop` with PRs #229, #246 and #247, 
   on 10 cores from other projects' builds. Cordyceps said so each time: "no solution is running, and
   Cordyceps is not doing anything". A whole run started on a starved machine stopped itself at
   `sweep-over-budget` with "Rhino seems to have a dialog open", which is the false inference #237 tracks.
+- **After the boundary review**, five checks were added for six steps that only need tool calls (035.4, 035.6,
+  042.3, 042.5, 042.7, 042.8), each run live. One found a product defect: `layer_delete` on a layer with child
+  layers deletes them all and answers `success: false`. It is marked with `ctx.differs` here and fixed on
+  `fix/layer-delete-children-reply`, which follows this branch. The whole run was not repeated with the five.
 - **A first pair of whole runs skipped the 25 Rhino-side checks** because the coordinator opened a model the
   harness does not count as empty; the run reported above used the harness's own.
 
 ## Status
 
-- [ ] Chunk 01: automatic checks for the sweep's queue entries, each seen passing in a real Grasshopper
-- [ ] Chunk 02: the whole harness on the merged build, and the queue's results
+- [x] Chunk 01: automatic checks for the sweep's queue entries, each seen passing in a real Grasshopper
+- [x] Chunk 02: the whole harness on the merged build, and the queue's results
 
 ### Chunk 01: automatic checks for the sweep's queue entries, each seen passing in a real Grasshopper
 
