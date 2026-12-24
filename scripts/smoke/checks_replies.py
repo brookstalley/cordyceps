@@ -1,4 +1,4 @@
-"""Checks of the December sweep's canvas and wire replies: what a call says it did and did not do.
+"""Checks of the December sweep's replies (VRF-027 onward): what a call says it did and did not do.
 
 Every expectation here is a reply a live Grasshopper gave (Rhino 8, macOS), not a reading of the
 code. Where the host and a queue step disagree and the product is at fault, the check expects what
