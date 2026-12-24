@@ -264,6 +264,14 @@ STEPS = {
             ("2", "the same on Windows", "it needs a Windows machine"),
             ("3", "a call answers behind a dialog", "open a Save dialog by hand and call connection"),
             ("4", "a file that is not a picture is refused", "image-replace decides the refusal as 007.image; the rest needs real .tga, .hdr and .exr files")],
+    "050": [("1", "a material or environment name means one", "two materials of one name are made in Rhino's Materials panel, and a legacy-only one in its Python editor"),
+            ("2", "a layer name means one layer", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("3", "objects refuses a filter it cannot read", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("4", "layer_create looks where it would make the layer", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("5", "a refused render setting changes nothing", "Rhino's Undo list is read by eye before and after"),
+            ("6", "bake says what it did not bake", "Rhino's Undo list is read by eye; the replies and the layer count are owed a check"),
+            ("7", "one failed object is at the top of the reply", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change"),
+            ("8", "connect makes a loop when asked", "no check drives it yet; tool calls can, and the check is owed with the harness's next run on a build that has the change")],
 }
 
 

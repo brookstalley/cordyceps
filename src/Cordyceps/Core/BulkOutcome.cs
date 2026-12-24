@@ -375,13 +375,18 @@ namespace Cordyceps.Core
             return _inapplicable == _failed.Count ? _action.NoneApply : _action.SomeDoNotApply;
         }
 
-        private string SkippedNote()
-        {
-            var note = string.Format(_action.SkippedNote, _failed.Count, _requested.Count);
-            return _failed.Count > MaxListedSkips
-                ? $"{note} (the first {MaxListedSkips} are listed in {_action.RefusedField})"
+        private string SkippedNote() =>
+            CapNote(string.Format(_action.SkippedNote, _failed.Count, _requested.Count), _failed.Count, _action.RefusedField);
+
+        /// <summary>
+        /// A skip note's ending: when more than <see cref="MaxListedSkips"/> were skipped, says that
+        /// only the first are listed in <paramref name="listField"/>. One wording for every reply that
+        /// caps a skip list.
+        /// </summary>
+        public static string CapNote(string note, int skippedCount, string listField) =>
+            skippedCount > MaxListedSkips
+                ? $"{note} (the first {MaxListedSkips} are listed in {listField})"
                 : note;
-        }
 
         private string WhyNotAll()
         {

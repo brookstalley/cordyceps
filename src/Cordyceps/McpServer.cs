@@ -703,6 +703,10 @@ Key points:
   the error prints). Group actions (group_*, group=) take a group's exact name
   or id; a group name is not an object id. A name that fits two things acts on nothing and the
   error lists their ids; outline prints a usable name for every object
+- Rhino names (rhino_scene, rhino_render, gh_canvas bake layer=): a layer is a full path 'Parent::Child' or a
+  short name only one layer has; a material or environment is its id or a name only one has; case
+  ignored. A name several share is refused, listing each (full paths; name and id), and nothing
+  changed: pass one back. A number is never a material index. These refusals have no code
 - A refused object name replies code (ambiguous_name, unknown_object, default_nickname, uncertain_nickname, wrong_kind, id_required) and candidates [{id, nickname, type}]: pass one's id. In a list, look on each failed entry, or in unresolved
 - code pin_mismatch: work is pinned to a Grasshopper document that is not the focused one, or that cannot be told from another open one. The call did nothing and answers the same until the focus or the pin changes, so do not retry it: do what error says. code no_document: no Grasshopper document or canvas is open; ask the human to open one
 - A call that removes something also refuses a nickname while another object's nickname cannot be read (code uncertain_nickname): pass the id
@@ -714,6 +718,12 @@ Key points:
   action='zoomable') rather than re-asking. A free-floating parameter object has no ports of its
   own, so it IS the target: omit the spec (except in gh_wire disconnect, which needs both), or give
   0 or its own name or nickname; gh_wire, gh_canvas modifier and gh_inspect tree refuse any other
+- gh_wire connect refuses a wire that would make an object depend on itself, naming the loop. For a feedback
+  component that needs one, connect again with allowLoop=true: the wire is made and the reply's loop names
+  it; Grasshopper then reports 'Cyclical data stream detected' on it unless a component in the loop is built for one
+- bake tries every item and lists the ones it did not bake in skipped ({output, index, type, reason});
+  success=false only when it baked none. A layer path no layer has is created, one layer per missing
+  'Parent::Child' segment, and only when the outputs hold geometry; layers it made that received nothing are removed
 - Spacing: 150px horizontal, 70px vertical
 - Annotate with labeled groups (group_create with name/color), panels, or scribbles — do NOT rename components while building; renamed components are hard to find on the canvas and it is not the Grasshopper convention. Track components by the returned id
 - CRITICAL: Inside a cluster editor, NEVER advise the user to press F5 or use Grasshopper's native recompute. It will destroy cluster inputs. Use gh_document(action='recompute') instead — it is cluster-safe.
