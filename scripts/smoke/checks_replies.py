@@ -6,6 +6,7 @@ the step says with ctx.differs, so the run lists it as a known product differenc
 """
 
 import os
+import re
 import time
 import uuid
 
@@ -1209,3 +1210,167 @@ def expression_refused(ctx):
     ctx.expect(tree.get("paths") == ["{0;0}: 1"], f"downstream did not recompute at once: {tree}")
     read = ctx.ok(ctx.canvas("modifier", id=circle, side="output", param="C", expression=""), "expression='' alone")
     ctx.expect(read.get("mode") == "read" and "undo" not in read, f"expression='' alone: {read.raw[:300]}")
+
+
+# ---- a sweep reads each value and puts the control back (VRF-039, VRF-040) ----
+
+def sweep(ctx, **args):
+    """gh_document sweep, sent again while it is refused as busy: as ctx.solve does for recompute, since
+    the solve a call's status refresh schedules can still be running (refused so, the sweep did nothing)."""
+    deadline = time.monotonic() + 20
+    while True:
+        reply = ctx.doc("sweep", **args)
+        if reply.ok or not reply.get("solving") or time.monotonic() > deadline:
+            return reply
+        ctx.sleep(0.2)
+
+def sweep_canvas(ctx):
+    """The entry's canvas: a slider W (0 to 10, one decimal, at 3) times a slider at 10, in M."""
+    w, m = ctx.add("slider", "W", min=0, max=10, decimals=1, value=3), ctx.add("Multiplication", "M")
+    ctx.connect(w, m, "A")
+    ctx.connect(ctx.add("slider", "TEN", min=0, max=10, decimals=0, value=10), m, "B")
+    return w, m
+
+
+def previews(reply):
+    return [row["read"][0]["outputs"][0]["preview"] for row in reply.get("steps") or [] if row.get("read")]
+
+
+def sleeper(ctx, w, ms):
+    """A C# script S fed by W that sleeps for ms on each solve."""
+    script = ctx.add("C# Script", "S")
+    ctx.ok(ctx.script("set", id=script, code=f"System.Threading.Thread.Sleep({ms}); a = x;"), "the sleeping script")
+    ctx.connect(w, script, "x")
+    ctx.settle()
+    return script
+
+
+def back_at(ctx, control, value, what):
+    got = ctx.ok(ctx.canvas("get", id=control), "get")
+    ctx.expect(got.get("value") == value, f"{what}: the control holds {got.get('value')!r}, not {value!r}")
+
+
+@check("sweep-rows", "a sweep returns a row per value, says what a slider rounded, and puts the control back", ["039.1"])
+def sweep_rows(ctx):
+    w, m = sweep_canvas(ctx)
+    ctx.settle()
+    swept = ctx.ok(sweep(ctx, control=w, values=[1, 2.26, 5], read=[m]), "sweep")
+    ctx.expect(previews(swept) == [["10"], ["23"], ["50"]], f"rows: {previews(swept)}")
+    second = (swept.get("steps") or [{}, {}])[1]
+    ctx.expect((second.get("value"), second.get("requested")) == ("2.3", "2.26") and ROUNDED in (second.get("note") or ""),
+               f"the rounded row: {second}")
+    ctx.expect((swept.get("restore") or {}).get("state") == "restored" and swept.get("original") == "3", f"restore: {swept.raw[-300:]}")
+    back_at(ctx, w, 3, "after the sweep")
+    ctx.expect(ctx.outputs(m).get("preview") == ["30"], f"M after the sweep: {ctx.outputs(m)}")
+
+
+@check("sweep-controls", "a toggle, a value list by name, a panel and an Expression formula sweep and are put back", ["039.2"])
+def sweep_controls(ctx):
+    toggle, values = ctx.add("Boolean Toggle", "T"), ctx.add("Value List", "L")
+    panel, formula = ctx.add("Panel", "P"), ctx.add("Maths/Expression", "E")
+    ctx.ok(ctx.canvas("set", id=panel, value="orig"), "set the panel")
+    ctx.ok(ctx.canvas("set", id=values, value="Three"), "choose the value list's third item")
+    ctx.ok(ctx.canvas("set", id=formula, value="x+1"), "set the formula")
+    ctx.connect(ctx.add("slider", "X", min=0, max=10, value=3, decimals=0), formula, "x")
+    for control, sent, rows, held in ((toggle, [True, False], [["True"], ["False"]], False),
+                                      (values, ["Two", "one"], [["2"], ["1"]], "Three"),
+                                      (panel, ["a", "b"], [["a"], ["b"]], "orig"),
+                                      (formula, ["x*2", "x*3"], [["6"], ["9"]], "x+1")):
+        ctx.settle()
+        swept = ctx.ok(sweep(ctx, control=control, values=sent, read=[control]), f"sweep {sent}")
+        ctx.expect(previews(swept) == rows and (swept.get("restore") or {}).get("state") == "restored",
+                   f"sweep {sent}: {previews(swept)}, {swept.get('restore')}")
+        back_at(ctx, control, held, f"sweep {sent}")
+
+
+@check("sweep-side-effects", "a script downstream of the control refuses the sweep until it is disabled", ["039.3"])
+def sweep_side_effects(ctx):
+    w, m = sweep_canvas(ctx)
+    script = sleeper(ctx, w, 0)
+    refused = sweep(ctx, control=w, values=[1, 2], read=[m])
+    ctx.refused(refused, "Nothing was changed. The 1 object(s) in sideEffects would solve once per value (2)", "allowSideEffects=true")
+    ctx.expect([(e.get("id"), e.get("why")) for e in refused.get("sideEffects") or []] == [(script, "a script, which can do anything")],
+               f"sideEffects: {refused.raw[-300:]}")
+    back_at(ctx, w, 3, "the refused sweep")
+    ctx.ok(ctx.canvas("enable", id=script, enabled="false"), "disable S")
+    ctx.settle()
+    ctx.ok(sweep(ctx, control=w, values=[1], read=[m]), "the sweep with S disabled")
+
+
+@check("sweep-out-of-time", "a sweep that has no time for the next value stops, lists the rest and puts the control back",
+       ["039.5"])
+def sweep_out_of_time(ctx):
+    w, m = sweep_canvas(ctx)
+    sleeper(ctx, w, 1000)
+    values = list(range(1, 11))
+    swept = sweep(ctx, control=w, values=values, read=[m], allowSideEffects="true", timeout=5)
+    ctx.refused(swept, "The sweep stopped after setting", "The control is back at '3'", what="a sweep of ten 1 s solves in 5 s")
+    ran = swept.get("ran") or 0
+    ctx.expect((swept.get("stopped") or {}).get("reason") == "out_of_time" and 0 < ran < 10
+               and swept.get("notRun") == [str(v) for v in values[ran:]], f"out of time: {swept.raw[:200]} … {swept.raw[-500:]}")
+    ctx.expect((swept.get("restore") or {}).get("state") == "restored", f"restore: {swept.get('restore')}")
+    ctx.settle()
+    back_at(ctx, w, 3, "after running out of time")
+
+
+@check("sweep-over-budget", "a solve longer than the sweep's time leaves the restore pending, and it is done when the solve ends",
+       ["039.6"])
+def sweep_over_budget(ctx):
+    w, m = sweep_canvas(ctx)
+    sleeper(ctx, w, 10000)
+    swept = sweep(ctx, control=w, values=[1, 2], read=[m], allowSideEffects="true", timeout=3)
+    second = ctx.doc("sweep", control=w, values=[1], read=[m], allowSideEffects="true")
+    ctx.refused(swept, "did not complete (over_budget)", what="a 10 s solve in a 3 s sweep")
+    restore = swept.get("restore") or {}
+    tag = re.search(r"'(Sweep restore [0-9a-f]{8})'", restore.get("note") or "")
+    ctx.expect((swept.get("stopped") or {}).get("reason") == "over_budget" and restore.get("state") == "pending" and tag,
+               f"over budget: {swept.raw[-700:]}")
+    ctx.refused(second, "Grasshopper is solving", what="a second sweep before the restore")
+    ctx.settle()
+    back_at(ctx, w, 3, "once the solve ended")
+    if tag:
+        wanted = f"{tag.group(1)}: restored ('3')"
+        log = ctx.ok(ctx.inspect("log", limit=500), "log")
+        ctx.expect(any(e.get("message") == wanted for e in log.get("entries") or []), f"the log has no line {wanted!r}")
+    ctx.ok(ctx.script("set", id=ctx.n("S"), code="a = x;"), "S no longer sleeps")
+    ctx.settle()
+
+
+@check("sweep-refusals", "a disabled control, or a document whose solver is off, refuses the sweep", ["039.11"])
+def sweep_refusals(ctx):
+    w, m = sweep_canvas(ctx)
+    off = ctx.add("slider", "OFF", min=0, max=10, value=1, decimals=0)
+    ctx.ok(ctx.canvas("enable", id=off, enabled="false"), "disable the slider")
+    ctx.settle()
+    ctx.refused(sweep(ctx, control=off, values=[1, 2], read=[m]),
+                f"Nothing was changed. '{ctx.n('OFF')}' is disabled, so it passes nothing on whatever it is set to.",
+                what="a disabled control")
+    ctx.ok(ctx.doc("solver", enabled="false"), "solver off")
+    try:
+        stopped = sweep(ctx, control=w, values=[1, 2], read=[m])
+        ctx.refused(stopped, "A sweep solves once per value, and no solve can run now (solver_disabled)", what="the solver off")
+        ctx.expect((stopped.get("solve") or {}).get("state") == "solver_disabled", f"solver off: {stopped.raw[:300]}")
+        ctx.expect(ctx.outputs(m).get("preview") == ["30"], f"M with the solver off: {ctx.outputs(m)}")
+    finally:
+        ctx.ok(ctx.doc("solver", enabled="true"), "solver on")
+
+
+@check("sweep-followups", "a script between control and reading does not stop a sweep; a value list matches as written",
+       ["040.1", "040.6"])
+def sweep_followups(ctx):
+    ctx.at("040.1")
+    w, m = ctx.add("slider", "W", min=0, max=10, decimals=1, value=3), ctx.add("Multiplication", "M")
+    script = sleeper(ctx, w, 0)
+    ctx.connect(w, m, "A")
+    ctx.connect(script, m, "B", "a")
+    ctx.settle()
+    swept = ctx.ok(sweep(ctx, control=w, values=[1, 2, 3, 4, 5], read=[m], allowSideEffects="true"), "sweep through S")
+    ctx.expect(swept.get("ran") == 5 and "stopped" not in swept and previews(swept) == [["1"], ["4"], ["9"], ["16"], ["25"]],
+               f"through a script: {previews(swept)}, {swept.get('stopped')}")
+    ctx.at("040.6")
+    spelled = ctx.add("Value List", "V")
+    ctx.ok(ctx.canvas("config", id=spelled, items='[{"name":"1.0","value":"1"},{"name":"2.0","value":"2"}]'), "items 1.0 and 2.0")
+    ctx.settle()
+    both = ctx.ok(sweep(ctx, control=spelled, values=[1.0, 2.0], read=[spelled]), "sweep [1.0, 2.0]")
+    ctx.expect([row.get("value") for row in both.get("steps") or []] == ["1.0", "2.0"] and previews(both) == [["1"], ["2"]],
+               f"a value list spelled 1.0: {both.raw[:600]}")

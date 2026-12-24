@@ -15,6 +15,7 @@ import decimal
 import functools
 import http.server
 import json
+import math
 import pathlib
 import re
 import threading
@@ -529,6 +530,8 @@ class Fake:
         except SyntaxError:
             obj.level, obj.message = "Error", "Expression generated an error for (x, y): Invalid expression: Premature end of expression"
             return {}
+        except TypeError:
+            return {}  # an unwired variable: nothing to compute
 
     def run_script(self, obj, trees):
         first = {p["nick"]: (next(iter(t.values()))[0] if t else None) for p, t in zip(obj.inputs, trees)}
@@ -594,7 +597,9 @@ class Fake:
         if obj.kind.name == "Script" and obj.source and not obj.source.startswith("#!"):
             obj.level, obj.message = "Error", "Can not determine input code language"
             value = None
-        obj.delay = float(first.get("x") or 0) if "Sleep" in obj.source else 0
+        # A script sleeps for the literal it passes Thread.Sleep (in ms) or, without one, for its x in seconds.
+        literal = re.search(r"Sleep\((\d+)\)", obj.source)
+        obj.delay = (int(literal.group(1)) / 1000 if literal else float(first.get("x") or 0)) if "Sleep" in obj.source else 0
         said = re.findall(r'^print\("(.*)"\)$', obj.source, re.M) if obj.kind.name == "Python 3 Script" else []
         obj.printed = "\n".join(said) or None
         out = [{(0,): [None if value is NULL else value]} if p["name"] == "a" and value is not None else {} for p in obj.outputs]
@@ -1148,6 +1153,7 @@ class Fake:
         elif o.kind.name == "Value List":
             # An item's name in any case chooses it (VRF-037 step 3); the reply gives the text sent.
             o.selected = [i["name"].lower() for i in o.items].index(str(a["value"]).lower())
+            o.picked = True
         else:
             o.value = a["value"] in ("true", "1", "yes") if o.kind.name == "Boolean Toggle" else a["value"]
         return reply
@@ -1171,6 +1177,7 @@ class Fake:
         kept = o.items[o.selected]["name"]
         o.items = items
         o.selected = next((i for i, item in enumerate(items) if item["name"] == kept), 0)
+        o.picked = True
         return {"success": True, "id": o.id, "type": "value_list", "itemCount": len(items), "items": items}
 
     @edits
@@ -1785,10 +1792,133 @@ class Fake:
                           code="unresolved_ids", argument="read", unresolved=bad)
         return control, read
 
+    def downstream_of(self, start):
+        seen, queue = {start}, [start]
+        while queue:
+            at = queue.pop(0)
+            for o in self.objects.values():
+                if o.id not in seen and any(src == at for p in o.inputs for src, _ in p["sources"]):
+                    seen.add(o.id)
+                    queue.append(o.id)
+        return [self.objects[i] for i in seen if i != start]
+
+    @staticmethod
+    def control_text(o):
+        """What a sweep calls the control's value, as the live host named it: a fresh value list has none."""
+        if o.kind.name == "Number Slider":
+            return digits(o.value)
+        if o.kind.name == "Boolean Toggle":
+            return "true" if o.value else "false"
+        if o.kind.name == "Value List":
+            return o.items[o.selected]["name"] if getattr(o, "picked", False) else "(none)"
+        return str(o.value or "")
+
+    def sweep_set(self, o, value):
+        """One value, set as the live host set it; returns the row's value and any rounding note."""
+        if o.kind.name == "Number Slider":
+            asked = float(value)
+            o.value = held(asked, o.decimals if getattr(o, "numbers", "Float") == "Float" else 0)
+            if o.value != asked:
+                return {"value": digits(o.value), "requested": str(value),
+                        "note": f"Requested {value}, but the slider holds {digits(o.value)}: {SLIDER_KEEPS}"}
+            return {"value": digits(o.value)}
+        if o.kind.name == "Boolean Toggle":
+            o.value = str(value).lower() == "true"
+            return {"value": "true" if o.value else "false"}
+        if o.kind.name == "Value List":
+            o.selected = [i["name"].lower() for i in o.items].index(str(value).lower())
+            return {"value": str(value)}
+        o.value = str(value)
+        return {"value": str(value)}
+
     def gh_document__sweep(self, a):
+        """DocumentTools sweep as the live host answered it (VRF-039): refusals before anything is set,
+        then one row per value, and the control put back however it ended."""
+        self.busy()
         with self.ui:
             control, read = self.sweep_targets(a)
-        raise LookupError("the fake does not run a sweep yet")
+            values = json.loads(a["values"])
+            if not control.enabled:
+                raise Refusal(f"Nothing was changed. '{control.nick}' is disabled, so it passes nothing on whatever it is set to. "
+                              "Enable it first: gh_canvas(action='enable', enabled=true).")
+            if self.locked or not self.solver_on:
+                state = self.refusal_state()
+                raise Refusal(f"Nothing was changed. A sweep solves once per value, and no solve can run now ({state}); solve.remedy "
+                              "says what to do.", solve={"state": state, "elapsedMs": 0, "remedy": "This document's solver is off, "
+                              "so nothing was computed. Turn it on with gh_document(action='solver', enabled=true), which solves the "
+                              "document and waits for it."})
+            effects = [{"id": o.id, "name": o.nick, "why": "a script, which can do anything"}
+                       for o in self.downstream_of(control.id) if o.is_script and o.enabled]
+            allowed = str(a.get("allowSideEffects")).lower() == "true"
+            if effects and not allowed:
+                raise Refusal(f"Nothing was changed. The {len(effects)} object(s) in sideEffects would solve once per value "
+                              f"({len(values)}) and usually once more when the control is put back. Each may write files, change "
+                              "the Rhino document, send requests or keep data every time it solves. If repeating that is harmless "
+                              "here, call again with allowSideEffects=true; if you cannot tell, ask the human, or disable those "
+                              "objects first (gh_canvas(action='enable', enabled=false)).", sideEffects=effects)
+            original = self.control_text(control)
+            kept = (control.value, control.selected, getattr(control, "picked", False))
+        budget, began = float(a.get("timeout") or 30) * self.pace, time.monotonic()
+        steps, longest, stopped = [], 0.0, None
+
+        def put_back():
+            with self.ui:
+                control.value, control.selected, control.picked = kept
+
+        for value in values:
+            left = budget - (time.monotonic() - began)
+            if steps and left < 2 * longest:
+                need = math.ceil(len(values) * longest / self.pace)
+                stopped = {"reason": "out_of_time", "message": "the time left did not cover another value and putting the control "
+                           f"back (a value took up to {longest / self.pace:.3f} s). To run the values in notRun, pass timeout={need} or more."}
+                break
+            with self.ui:
+                row = self.sweep_set(control, value)
+            at = time.monotonic()
+            finished, result = self.start_solve()
+            if not finished.wait(max(left, 0)):
+                tag = uuid.uuid4().hex[:8]
+                note = ("Rhino is still busy, usually with the solve, so the control has not been put back yet. That happens when "
+                        "Rhino is free, unless someone sets the control first. Do not change the control before then: poll "
+                        f"gh_inspect(action='connection') until solving is false, then read the line 'Sweep restore {tag}' in "
+                        "gh_inspect(action='log'), which says what became of it. Until that line is there, it has not happened.")
+
+                def late():
+                    finished.wait()
+                    put_back()
+                    self.solve_now()
+                    self.log.append({"time": "", "level": "INFO", "message": f"Sweep restore {tag}: restored ('{original}')"})
+                threading.Thread(target=late, daemon=True).start()
+                steps.append({**row, "solve": {"state": "over_budget", "elapsedMs": int(budget / self.pace * 1000), "remedy":
+                              "The solve is still running; Cordyceps cannot cancel it. Poll gh_inspect(action='connection') until "
+                              "grasshopper.solving is false, then read results with gh_inspect(action='status')."}})
+                why = f"the solve for '{row['value']}' did not complete (over_budget); its solve.remedy says what to do."
+                return {"success": False, "error": f"The sweep stopped after setting {len(steps)} of {len(values)} values: {why} {note}",
+                        "id": control.id, "type": f"GH_{control.kind.name.replace(' ', '')}", "original": original, "ran": len(steps),
+                        "steps": steps, "notRun": [str(v) for v in values[len(steps):]],
+                        "stopped": {"reason": "over_budget", "message": why}, "restore": {"state": "pending", "note": note},
+                        **({"sideEffects": effects} if effects else {})}
+            longest = max(longest, time.monotonic() - at)
+            counts = self.counts()
+            reads = [{"id": o.id, "name": o.nick, "outputs": self.gh_inspect__outputs({"id": o.id})["outputs"]} for o, _ in read]
+            steps.append({**row, "solve": {"state": "completed", "elapsedMs": result["ms"], "solveMs": result["ms"] - 1,
+                                           "errors": counts["error"], "warnings": counts["warning"]}, "read": reads})
+        put_back()
+        if stopped:
+            self.start_solve()
+            restore = {"state": "restored"}
+        else:
+            finished, result = self.start_solve()
+            finished.wait()
+            restore = {"state": "restored", "solve": {"state": "completed", "elapsedMs": result["ms"], "solveMs": result["ms"] - 1,
+                                                      "errors": 0, "warnings": 0}}
+        reply = {"success": stopped is None, "id": control.id, "type": f"GH_{control.kind.name.replace(' ', '')}",
+                 "original": original, "ran": len(steps), "steps": steps, "restore": restore,
+                 **({"sideEffects": effects} if effects else {})}
+        if stopped:
+            reply.update(error=f"The sweep stopped after setting {len(steps)} of {len(values)} values: {stopped['message']} "
+                               f"The control is back at '{original}'.", notRun=[str(v) for v in values[len(steps):]], stopped=stopped)
+        return reply
 
     @reads
     def gh_document__snapshot(self, a):
