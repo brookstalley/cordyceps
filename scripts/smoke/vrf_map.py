@@ -20,7 +20,6 @@ NO_CHECK = "no check covers this yet: follow the entry's step"
 TWO_BRIDGES = "it needs two bridges on two ports, and the harness talks to one"
 RELEASE = "it publishes to GitHub, or needs the build it published"
 OLD_BUILD = "it compares replies with an older build, on the same saved definition"
-RECORD = "the entry asks for a record of what the host does; no check makes one yet"
 UNDO_KEY = "it needs the undo key, which no tool sends (gh_document undo is closed to agents)"
 
 STEPS = {
@@ -186,9 +185,9 @@ STEPS = {
     "034": [("run", "the first live run of this harness", "it is the harness's own first run: follow the entry")],
     "035": [("1", "layer_set refuses whole", None),
             ("2", "a bad layer path creates nothing", "whether Rhino's own Layers panel refuses '(bad' is seen in the panel"),
-            ("3", "stale ids create no layer", None), ("4", "a locked object is listed as failed", RECORD),
+            ("3", "stale ids create no layer", None), ("4", "a locked object is listed as failed", None),
             ("5", "a locked layer, and select by filter", "008.select covers one locked id; follow the entry's step for the rest"),
-            ("6", "what show does on a locked layer", RECORD), ("7", "deleted and repeated ids", None),
+            ("6", "what show does on a locked layer", None), ("7", "deleted and repeated ids", None),
             ("8", "light_set and light_delete say why", None)],
     "036": [("1", "unpinned, calls follow the tab", TWO_DOCS), ("2", "target lists and pins", TWO_DOCS),
             ("3", "calls on another definition are refused", TWO_DOCS), ("4", "what still answers", TWO_DOCS),
@@ -243,9 +242,9 @@ STEPS = {
             ("8", "an object that throws", "it needs a plugin component that throws when read")],
     "042": [("1", "booleans", "that capture_canvas wrote no file: the refusal is checked, the folder is not"),
             ("2", "deleted and stale ids", "that the live box has the material: no tool reads an object's material"),
-            ("3", "a locked object and material_apply", RECORD), ("4", "lights", None),
-            ("5", "layer_delete", RECORD + "; it also needs rhinoscriptsyntax"), ("6", "place_image", None),
-            ("7", "layer_set on the current layer", RECORD), ("8", "already so, and under a hidden parent", RECORD),
+            ("3", "a locked object and material_apply", None), ("4", "lights", None),
+            ("5", "layer_delete", None), ("6", "place_image", None),
+            ("7", "layer_set on the current layer", "the Layers panel is read by eye against the reply; the replies and the layer table are checked"), ("8", "already so, and under a hidden parent", None),
             ("9", "hidden objects are listed", None)],
     "043": [("1", "the port is in the log", None),
             ("2", "stop and start promptly", BRIDGE)],

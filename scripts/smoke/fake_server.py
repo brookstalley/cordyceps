@@ -580,6 +580,19 @@ class Fake:
                 obj.level, obj.message = "Error", "The modifier 'private' is not valid for this item [1:1]"
                 return [{(0,): [obj.message]}, {(0,): [None]}]
             return [{(0,): []}, {(0,): [None]}]
+        attributes = re.search(r'Objects\.FindId\(new System\.Guid\("([0-9a-f-]+)"\)\)', obj.source)
+        if attributes:
+            # As RhinoCommon read an object live: its render material, its own colour and whether it is locked.
+            o = self.rhino["objects"].get(attributes.group(1), {})
+            return [{(0,): []}, {(0,): [f"{o.get('material') or 'none'}|{o.get('color') or '#000000'}|{bool(o.get('locked'))}"]}]
+        deleting = re.search(r'rs\.DeleteLayer\("([^"]+)"\)', obj.source)
+        if deleting:
+            # rhinoscriptsyntax, live: Rhino refuses to delete a layer with objects on a layer below it.
+            path = deleting.group(1)
+            held = any(o["layer"] == path or o["layer"].startswith(path + "::") for o in self.rhino["objects"].values())
+            if not held and path in self.rhino["layers"]:
+                self.rhino["layers"] = [p for p in self.rhino["layers"] if p != path and not p.startswith(path + "::")]
+            return [{(0,): []}, {(0,): [str(not held)]}]
         if "ComponentGuid" in obj.source:
             # A script that lists each object's instance and type GUIDs, as a test reads them.
             return [{(0,): []}, {(0,): [f"{o.id} {o.kind.guid}" for o in self.objects.values()]}]
@@ -2371,24 +2384,41 @@ class Fake:
     def rhino_object(self, i):
         return self.rhino["objects"][i]
 
-    @reads
-    def rhino_scene__delete(self, a):
-        # As the live host refused it: Rhino will not delete a hidden object.
-        refused = [i for i in json.loads(a["ids"]) if i in self.rhino["objects"] and not self.rhino["objects"][i]["visible"]]
-        reply = self.on_ids(a, lambda i: None if i in refused else self.rhino["objects"].pop(i), "deleted", "deletedCount")
+    def refusing(self, a, reply, refused, verb, count):
+        """A bulk reply with the objects Rhino refused to change in failed, as the live host listed them."""
         if refused:
-            reply.update(success=False, deletedCount=reply["deletedCount"] - len(refused),
-                         error=f"Not every object was deleted: Rhino refused the change for {len(refused)} of "
-                               f"{len(set(json.loads(a['ids'])))} (see failed)", failed=[f"{i}: Rhino refused the change" for i in refused])
+            total = len(set(json.loads(a["ids"])))
+            everything = reply[count] == len(refused) and verb == "deleted"
+            reply.update(success=False, **{count: reply[count] - len(refused)},
+                         error="No objects were deleted: the matching objects could not be deleted (e.g. locked)" if everything
+                         else f"Not every object was {verb}: Rhino refused the change for {len(refused)} of {total} (see failed)",
+                         failed=[f"{i}: Rhino refused the change" for i in refused])
         return reply
 
     @reads
+    def rhino_scene__delete(self, a):
+        # As the live host refused it: Rhino will not delete a hidden or a locked object.
+        refused = [i for i in json.loads(a["ids"]) if i in self.rhino["objects"]
+                   and (not self.rhino["objects"][i]["visible"] or self.rhino["objects"][i].get("locked"))]
+        reply = self.on_ids(a, lambda i: None if i in refused else self.rhino["objects"].pop(i), "deleted", "deletedCount")
+        return self.refusing(a, reply, refused, "deleted", "deletedCount")
+
+    @reads
     def rhino_scene__hide(self, a):
-        return self.on_ids(a, lambda i: self.rhino_object(i).update(visible=False), "hidden", "hiddenCount",
-                           skipped=("alreadyHidden", lambda o: not o["visible"]))
+        # As the live host refused it: Rhino will not hide a locked object. A name, colour or layer it changes.
+        refused = [i for i in json.loads(a["ids"]) if self.rhino["objects"].get(i, {}).get("locked")]
+        reply = self.on_ids(a, lambda i: None if i in refused else self.rhino_object(i).update(visible=False), "hidden", "hiddenCount",
+                            skipped=("alreadyHidden", lambda o: not o["visible"]))
+        return self.refusing(a, reply, refused, "hidden", "hiddenCount")
 
     @reads
     def rhino_scene__show(self, a):
+        if str(a.get("all")).lower() == "true":
+            # As the live host answered: every hidden object is shown, one on a locked layer too.
+            hidden = [o for o in self.rhino["objects"].values() if not o["visible"]]
+            for o in hidden:
+                o["visible"] = True
+            return {"success": True, "shownCount": len(hidden), "skipped": None, "note": None}
         return self.on_ids(a, lambda i: self.rhino_object(i).update(visible=True), "shown", "shownCount",
                            skipped=("alreadyVisible", lambda o: o["visible"]))
 
@@ -2413,7 +2443,7 @@ class Fake:
     @reads
     def rhino_scene__layers(self, a):
         return {"success": True, "count": len(self.rhino["layers"]), "layers": [
-            {"name": p.split("::")[-1], "fullPath": p, "index": i, "visible": p not in self.hidden_layers,
+            {"name": p.split("::")[-1], "fullPath": p, "index": i, "visible": not self.layer_hidden(p),
              "locked": p in self.locked_layers, "color": self.layer_colors.get(p, "#000000"), "objectCount": sum(o["layer"] == p for o in self.rhino["objects"].values())} for i, p in enumerate(self.rhino["layers"])]}
 
     @reads
@@ -2434,21 +2464,50 @@ class Fake:
         self.layer_colors[path] = a.get("color") or "#000000"
         return {"success": True, "created": True, "name": a["name"], "fullPath": path}
 
+    def layer_hidden(self, path):
+        """Hidden, as Rhino reads a layer: its own flag, or a hidden layer above it."""
+        parts = path.split("::")
+        return any("::".join(parts[:k]) in self.hidden_layers for k in range(1, len(parts) + 1))
+
     @reads
     def rhino_scene__layer_set(self, a):
+        """As the live host answered: a flag already so is alreadySet; Rhino neither hides nor locks the current
+        layer, nor shows a layer under a hidden parent, and those are notApplied."""
         given = flag(a, "visible", "locked")
         path = self.layer(a["name"])
+        name = path.split("::")[-1]
+        parent_hidden = "::" in path and self.layer_hidden(path.rsplit("::", 1)[0])
+        modified, already, refused, error, note = [], [], [], None, None
         if a.get("color"):
-            self.layer_colors[path] = a["color"]
-        if "visible" in given:
-            (self.hidden_layers.discard if given["visible"] else self.hidden_layers.add)(path)
-        if "locked" not in given:
-            return {"success": True, "error": None, "name": path.split("::")[-1], "fullPath": path,
-                    "visible": path not in self.hidden_layers, "locked": path in self.locked_layers,
-                    "modified": [k for k in ("visible", "color") if k in given or (k == "color" and a.get("color"))],
-                    "alreadySet": None, "notApplied": None, "note": None}
-        (self.locked_layers.add if a.get("locked") == "true" else self.locked_layers.discard)(a["name"])
-        return {"success": True}
+            if self.layer_colors.get(path, "#000000") == a["color"]:
+                already.append("color")
+            else:
+                self.layer_colors[path] = a["color"]
+                modified.append("color")
+        for key in ("visible", "locked"):
+            if key not in given:
+                continue
+            now = not self.layer_hidden(path) if key == "visible" else path in self.locked_layers
+            if now == given[key]:
+                already.append(key)
+            elif path == self.rhino["current"] and given[key] == (key == "locked"):
+                refused.append(key)
+                error = error or (f"Rhino did not apply {key} to layer '{name}': it is the current layer, which Rhino does not "
+                                  "hide or lock. Make another layer current first")
+            elif key == "visible" and given[key] and parent_hidden:
+                refused.append(key)
+                error = error or f"Rhino did not apply visible to layer '{name}': its parent layer is hidden. Show the parent first"
+            elif key == "visible":
+                (self.hidden_layers.discard if given[key] else self.hidden_layers.add)(path)
+                modified.append(key)
+            else:
+                (self.locked_layers.add if given[key] else self.locked_layers.discard)(path)
+                modified.append(key)
+        if parent_hidden and path not in self.hidden_layers:
+            note = "The parent layer is hidden, which hides this one; once the parent is shown, this layer will be visible"
+        return {"success": not refused, "error": error, "index": self.rhino["layers"].index(path), "name": name, "fullPath": path,
+                "color": self.layer_colors.get(path, "#000000"), "visible": not self.layer_hidden(path), "locked": path in self.locked_layers,
+                "modified": modified, "alreadySet": already or None, "notApplied": refused or None, "note": note}
 
     @reads
     def rhino_scene__layer_delete(self, a):
@@ -2456,20 +2515,46 @@ class Fake:
         path = self.layer(a["name"])
         if not path:
             raise Refusal(f"Layer '{a['name']}' not found")
-        self.save_rhino()
-        target = next(p for p in self.rhino["layers"] if p != path)
+        name = path.split("::")[-1]
+        below = [p for p in self.rhino["layers"] if p.startswith(path + "::")]
         moved = [o for o in self.rhino["objects"].values() if o["layer"] == path]
+        kept = {"layerDeleted": False, "layerName": name, "childLayersDeleted": None, "objectsDeleted": 0, "objectsMoved": 0,
+                "movedToLayer": None, "skipped": None, "note": None}
+        # As the live host refused, before anything changes: objects on a layer below, or ones Rhino would not delete.
+        full = [(p, sum(o["layer"] == p for o in self.rhino["objects"].values())) for p in below]
+        full = [(p, n) for p, n in full if n]
+        if full:
+            raise Refusal(f"Layer '{name}' was not deleted and nothing was changed: layers below it have objects on them: "
+                          + ", ".join(f"'{p}' ({n} object{'' if n == 1 else 's'})" for p, n in full)
+                          + ". Delete those layers first, or move or delete their objects", **kept, failed=None)
+        if removing:
+            why = [f"{o['id']}: its layer is locked" for o in moved] if path in self.locked_layers else \
+                [f"{o['id']}: it is {'locked' if o.get('locked') else 'hidden'}" for o in moved if o.get("locked") or not o["visible"]]
+            if why:
+                raise Refusal(f"Layer '{name}' was not deleted and nothing was changed: Rhino would not delete {len(why)} of the "
+                              f"{len(moved)} objects on it (see failed). Unlock and show what is locked or hidden, then repeat the call",
+                              **kept, failed=why)
+        self.save_rhino()
+        target = next(p for p in self.rhino["layers"] if p != path and p not in below)
         for o in moved:
             if removing:
                 self.rhino["objects"].pop(o["id"])
             else:
                 o["layer"] = target
-        self.rhino["layers"].remove(path)
-        if self.rhino["current"] == path:
+        for p in below + [path]:
+            self.rhino["layers"].remove(p)
+            self.locked_layers.discard(p)
+            self.hidden_layers.discard(p)
+        if self.rhino["current"] in below + [path]:
             self.rhino["current"] = target
-        return {"success": True, "layerDeleted": True, "layerName": path.split("::")[-1], "childLayersDeleted": None,
-                "objectsDeleted": len(moved) if removing else 0, "objectsMoved": 0 if removing else len(moved),
-                "movedToLayer": target if moved and not removing else None, "failed": None, "skipped": None, "note": None, "error": None}
+        done = {"objectsDeleted": len(moved) if removing else 0, "objectsMoved": 0 if removing else len(moved),
+                "movedToLayer": target if moved and not removing else None, "failed": None, "skipped": None, "note": None}
+        if below:
+            # As the live host answered (a known product difference): Rhino deleted the layer and the ones below it,
+            # and the reply says the layer table rejected the delete.
+            return {"success": False, "layerDeleted": False, "layerName": name, "childLayersDeleted": below, **done,
+                    "error": f"Failed to delete layer '{name}': the layer table rejected the delete."}
+        return {"success": True, "layerDeleted": True, "layerName": name, "childLayersDeleted": None, **done, "error": None}
 
     @reads
     def rhino_scene__place_image(self, a):

@@ -97,7 +97,7 @@ class Harness(unittest.TestCase):
 # live host does today, so these checks fail on them alone, and the run lists them; that is the run doing
 # its job, not a broken check. When the product is fixed, make the fake answer the intended way and take
 # the entry out: the check then passes and the run says the mark can come off.
-KNOWN_DIFFERENCES = {"run-script-trap": ["029.4"], "positions": ["046.6"]}
+KNOWN_DIFFERENCES = {"run-script-trap": ["029.4"], "positions": ["046.6"], "layer-delete-kept": ["042.5"]}
 
 
 def failures(entry):
@@ -147,6 +147,23 @@ class WholeRun(Harness):
         self.assertEqual(SKIP, self.status(result, "probe-revert"))
         self.assertEqual([], [(c["check"], c["detail"]) for c in result["checks"] if c["status"] == FAIL and not known_only(c)])
         self.assertEqual(run.EXIT_FAILED if KNOWN_DIFFERENCES else run.EXIT_OK, code)
+
+    def test_a_check_that_may_run_beside_work_reads_only_its_own(self):
+        # An operator's wired pair and printing script on the canvas, and a selected point in the model.
+        fake = new_fake()
+        add = lambda **a: fake.handle("gh_canvas", {"action": "add", "x": 0, "y": 0, **a})["id"]  # noqa: E731
+        pair = add(type="slider", nickname="THEIRS"), add(type="Addition", nickname="THEIRS_SUM", y=100)
+        fake.handle("gh_wire", {"action": "connect", "sourceId": pair[0], "targetId": pair[1], "targetParam": "A"})
+        talker = add(type="python", nickname="THEIRS_TALK", y=200)
+        fake.handle("gh_script", {"action": "set", "id": talker, "code": 'print("theirs")\na = 1'})
+        point = fake.draw("Default")
+        fake.rhino["objects"][point]["selected"] = True
+        fake.solve_now()
+        chosen = ("wire-refusals", "wire-specs", "reader-replies", "one-layer-name")
+        _, result, _, fake = self.go("--allow-nonempty", "--allow-rhino-objects", "--auto-only",
+                                     *[x for c in chosen for x in ("--only", c)], fake=fake)
+        self.assertEqual({c: PASS for c in chosen}, {c["check"]: c["status"] for c in result["checks"]})
+        self.assertTrue(fake.rhino["objects"][point]["selected"])
 
     def test_without_a_person_the_visual_and_key_checks_are_skipped_not_passed(self):
         _, result, _, _ = self.go("--auto-only", "--only", "graft-icon", "--only", "escape", person=False)
@@ -496,6 +513,35 @@ class Safety(Harness):
         code, result, _, fake = self.go("--only", "select", "--allow-rhino-objects", fake=fake)
         self.assertEqual((1, PASS, 1), (code, self.status(result, "select"), len(kept)))
         self.assertIn(next(iter(kept)), " ".join(result["leftovers"]))
+
+    def test_a_check_that_forgets_what_it_deleted_keeps_an_earlier_leftover(self):
+        # select leaves an object Rhino refused to delete on the run's list; a later check that deletes its own
+        # objects must take only those off it, or the run reports nothing left while the object is still there.
+        for later, beside in (("rhino-booleans", True), ("picture-replace", False)):
+            with self.subTest(later):
+                fake, kept = new_fake(), {}
+                if beside:  # with someone else's object in the model, no stray scan would name it either
+                    fake.draw("Default")
+                real = fake.handle
+
+                def handle(tool, a, fake=fake, kept=kept, real=real):
+                    if (tool, a.get("action")) == ("rhino_scene", "delete") and "ids" in a and not kept:
+                        ids = [i for i in json.loads(a["ids"]) if i in fake.rhino["objects"]]
+                        if len(ids) > 1:
+                            kept[ids[0]] = fake.rhino["objects"][ids[0]]
+                    reply = real(tool, a)
+                    back = {i: o for i, o in kept.items() if i not in fake.rhino["objects"]}
+                    fake.rhino["objects"].update(back)
+                    if back:
+                        reply["deletedCount"] -= len(back)
+                        reply.update(success=False, error="Not every object was deleted", failed=list(back))
+                    return reply
+                fake.handle = handle
+                _, result, _, fake = self.go("--only", "select", "--only", later, "--auto-only",
+                                             *(["--allow-rhino-objects"] if beside else []), fake=fake)
+                self.assertEqual((PASS, PASS, 1), (self.status(result, "select"), self.status(result, later), len(kept)))
+                self.assertIn(f"made by this run and not removed, or not known to be: Rhino object {next(iter(kept))}",
+                              result["leftovers"])
 
     def test_another_rhino_model_is_never_touched(self):
         fake, other = new_fake(), {"objects": {}, "layers": ["Default"], "current": "Default"}

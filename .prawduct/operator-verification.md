@@ -2048,8 +2048,9 @@ correctly are facts of the running host, taken here from the SDK's documentation
    `P::Empty::Deep`. Delete that box, lock `P::Empty`, make `P::Full`
    the current layer and run it with `'true'`: record whether Rhino deletes the locked layer; the expected
    reply is `success: true` with all three in `childLayersDeleted`, and the panel shows none. Then confirm
-   the premise by hand: with a box on a child layer, does Rhino itself refuse to delete the parent
-   (`rhinoscriptsyntax.DeleteLayer('P')` in a script answers False)?
+   the premise: with a box on a child layer, does Rhino itself refuse to delete the parent
+   (`rhinoscriptsyntax.DeleteLayer('P')` answers False in a Grasshopper Python script that sets
+   `scriptcontext.doc` to the Rhino document first)?
 6. **place_image:** place a picture with a `name`, lock it, and place it again with `replace='true'`:
    `success: true`, `replaced: 0`, the locked one in `notReplaced`, a `note` counting it, two pictures
    in the scene. Unlock both and repeat: `replaced: 2`, `notReplaced: null`, one picture.
