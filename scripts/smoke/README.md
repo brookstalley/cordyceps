@@ -59,9 +59,13 @@ and on and recompute it, and the undo list gains the run's steps.
 Each check has a status, and each queue step it covers has its own, decided only by the expectations
 about that step. One failure does not mark the check's other steps as failed.
 
-- `failed`: an answer was not what the check expects. Most expected replies were worked out from the
-  tool code, and only some have been checked against a live run, so check whether the harness or the
-  product is wrong.
+- `failed`: an answer was not what the check expects. The older checks' expected replies were worked
+  out from the tool code; those in `checks_replies.py` are replies a live run gave. Either way, check
+  whether the harness or the product is wrong.
+- A line `KNOWN PRODUCT DIFFERENCE` is a failure the harness expects: a live run showed the product
+  doing other than the queue step intends, and the check (`ctx.differs`) expects what the step says.
+  The result lists them first, under `productDifferences`. When the product is fixed, the check passes
+  and its note says the mark can come off.
 - `not run`: never tried, because the check or the run ended first. Not a failure.
 - `undetermined` (a check: `inconclusive`): tried, but the evidence does not decide it, for example
   because the connection broke, or the failure belongs to several steps at once. Not a failure.
@@ -70,6 +74,23 @@ about that step. One failure does not mark the check's other steps as failed.
 - `observed`: a probe. It reports what happened and does not judge it.
 - `passed, part by hand`: the script's part passed; the text names the rest.
 - `by hand`: a step no check covers, with the reason.
+
+## If Rhino dies
+
+Force-quit Rhino, then open it on an empty model and give Grasshopper a new definition holding only the
+bridge, without a dialog:
+
+1. Write an empty model once, with any Python that has `rhino3dm` or inside Rhino
+   (`Rhino.FileIO.File3dm().Write(path, 8)`), and open it: `open -a "Rhino 8" empty.3dm`.
+2. Run a script in Rhino with `"/Applications/Rhino 8.app/Contents/Resources/bin/rhinocode" script up.py`.
+   Its output goes to Rhino, not the terminal, so have it write what it did to a file. Inside
+   `RhinoApp.InvokeOnUiThread`, it loads Grasshopper's editor (`LoadEditor()`, `ShowEditor()`), makes a
+   document with `Instances.DocumentServer.AddNewDocument()`, sets `Instances.ActiveCanvas.Document` to
+   it, and adds the bridge with `Instances.ComponentServer.EmitObjectProxy(Guid("c0d1c3e5-0001-0001-0001-000000000001"))`,
+   placed and added to that document.
+
+Do not use `RhinoDoc.Create(None)` or AppleScript's `make new document`. The plugin loads from the main
+checkout's `releases/`.
 
 ## Benchmark
 
@@ -90,4 +111,6 @@ prints the line to add.
 required and optional arguments from its `ActionInfo`, so a check that sends an argument no tool has,
 or one its action does not take, fails without Rhino. The rest of the fake is written by hand: where a
 live run shows the product or Grasshopper answering otherwise, change the fake with the check, or the
-self-test keeps passing on an expectation the product does not meet.
+self-test keeps passing on an expectation the product does not meet. Where the fake answers a known
+product difference as the host does, add the check to `KNOWN_DIFFERENCES` in `selftest.py`: the whole
+run then allows that check's failure, and only that one.

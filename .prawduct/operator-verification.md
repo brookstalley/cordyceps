@@ -1273,10 +1273,14 @@ members and the four actions' calls into the shared loop are host code that has 
    `changedCount` counting objects once. `delete ids=[x, x]` reports `succeeded:2` with one
    `deletedIds` entry. `move id=x x=10 y=10` replies `{success, id, x, y}`.
 8. **An inverted range and a long bound:** from a C# script component set a slider's
-   `Slider.Minimum` to 10 and `Slider.Maximum` to 1. `config value='3'` succeeds. Expect Grasshopper to
-   raise the maximum to the minimum, so the reply has `min`, `max` and `value` 10 with `requested: "3"`
-   and a `note`; whatever the numbers, they match what the slider shows after a solve. On a slider whose maximum is 123456789.12345678,
-   `config value='123456789.12345678'` is accepted.
+   `Slider.Minimum` to 10 and `Slider.Maximum` to 1 (in a `ScheduleSolution` callback). Grasshopper
+   raises the maximum to the minimum as it is set, so the range is never inverted when Cordyceps reads
+   it: `config` reports `min` 10, `max` 10 (10.000009 before the next solve) and `value` 10, and
+   `config value='3'` is refused, `Value 3 out of range [10, 10.000009]`. After a solve the slider gives
+   10. On a slider given `decimals=8, max=123456789.12345678`, which it holds as 123456789.123457
+   (about 15 digits in all), `config value='123456789.12345678'` is accepted, with `requested` and a
+   `note`. (Smoke run 2026-12-24: the step used to say `config value='3'` succeeds; the product skips
+   the range check only for a range it reads inverted, which this host never shows it.)
 9. **Record, not pass or fail:** `add` a slider with `min=0, max=10, decimals=0, value='2.5'`: which
    number does it hold? The reply's `value` must be that number, with `requested: "2.5"` and a `note`.
 
@@ -1342,8 +1346,10 @@ assemblies, not run. The execution of the port plan is host glue no test reaches
 
 **Verify:**
 
-1. **Stream Filter:** `gh_canvas(action='add', type='filter')`; `gh_canvas(action='info')` on it gives
-   component GUID `eeafc956-268e-461d-8e73-ee05c6f72c01`.
+1. **Stream Filter:** `gh_canvas(action='add', type='filter')` creates component GUID
+   `eeafc956-268e-461d-8e73-ee05c6f72c01`. No tool reports a component's type GUID (`info` gives its
+   type name, here `GH_StreamFilterComponent`), so read it with a C# Script that lists each object's
+   `ComponentGuid`, as the smoke check `type-names` does (seen so on 2026-12-24).
 2. **Python:** `add` with `type='python'`, `'ghpython'` and `'Python 3 Script'`: each creates component GUID
    `719467e6-7cf5-4848-99b0-c5dd57e5442c`, with outputs `out`, `a`. `add` with `type='Maths/Script'` creates
    `c9b2d725-6f87-4b07-af90-bd9aefef68eb`.
@@ -1675,8 +1681,9 @@ restores a port's expression and its wires.
    is one undo step, and one Cmd+Z restores both. Then `expression=''` clears an expression, the tag
    goes, and `info` shows `expression: ""`.
 8. **On an output and a free-floating param:** the same set, read, undo on a Number output (Addition's
-   result may be generic and refuse; use Division's or any port whose `info` shows an `expression`
-   field) and on a `Params/Number` object. Downstream values change and come back.
+   and Division's results are generic and refuse, naming `Param_GenericObject`; use Series' `S` output
+   or any port whose `info` shows an `expression` field) and on a `Params/Number` object. Downstream
+   values change and come back.
 9. **Refused** (a Number Slider takes one: VRF-044 step 2): `modifier expression='x'` on a geometry port, on a Boolean Toggle and on the
    Expression component's `x` port is refused, naming the supported types, and changes nothing.
    `mapping='graft'` in the same refused call is not applied either. `mapping='graft' expression=''`
@@ -1878,7 +1885,7 @@ correctly are facts of the running host, taken here from the SDK's documentation
 1. **Booleans:** `layer_create name='L'`, move a box onto it, then `layer_delete name='L'
    deleteObjects='maybe'` answers `Invalid 'deleteObjects' value: 'maybe'. Use true/false, 1/0, or
    yes/no.`; the layer and the box are still there. `layer_delete name='L' deleteObjects='yes'` deletes both.
-   `rhino_render(action='ground', enabled='maybe')` answers the same way and changes nothing.
+   `rhino_render(action='ground', groundEnabled='maybe')` answers the same way and changes nothing.
    `gh_document(action='capture_canvas', fit='maybe')` writes no file, and
    `gh_inspect(action='log', clear='maybe')` leaves the log as it was; both name the argument.
 2. **Deleted and stale ids:** delete a box and keep its id. `bbox` with that id and a live one answers
@@ -2014,7 +2021,9 @@ compiled and were read in decompiled Grasshopper. None has run.
 10. **The single actions still work**, each undone by one Ctrl+Z: `add` a slider with `max` and `value`,
     and one with `value` outside the range (refused); `move` one object, and one to where it already is
     (no `undo` in the reply); `group_create` with a colour and members; `move` that group, then the same two
-    as one batch with a ref for the group (both answer alike, neither is refused); `gh_wire` `connect`, a connect
+    as one batch with a ref for the group: both answer alike, and both are refused with `code: "wrong_kind"` and
+    the `group_move` advice, since a group has no position of its own (VRF-046 step 5; the smoke run of
+    2026-12-24 saw it so, and the refusal is deliberate, `IdBatch.GroupHasNoPosition`); `gh_wire` `connect`, a connect
     that closes a loop (refused), and `validate`; `gh_document(action='recompute')` reports its solve.
 11. **Deleting still works:** add and wire a component, then `delete` it. No error appears in `gh_inspect(action='log')`,
     and what it fed recomputes.

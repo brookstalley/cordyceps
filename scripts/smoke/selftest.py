@@ -93,16 +93,40 @@ class Harness(unittest.TestCase):
         fake.handle = handle
 
 
+# The known product differences: {check: the steps its ctx.differs covers}. The fake answers them as the
+# live host does today, so these checks fail on them alone, and the run lists them; that is the run doing
+# its job, not a broken check. When the product is fixed, make the fake answer the intended way and take
+# the entry out: the check then passes and the run says the mark can come off.
+KNOWN_DIFFERENCES = {"run-script-trap": ["029.4"], "positions": ["046.6"]}
+
+
+def failures(entry):
+    return [line for line in entry["detail"] if line not in entry.get("notes", [])]
+
+
+def known_only(entry):
+    """A check that failed on known product differences and nothing else."""
+    found = failures(entry)
+    return entry["status"] == FAIL and found and all(line.startswith("KNOWN PRODUCT DIFFERENCE") for line in found)
+
+
 class WholeRun(Harness):
     def test_every_check_passes_and_nothing_is_left(self):
         code, result, _, fake = self.go()
-        self.assertEqual([], [(c["check"], c["detail"]) for c in result["checks"] if c["status"] not in (PASS, OBSERVED)])
-        self.assertEqual((0, True, []), (code, result["ok"], result["leftovers"]))
+        self.assertEqual([], [(c["check"], c["detail"]) for c in result["checks"]
+                              if c["status"] not in (PASS, OBSERVED) and not known_only(c)])
+        self.assertEqual(KNOWN_DIFFERENCES, {c["check"]: sorted(s for d in c["productDifferences"] for s in d["covers"])
+                                             for c in result["checks"] if known_only(c)})
+        self.assertEqual(sorted(KNOWN_DIFFERENCES.items()),
+                         sorted((d["check"], d["covers"]) for d in result["productDifferences"]))
+        ok = not KNOWN_DIFFERENCES
+        self.assertEqual((run.EXIT_OK if ok else run.EXIT_FAILED, ok, []), (code, result["ok"], result["leftovers"]))
         # A picture's render material is made by Rhino, named in no reply, and still removed.
         self.assertEqual({}, fake.materials)
         # A step a check claims and never makes an expectation about would read "not run" here.
+        known = {s for steps in KNOWN_DIFFERENCES.values() for s in steps}
         self.assertEqual({}, {k: v for c in result["checks"] for k, v in c["steps"].items()
-                              if v["state"] not in (STEP_PASSED, STEP_OBSERVED)})
+                              if v["state"] not in (STEP_PASSED, STEP_OBSERVED) and k not in known})
         self.assertEqual(({}, {}, {}), (fake.objects, fake.groups, fake.snapshots))
         self.assertEqual(({}, {}, {}), (fake.rhino["objects"], fake.lights, fake.materials))
         self.assertEqual((["Default"], "Default"), (fake.rhino["layers"], fake.rhino["current"]))
@@ -121,8 +145,8 @@ class WholeRun(Harness):
         actions = {(t, a.get("action")) for t, a in fake.calls}
         self.assertFalse({("gh_document", x) for x in ("save", "revert", "clear", "undo", "redo")} & actions)
         self.assertEqual(SKIP, self.status(result, "probe-revert"))
-        self.assertEqual([], [(c["check"], c["detail"]) for c in result["checks"] if c["status"] == FAIL])
-        self.assertEqual(0, code)
+        self.assertEqual([], [(c["check"], c["detail"]) for c in result["checks"] if c["status"] == FAIL and not known_only(c)])
+        self.assertEqual(run.EXIT_FAILED if KNOWN_DIFFERENCES else run.EXIT_OK, code)
 
     def test_without_a_person_the_visual_and_key_checks_are_skipped_not_passed(self):
         _, result, _, _ = self.go("--auto-only", "--only", "graft-icon", "--only", "escape", person=False)
