@@ -87,6 +87,7 @@
     <Compile Include="..\Cordyceps\Core\GroupRemove.cs" Link="GroupRemove.cs" />
     <Compile Include="..\Cordyceps\Core\BulkOutcome.cs" Link="BulkOutcome.cs" />
     <Compile Include="..\Cordyceps\Core\MaterialColor.cs" Link="MaterialColor.cs" />
+    <Compile Include="..\Cordyceps\Core\RenderSettingsInputs.cs" Link="RenderSettingsInputs.cs" />
     <Compile Include="..\Cordyceps\Core\ResponseHelpers.cs" Link="ResponseHelpers.cs" />
     <Compile Include="..\Cordyceps\Core\McpNaming.cs" Link="McpNaming.cs" />
     <Compile Include="..\Cordyceps\Core\PromptTemplate.cs" Link="PromptTemplate.cs" />
