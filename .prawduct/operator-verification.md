@@ -1269,10 +1269,14 @@ members and the four actions' calls into the shared loop are host code that has 
    `changedCount` counting objects once. `delete ids=[x, x]` reports `succeeded:2` with one
    `deletedIds` entry. `move id=x x=10 y=10` replies `{success, id, x, y}`.
 8. **An inverted range and a long bound:** from a C# script component set a slider's
-   `Slider.Minimum` to 10 and `Slider.Maximum` to 1. `config value='3'` succeeds. Expect Grasshopper to
-   raise the maximum to the minimum, so the reply has `min`, `max` and `value` 10 with `requested: "3"`
-   and a `note`; whatever the numbers, they match what the slider shows after a solve. On a slider whose maximum is 123456789.12345678,
-   `config value='123456789.12345678'` is accepted.
+   `Slider.Minimum` to 10 and `Slider.Maximum` to 1 (in a `ScheduleSolution` callback). Grasshopper
+   raises the maximum to the minimum as it is set, so the range is never inverted when Cordyceps reads
+   it: `config` reports `min` 10, `max` 10 (10.000009 before the next solve) and `value` 10, and
+   `config value='3'` is refused, `Value 3 out of range [10, 10.000009]`. After a solve the slider gives
+   10. On a slider given `decimals=8, max=123456789.12345678`, which it holds as 123456789.123457
+   (about 15 digits in all), `config value='123456789.12345678'` is accepted, with `requested` and a
+   `note`. (Smoke run 2026-12-24: the step used to say `config value='3'` succeeds; the product skips
+   the range check only for a range it reads inverted, which this host never shows it.)
 9. **Record, not pass or fail:** `add` a slider with `min=0, max=10, decimals=0, value='2.5'`: which
    number does it hold? The reply's `value` must be that number, with `requested: "2.5"` and a `note`.
 

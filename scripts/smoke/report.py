@@ -59,6 +59,7 @@ def build(facts, results, leftovers, started, queue=None):
     stopped = next((r["stopped"] for r in results if r.get("stopped")), None)
     return {"schema": SCHEMA, "tool": "cordyceps-smoke", "startedAt": started, **facts,
             "ok": not tally.get(FAIL) and not leftovers and not stopped, "stopped": stopped, "tally": tally,
+            "productDifferences": [{"check": r["check"], **known} for r in results for known in r.get("productDifferences", [])],
             "checks": results, "vrf": entries(results, queue), "leftovers": leftovers,
             "unknownEntries": [f"VRF-{n}" for n in queue if n not in vrf_map.STEPS]}
 
@@ -71,6 +72,9 @@ def paste(report):
         lines.append(f"STOPPED EARLY: {report['stopped']}. The checks after it were not run.")
     for text in report["leftovers"]:
         lines.append(f"LEFT BEHIND: {text}")
+    for known in report.get("productDifferences", []):
+        steps = ", ".join(f"VRF-{s}" for s in known["covers"])
+        lines.append(f"KNOWN PRODUCT DIFFERENCE ({steps}, {known['check']}): {known['what']}. The queue step says: {known['step']}")
     lines += ["", MEANING]
     for one in report["checks"]:
         # Why a check did not run is said once per step below, and by the line above when the run stopped.

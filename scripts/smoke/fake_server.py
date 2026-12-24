@@ -11,6 +11,7 @@ argument the action does not take is refused with `unused_argument`, as the prod
 """
 
 import copy
+import decimal
 import functools
 import http.server
 import json
@@ -182,7 +183,7 @@ class Obj:
         self.inputs = [new_port(*p) for p in kind.inputs] or ([new_port(kind.name)] if kind.is_param else [])
         self.outputs = [new_port(*p) for p in kind.outputs]
         self.value = {"Number Slider": 0.5, "Boolean Toggle": False, "Panel": ""}.get(kind.name)
-        self.low, self.high, self.decimals = 0.0, 1.0, 3
+        self.low, self.high, self.decimals = 0.0, 1.0, 1  # a new slider on the live host has one decimal
         self.items, self.selected = [{"name": n, "value": v} for n, v in (("One", "1"), ("Two", "2"), ("Three", "3"))], 0
         self.source = ""
         self.level, self.message, self.trees = "Blank", None, []
@@ -223,6 +224,19 @@ def matched(a, b, combine):
 
 def show(item):
     return f"{item:g}" if isinstance(item, float) else str(item)
+
+
+def digits(number_):
+    """A number as the product prints it: invariant, no exponent, no trailing zeros."""
+    return format(decimal.Decimal(repr(float(number_))).normalize(), "f")
+
+
+def held(number_, decimals):
+    """What a Grasshopper slider keeps of a number: its decimals, at most about 15 digits in all, and
+    a half rounded away from zero (the live host held 2.5 as 3)."""
+    whole = len(str(int(abs(number_)))) if abs(number_) >= 1 else 0
+    places = max(0, min(decimals, 15 - whole))
+    return float(decimal.Decimal(repr(number_)).quantize(decimal.Decimal(1).scaleb(-places), decimal.ROUND_HALF_UP))
 
 
 def number(item):
@@ -447,6 +461,11 @@ class Fake:
                 value = first.get(text)
             elif re.fullmatch(r"\w+( \+ \w+)+", text):
                 value = sum(float(first.get(n) or 0) for n in text.split(" + "))
+        inverted = re.search(r'Guid\("([0-9a-f-]+)"\).*Slider\.Minimum = 10; s\.Slider\.Maximum = 1', obj.source, re.S)
+        if inverted and inverted.group(1) in self.objects:
+            # As the live host did: Grasshopper raises the maximum to the minimum as it is set.
+            target = self.objects[inverted.group(1)]
+            target.low = target.high = target.value = 10.0
         if "CordycepsComponent" in obj.source:
             return [{(0,): [self.bridge]} if p["name"] == "a" else {} for p in obj.outputs]
         alone = re.fullmatch(r"a = (\w+);", obj.source.strip())
@@ -644,18 +663,28 @@ class Fake:
         o = Obj(kind, a["x"], a["y"])
         o.nick = a.get("nickname") or o.nick
         self.objects[o.id] = o
-        if kind.name == "Number Slider":
-            self.configure_slider(o, a)
+        held_ = self.configure_slider(o, a) if kind.name == "Number Slider" else {}
         return {"success": True, "id": o.id, "type": kind.name, "nickname": o.nick, "category": kind.category,
                 "subcategory": kind.sub, "role": "parameter" if kind.is_param else "component", "x": o.x, "y": o.y,
+                **({k: held_[k] for k in ("value", "requested", "note") if k in held_} if "value" in a else {}),
                 **({"deprecated": True, "warning": "deprecated"} if kind.deprecated else {})}
 
     def configure_slider(self, o, a):
-        o.low, o.high = float(a.get("min", o.low)), float(a.get("max", o.high))
-        o.decimals = a.get("decimals", o.decimals)
-        value = float(a.get("value", o.value))
-        o.value = 0.5 if "slider-value" in self.faults and "min" in a else min(max(value, o.low), o.high)
-        return {"success": True, "id": o.id, "type": "slider", "min": o.low, "max": o.high, "value": o.value, "decimals": o.decimals}
+        """SliderConfig.Plan as the live host applied it: a value outside the range it would have is
+        refused, and one it cannot hold is rounded and reported with requested and note."""
+        low, high = float(a.get("min", o.low)), float(a.get("max", o.high))
+        decimals = int(a.get("decimals", o.decimals))
+        given = a.get("value") not in (None, "")
+        value = float(a["value"]) if given else o.value
+        if given and low <= high and not low <= value <= high:
+            raise Refusal(f"Value {digits(value)} out of range [{digits(held(low, decimals))}, {digits(held(high, decimals))}]")
+        o.low, o.high, o.decimals = held(low, decimals), held(high, decimals), decimals
+        o.value = 0.5 if "slider-value" in self.faults and "min" in a else min(max(held(value, decimals), o.low), o.high)
+        reply = {"success": True, "id": o.id, "type": "slider", "min": o.low, "max": o.high, "value": o.value, "decimals": o.decimals}
+        if given and o.value != value:
+            reply.update(requested=str(a["value"]), note=f"Requested {a['value']}, but the slider holds {digits(o.value)}: "
+                                                         "a slider keeps only what its range and precision allow.")
+        return reply
 
     @edits
     def gh_canvas__constant(self, a):
@@ -664,7 +693,9 @@ class Fake:
         self.objects[o.id] = o
         return {"success": True, "id": o.id, "type": "Panel", "value": o.value, "nickname": o.nick, "x": o.x, "y": o.y}
 
-    def many(self, specs, act, removing=False, groups=True):
+    def many(self, specs, act, removing=False, groups=True, refuse=None):
+        """IdBatch: one result per entry; a repeat carries a note, and fails with its first entry.
+        `refuse` gives an object's own reason it cannot take the change, or None."""
         results, seen = [], {}
         for i, spec in enumerate(specs):
             try:
@@ -673,8 +704,14 @@ class Fake:
                 entry = {"id": id_, "success": True}
                 if id_ in seen:
                     entry["note"] = f"same object as entry {seen[id_]}"
+                    if not results[seen[id_]][0]["success"]:
+                        entry.update(success=False, error=f"same object as entry {seen[id_]}, which failed")
+                else:
+                    why = refuse(thing) if refuse else None
+                    if why:
+                        entry.update(success=False, error=why)
                 seen.setdefault(id_, i)
-                results.append((entry, thing if "note" not in entry else None))
+                results.append((entry, thing if "note" not in entry and entry["success"] else None))
             except Refusal as ex:
                 results.append(({"id": spec, "success": False, "error": str(ex)}, None))
         for _, thing in results:
@@ -684,6 +721,7 @@ class Fake:
         good = sum(e["success"] for e in entries)
         ok = good == len(entries) or "silent-ids" in self.faults
         return {"success": ok, "total": len(entries), "succeeded": good, "failed": len(entries) - good, "results": entries,
+                "changedCount": sum(thing is not None for _, thing in results), "failedCount": len(entries) - good,
                 **({} if ok else {"error": next(e["error"] for e in entries if not e["success"])})}
 
     def specs(self, a):
@@ -702,8 +740,7 @@ class Fake:
         for o in self.objects.values():
             for p in o.inputs:
                 p["sources"] = [s for s in p["sources"] if s[0] not in gone]
-        for g in self.groups.values():
-            g["members"] = [m for m in g["members"] if m not in gone]
+        # A group keeps listing a member that was deleted, as Grasshopper's does.
         return {**reply, "deletedIds": gone, "deleted": gone[0] if gone else None}
 
     @edits
@@ -802,7 +839,10 @@ class Fake:
 
     @edits
     def gh_canvas__preview(self, a):
-        return self.many(self.specs(a), lambda o: setattr(o, "hidden", a["enabled"] == "false"), groups=False)
+        # As the live host refused it: an input parameter (panel, slider, toggle, value list) draws nothing.
+        return self.many(self.specs(a), lambda o: setattr(o, "hidden", a["enabled"] == "false"), groups=False,
+                         refuse=lambda o: f"Component '{o.nick}' (GH_{o.kind.name.replace(' ', '')}) does not support preview"
+                         if o.kind.sub == "Input" else None)
 
     @edits
     def gh_canvas__enable(self, a):
@@ -916,9 +956,11 @@ class Fake:
 
     @reads
     def gh_canvas__group_list(self, a):
-        return {"success": True, "count": len(self.groups), "groups": [
-            {"id": g["id"], "name": g["name"], "color": g["color"], "memberCount": len(g["members"]), "memberIds": g["members"]}
-            for g in self.groups.values()]}
+        def entry(g):
+            absent = [m for m in g["members"] if m not in self.objects and m not in self.groups]
+            return {"id": g["id"], "name": g["name"], "color": g["color"], "memberCount": len(g["members"]), "memberIds": g["members"],
+                    **({"notOnCanvas": absent} if absent else {})}
+        return {"success": True, "count": len(self.groups), "groups": [entry(g) for g in self.groups.values()]}
 
     @edits
     def gh_canvas__group_rename(self, a):
@@ -936,12 +978,26 @@ class Fake:
 
     @edits
     def gh_canvas__group_move(self, a):
+        """GroupMove as the live host replied: movedCount counts objects, nested groups' included;
+        nestedGroups and notMoved appear only when there are any."""
         g = self.group(a["id"])
-        for m in g["members"]:
-            if m in self.objects:
-                self.objects[m].x += a["dx"]
-                self.objects[m].y += a["dy"]
-        return {"success": True, "groupId": g["id"], "movedCount": len(g["members"])}
+        movable, nested, absent = [], [], []
+
+        def walk(group):
+            for m in group["members"]:
+                if m in self.groups:
+                    nested.append(m)
+                    walk(self.groups[m])
+                elif m in self.objects:
+                    movable.append(m) if m not in movable else None
+                else:
+                    absent.append({"id": m, "error": "No longer on the canvas, though the group still lists it"})
+        walk(g)
+        for m in movable:
+            self.objects[m].x += a["dx"]
+            self.objects[m].y += a["dy"]
+        return {"success": True, "groupId": g["id"], "movedCount": len(movable), **({"nestedGroups": nested} if nested else {}),
+                **({"notMoved": absent} if absent else {}), "offset": {"dx": float(a["dx"]), "dy": float(a["dy"])}}
 
     @edits
     def gh_canvas__group_delete(self, a):

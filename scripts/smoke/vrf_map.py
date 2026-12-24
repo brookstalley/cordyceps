@@ -21,6 +21,7 @@ TWO_BRIDGES = "it needs two bridges on two ports, and the harness talks to one"
 RELEASE = "it publishes to GitHub, or needs the build it published"
 OLD_BUILD = "it compares replies with an older build, on the same saved definition"
 RECORD = "the entry asks for a record of what the host does; no check makes one yet"
+UNDO_KEY = "it needs the undo key, which no tool sends (gh_document undo is closed to agents)"
 
 STEPS = {
     "001": [("normal", "ordinary calls work, and how long they take", "judge the noted times: a script has no earlier build to compare with"),
@@ -127,14 +128,15 @@ STEPS = {
             ("rest", "two saved definitions with a bridge each", TWO_DOCS)],
     "026": [("1", "every outline view maps printed ids to nicknames", None), ("2", "a listed id resolves", None),
             ("3", "a shared nickname is refused with every id", None), ("4", "labels is absent when nothing needs it", None)],
-    "027": [("1", "a refused slider add leaves nothing", NO_CHECK),
-            ("2", "an add with a range, value and decimals", "004.all checks the values; no check compares it with this entry's step"),
-            ("3", "a refused config or set leaves the slider", NO_CHECK),
-            ("4", "group_move names an absent member and succeeds", NO_CHECK + "; it also needs the undo key"),
-            ("5", "a zero offset and a clean group", NO_CHECK), ("6", "group_move moves what a nested group holds", NO_CHECK),
-            ("7", "per-entry replies of preview, enable, delete and move", NO_CHECK),
-            ("8", "an inverted range and a long bound", "it needs a script that sets the slider's bounds directly"),
-            ("9", "what a slider holds for a value its decimals cannot show", RECORD)],
+    "027": [("1", "a refused slider add leaves nothing", UNDO_KEY + ": that Cmd+Z has nothing new to undo"),
+            ("2", "an add with a range, value and decimals", "the slider's look (50.00 on 0 to 100) is judged by eye, as 004.look"),
+            ("3", "a refused config or set leaves the slider", None),
+            ("4", "group_move names an absent member and succeeds",
+             UNDO_KEY + ": one Cmd+Z puts both back, a second restores the third; and the same with a slider deleted by hand"),
+            ("5", "a zero offset and a clean group", None), ("6", "group_move moves what a nested group holds", None),
+            ("7", "per-entry replies of preview, enable, delete and move", None),
+            ("8", "an inverted range and a long bound", None),
+            ("9", "what a slider holds for a value its decimals cannot show", None)],
     "028": [("1", "a slider, toggle, value list or button takes no wire", NO_CHECK), ("2", "a panel takes a wire", NO_CHECK),
             ("3", "Quick Graph gives no output", NO_CHECK), ("4", "a wire into its own object is refused", NO_CHECK),
             ("5", "a longer loop is refused, naming it", NO_CHECK),

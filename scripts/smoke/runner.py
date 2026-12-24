@@ -90,7 +90,7 @@ class Context:
     def __init__(self, run, covers=()):
         self.run = run
         self.client = run.client
-        self.failures, self.notes = [], []
+        self.failures, self.notes, self.known = [], [], []
         self.looks, self.undetermined = False, False
         self._row = 0
         self.steps = {key: Evidence() for key in covers}
@@ -122,6 +122,18 @@ class Context:
                 else:
                     self.steps[key].open.append(f"the check failed on something this step shares with others: {message}")
         return bool(condition)
+
+    def differs(self, condition, message, step):
+        """An expectation the queue step states and the host was seen not to meet, where reading the
+        product says the step is right. It fails like any other, and the run lists it apart as a
+        known product difference, so it is neither hidden nor taken for a harness mistake. `step`
+        quotes what the queue says should happen. When the host meets it, the note says the
+        difference is gone, so the mark can be taken off."""
+        if condition:
+            self.notes.append(f"the known product difference is gone, so its mark can come off: {message}")
+            return self.expect(True, message)
+        self.known.append({"what": message, "step": step, "covers": list(self._now)})
+        return self.expect(False, f"KNOWN PRODUCT DIFFERENCE: {message} (the queue step says: {step})")
 
     def look(self, text):
         """The step is not settled by this run: a person must judge what is described."""
@@ -674,6 +686,8 @@ class Run:
             status = OBSERVED if one.kind == "probe" else PASS
         result = {**self.unreached(one, status, ctx.failures + ctx.notes), "steps": steps, "notes": ctx.notes,
                   "seconds": round(time.monotonic() - start, 1)}
+        if ctx.known:
+            result["productDifferences"] = ctx.known
         if stop:
             result["stopped"] = f"{str(stop) or 'interrupted by the operator'}, during the check {one.name}"
         return result
