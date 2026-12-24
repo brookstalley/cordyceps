@@ -376,3 +376,79 @@ def outline_named(ctx):
     ctx.solve()
     again = " ".join(ctx.ok(ctx.canvas("outline"), "outline")["networks"])
     ctx.expect(graph[:8] not in again.split("ends:")[-1], f"the Quick Graph is under ends: {again}")
+
+
+# ---- codes and candidates on a refused name (VRF-041) ----
+
+@check("name-errors", "a refused name has a code and candidates, on every route that resolves one",
+       ["041.2", "041.3", "041.4", "041.5", "041.6", "041.7"], needs=["empty"])
+def name_errors(ctx):
+    # Two unrenamed points share the default nickname 'Pt', and an unrenamed Addition is 'A+B'.
+    points = [ctx.add("Params/Point"), ctx.add("Params/Point")]
+    count, add = ctx.add("slider", "COUNT"), ctx.add("Addition")
+    ctx.connect(count, add, "A")
+    # Not SMK_POSTS_…: one so like the slider's SMK_COUNT_… draws a "Did you mean" and a second candidate.
+    group = f"posts{ctx.run.tag}"
+    posts = ctx.ok(ctx.canvas("group_create", name=group, ids=[count, add]), "group_create")["id"]
+    pt = ctx.ok(ctx.canvas("info", id=points[0]), "info")["nickname"]
+    plus = ctx.ok(ctx.canvas("info", id=add), "info")["nickname"]
+    shared = f"'{pt}' is the nickname of 2 objects: {points[0][:8]} Point, {points[1][:8]} Point; name one by its id"
+
+    def candidates(reply):
+        return sorted(c["id"] for c in reply.get("candidates") or [])
+
+    ctx.at("041.2")
+    one = ctx.canvas("info", id=pt)
+    ctx.refused(one, shared, what="info by a shared default nickname")
+    ctx.expect(one.get("code") == "ambiguous_name" and candidates(one) == sorted(points), f"info {pt!r}: {one.raw[:400]}")
+    ctx.expect(ctx.canvas("info", id=one["candidates"][0]["id"]).ok, "a candidate's id does not resolve")
+
+    ctx.at("041.3")
+    gone = ctx.canvas("delete", id=plus)
+    ctx.refused(gone, f"'{plus}' is the default nickname of {add[:8]} Addition", what="delete by the Addition's default nickname")
+    ctx.expect(gone.get("code") == "default_nickname" and candidates(gone) == [add], f"delete {plus!r}: {gone.raw[:400]}")
+    ctx.expect(add in {o["id"] for o in ctx.objects()}, "the refused delete removed the Addition")
+
+    ctx.at("041.4")
+    end = ctx.wire("connect", sourceId=ctx.n("COUNT"), targetId="nope")
+    ctx.refused(end, "Target: No object named 'nope'.", what="connect to a name that is not there")
+    ctx.expect((end.get("code"), end.get("argument"), end.get("candidates")) == ("unknown_object", "targetId", []), f"connect: {end.raw[:300]}")
+
+    ctx.at("041.5")
+    both = ctx.canvas("enable", ids=[ctx.n("COUNT"), pt], enabled="true")
+    ctx.refused(both, what="enable COUNT and the shared name")
+    second = (both.get("results") or [{}, {}])[1]
+    ctx.expect(both["results"][0]["success"] and second.get("code") == "ambiguous_name" and len(second.get("candidates") or []) == 2,
+               f"enable: {both.raw[:500]}")
+    before = ctx.ok(ctx.canvas("group_list"), "group_list")["count"]
+    made = ctx.canvas("group_create", name=ctx.n("X"), ids=[ctx.n("COUNT"), pt])
+    ctx.refused(made, "Nothing was changed: 1 of 2 ids did not resolve. ids[1]", what="group_create with the shared name")
+    ctx.expect(made.get("code") == "unresolved_ids" and [u["index"] for u in made.get("unresolved") or []] == [1],
+               f"group_create: {made.raw[:400]}")
+    ctx.expect(ctx.canvas("group_list")["count"] == before, "the refused group_create made a group")
+    trees = ctx.inspect("tree", ids=[ctx.n("COUNT"), pt])
+    ctx.expect([t["id"] for t in trees.get("trees") or []] == [count] and [u["index"] for u in trees.get("unresolved") or []] == [1]
+               and (trees.get("errors") or [""])[0].startswith("ids[1]: "), f"tree: {trees.raw[:500]}")
+    value = ctx.canvas("get", id=count)["value"]
+    nobody = ctx.doc("sweep", control="nope", values=[1], read=[ctx.n("COUNT")])
+    ctx.refused(nobody, "control: No object named 'nope'.", what="sweep a control that is not there")
+    ctx.expect((nobody.get("code"), nobody.get("argument")) == ("unknown_object", "control"), f"sweep: {nobody.raw[:300]}")
+    unread = ctx.doc("sweep", control=ctx.n("COUNT"), values=[1], read=[pt])
+    ctx.refused(unread, "Nothing was changed. read[0]: " + shared, what="sweep reading the shared name")
+    ctx.expect((unread.get("code"), unread.get("argument")) == ("unresolved_ids", "read"), f"sweep: {unread.raw[:300]}")
+    ctx.expect(ctx.canvas("get", id=count)["value"] == value, "a refused sweep moved the slider")
+
+    ctx.at("041.6")
+    for spec, words in ((group, f"No object named '{group}'. '{group}' is a group; group actions take its name"),
+                        (posts, "is a group; this action works on components and parameters, not groups")):
+        got = ctx.canvas("get", id=spec)
+        ctx.refused(got, words, what=f"get {spec}")
+        ctx.expect((got.get("code"), got.get("candidates")) == ("wrong_kind", []), f"get {spec}: {got.raw[:300]}")
+    info = ctx.canvas("info", id=group)
+    ctx.refused(info, what="info by the group's name")
+    ctx.expect(info.get("code") == "unknown_object" and candidates(info) == [posts], f"info by the group's name: {info.raw[:300]}")
+
+    ctx.at("041.7")
+    ctx.ok(ctx.canvas("delete", id=add), "delete the Addition by its id")
+    listed = next(g for g in ctx.ok(ctx.canvas("group_list"), "group_list")["groups"] if g["id"] == posts)
+    ctx.expect(add in listed["memberIds"] and listed.get("notOnCanvas") == [add], f"group_list: {listed}")

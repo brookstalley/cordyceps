@@ -555,16 +555,25 @@ class Fake:
     def is_default(self, thing):
         return thing.nick == thing.kind.nick
 
+    @staticmethod
+    def candidate(o):
+        if isinstance(o, dict):
+            return {"id": o["id"], "nickname": o["name"], "type": "Group"}
+        return {"id": o.id, "nickname": o.nick, "type": o.kind.name}
+
     def find(self, spec, removing=False, groups=False):
+        """ObjectResolver, with the codes and candidates the live host attached to each refusal."""
         spec = "" if spec is None else str(spec)
         if spec in self.objects:
             return self.objects[spec]
         if spec in self.groups:
             if groups:
                 return self.groups[spec]
-            raise Refusal(f"'{spec}' is a group; this action works on components and parameters, not groups")
+            g = self.groups[spec]
+            raise Refusal(f"'{g['name']}' ({spec}) is a group; this action works on components and parameters, not groups",
+                          code="wrong_kind", candidates=[])
         if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f-]{27}", spec):
-            raise Refusal(f"Component not found: {spec}")
+            raise Refusal(f"Component not found: {spec}", code="unknown_object", candidates=[])
         if re.fullmatch(r"[0-9a-f]{8,}", spec):
             hits = [o for o in list(self.objects.values()) + list(self.groups.values())
                     if (o["id"] if isinstance(o, dict) else o.id).startswith(spec)]
@@ -572,27 +581,37 @@ class Fake:
                 return self.find(hits[0]["id"] if isinstance(hits[0], dict) else hits[0].id, removing, groups)
         hits = [o for o in self.objects.values() if o.nick == spec]
         defaults = [o for o in hits if self.is_default(o)]
+        named = [self.candidate(o) for o in hits]
         if len(hits) > 1 and removing and len(defaults) == len(hits):
             raise Refusal(f"'{spec}' is the default nickname of {len(hits)} objects: "
                           + ", ".join(f"{o.id[:8]} {o.kind.name}" for o in hits)
-                          + ". A default nickname never selects what this action removes; pass one of these ids")
+                          + ". A default nickname never selects what this action removes; pass one of these ids",
+                          code="default_nickname", candidates=named)
         if len(hits) > 1:
             raise Refusal(f"'{spec}' is the nickname of {len(hits)} objects: "
-                          + ", ".join(f"{o.id[:8]} {o.kind.name}" for o in hits) + "; name one by its id")
+                          + ", ".join(f"{o.id[:8]} {o.kind.name}" for o in hits) + "; name one by its id",
+                          code="ambiguous_name", candidates=named)
         if hits and removing and defaults and "default-removes" not in self.faults:
             short = hits[0].id[:8]
             raise Refusal(f"'{spec}' is the default nickname of {short} {hits[0].kind.name}, which every new {hits[0].kind.name} "
                           f"gets, so it never selects what this action removes. Pass id '{short}', or name it first with "
-                          f"gh_canvas(action='rename', id='{short}', nickname='NEW') and pass that name")
+                          f"gh_canvas(action='rename', id='{short}', nickname='NEW') and pass that name",
+                          code="default_nickname", candidates=named)
         if hits:
             return hits[0]
-        for g in self.groups.values():
-            if g["name"] == spec:
-                raise Refusal(f"No object named '{spec}'. '{spec}' is a group; group actions take its name, and delete, move, "
-                              f"rename, info, bounds and zoom take its id ({g['id'][:8]}).")
         near = sorted((o.nick for o in self.objects.values() if o.nick and distance(spec, o.nick) <= 2
                        and not (removing and self.is_default(o))), key=lambda nick: distance(spec, nick))
-        raise Refusal(f"No object named '{spec}'." + (f" Did you mean '{near[0]}'?" if near else ""))
+        text = f"No object named '{spec}'." + (f" Did you mean '{near[0]}'?" if near else "")
+        for g in self.groups.values():
+            if g["name"] == spec:
+                # As the live host answered: an action that takes a group's id offers it; one that does not says wrong_kind.
+                raise Refusal(f"{text} '{spec}' is a group; group actions take its name, and delete, rename, info, bounds and zoom "
+                              f"take its id ({g['id'][:8]}).", code="unknown_object" if groups else "wrong_kind",
+                              candidates=[self.candidate(g)] if groups else [])
+        raise Refusal(text, code="unknown_object", candidates=[self.candidate(self.objects_by_nick(near[0]))] if near else [])
+
+    def objects_by_nick(self, nick):
+        return next(o for o in self.objects.values() if o.nick == nick)
 
     def group(self, spec):
         spec = str(spec)
@@ -738,7 +757,7 @@ class Fake:
                 seen.setdefault(id_, i)
                 results.append((entry, thing if "note" not in entry and entry["success"] else None))
             except Refusal as ex:
-                results.append(({"id": spec, "success": False, "error": str(ex)}, None))
+                results.append(({"id": spec, **ex.reply}, None))
         for _, thing in results:
             if thing is not None:
                 act(thing)
@@ -761,6 +780,13 @@ class Fake:
             gone.append(id_)
             self.objects.pop(id_, None)
             self.groups.pop(id_, None)
+        if not a.get("ids"):
+            # As the live host replied to one id: flat, with no results.
+            drop(self.find(a["id"], removing=True, groups=True))
+            for o in self.objects.values():
+                for p in o.inputs:
+                    p["sources"] = [s for s in p["sources"] if s[0] not in gone]
+            return {"success": True, "deleted": gone[0], "error": None}
         reply = self.many(self.specs(a), drop, removing=True)
         for o in self.objects.values():
             for p in o.inputs:
@@ -951,9 +977,10 @@ class Fake:
                 thing = self.find(spec, groups=True)
                 found.append(thing["id"] if isinstance(thing, dict) else thing.id)
             except Refusal as ex:
-                bad.append(f"ids[{i}] '{spec}': {ex}")
+                bad.append({"index": i, "id": spec, **{k: v for k, v in ex.reply.items() if k != "success"}})
         if bad:
-            raise Refusal(f"Nothing was changed: {len(bad)} of {len(ids)} ids did not resolve. " + " ".join(bad))
+            raise Refusal(f"Nothing was changed: {len(bad)} of {len(ids)} ids did not resolve. "
+                          + " ".join(f"ids[{b['index']}] '{b['id']}': {b['error']}" for b in bad), code="unresolved_ids", unresolved=bad)
         return found
 
     @edits
@@ -1274,7 +1301,8 @@ class Fake:
             try:
                 o = self.find(c[f"{key}Id"])
             except Refusal as ex:
-                raise Refusal(word + str(ex)) from ex
+                extra = {k: v for k, v in ex.reply.items() if k not in ("success", "error")}
+                raise Refusal(word + str(ex), **{**extra, "argument": f"{key}Id"}) from ex
             ends.append(o)
         s, t = ends
         if t.kind.name in NO_INPUT_GRIP:
@@ -1402,6 +1430,30 @@ class Fake:
         return {"success": ok, "recomputed": ok, "solve": solve,
                 **({} if ok else {"error": f"The solve did not complete: it is {solve['state']}. See solve.remedy."})}
 
+    def sweep_targets(self, a):
+        """The control and what is read, refused as the live host refused them before anything changed."""
+        try:
+            control = self.find(a["control"])
+        except Refusal as ex:
+            extra = {k: v for k, v in ex.reply.items() if k not in ("success", "error")}
+            raise Refusal(f"control: {ex}", **{**extra, "argument": "control"}) from ex
+        read, bad = [], []
+        for index, entry in enumerate(json.loads(a["read"])):
+            spec = entry["id"] if isinstance(entry, dict) else entry
+            try:
+                read.append((self.find(spec), entry.get("param") if isinstance(entry, dict) else None))
+            except Refusal as ex:
+                bad.append({"index": index, "id": spec, **{k: v for k, v in ex.reply.items() if k != "success"}})
+        if bad:
+            raise Refusal("Nothing was changed. " + "; ".join(f"read[{b['index']}]: {b['error']}" for b in bad),
+                          code="unresolved_ids", argument="read", unresolved=bad)
+        return control, read
+
+    def gh_document__sweep(self, a):
+        with self.ui:
+            control, read = self.sweep_targets(a)
+        raise LookupError("the fake does not run a sweep yet")
+
     @reads
     def gh_document__snapshot(self, a):
         self.snapshots[a["name"]] = copy.deepcopy((self.objects, self.groups))
@@ -1528,16 +1580,19 @@ class Fake:
             limit = a.get("limit", 0)
             if limit < 0:
                 raise Refusal("limit must be between 1 and 500")
-            trees, errors = [], []
-            for spec in json.loads(a["ids"]) if a.get("ids") else [a["id"]]:
+            trees, errors, unresolved = [], [], []
+            for index, spec in enumerate(json.loads(a["ids"]) if a.get("ids") else [a["id"]]):
                 try:
                     trees += self.trees_of(self.find(spec), a, limit or 20)
                 except Refusal as ex:
                     # As the live host listed them: one line per failed id, and no top-level error.
-                    errors.append("id: " + re.sub("this action.*", "tree reads components and parameters", str(ex)))
+                    errors.append(f"{f'ids[{index}]' if a.get('ids') else 'id'}: "
+                                  + re.sub("this action.*", "tree reads components and parameters", str(ex)))
+                    if a.get("ids") and ex.reply.get("code"):
+                        unresolved.append({"index": index, "id": spec, **{k: v for k, v in ex.reply.items() if k != "success"}})
             solver = self.solver_text()
             return {"success": not errors, "trees": trees, **({"solver": solver} if solver else {}),
-                    **({"errors": errors} if errors else {})}
+                    **({"errors": errors} if errors else {}), **({"unresolved": unresolved} if unresolved else {})}
 
     def trees_of(self, o, a, limit):
         def port_name(p):  # as the live host printed it: "R (Result)", or "A" when the two agree
