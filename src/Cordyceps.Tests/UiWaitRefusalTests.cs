@@ -142,5 +142,20 @@ namespace Cordyceps.Tests
         {
             Assert.Equal(UiWaitReason.LockHeld, new DocumentBusyException(TimeSpan.FromSeconds(30)).Reason);
         }
+
+        [Theory]
+        [InlineData(UiWaitReason.Solving, "solve")]
+        [InlineData(UiWaitReason.OwnWork, "another Cordyceps operation")]
+        [InlineData(UiWaitReason.Dialog, "dialog")]
+        [InlineData(UiWaitReason.NotRun, "did not run the request")]
+        [InlineData(UiWaitReason.Refused, "refused")]
+        [InlineData(UiWaitReason.LockHeld, "held the document")]
+        public void TheCauseOfAFollowUpRefusal_NamesItsReason_AndNeverSaysNothingWasDone(string reason, string phrase)
+        {
+            var cause = UiWaitRefusal.Cause(new DocumentBusyException(reason, "Nothing was done, so the call is safe to repeat."));
+            Assert.Contains(phrase, cause);
+            Assert.DoesNotContain("Nothing was done", cause);
+        }
+
     }
 }

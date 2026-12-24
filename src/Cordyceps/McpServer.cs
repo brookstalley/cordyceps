@@ -197,14 +197,15 @@ namespace Cordyceps
 
             // Drain OFF the calling thread (MCP-3D8V). Stop() is invoked on the UI thread (the
             // component's port-change, RemovedFromDocument, and DocumentContextChanged paths),
-            // while an in-flight handler is typically a worker blocked in RhinoApp.InvokeAndWait
-            // waiting for that same UI thread — so a synchronous drain here could never succeed
-            // for exactly the handlers it protects and stalled the UI for the full budget.
-            // Returning first lets the blocked handler's UI work run, so the drain genuinely
+            // while an in-flight handler is typically a worker waiting for its work to start on
+            // that same UI thread, or to finish there — so a synchronous drain here could never
+            // succeed for exactly the handlers it protects and stalled the UI for the full budget.
+            // Returning first lets the waiting handler's UI work run, so the drain genuinely
             // observes handlers finishing against a still-valid context; only then is the
             // context released. A handler that outlives the budget is detached; it reads the
-            // context defensively (see HandleToolCallAsync) and the document-lock timeout
-            // bounds any wedged work, so the background wait stays finite.
+            // context defensively (see HandleToolCallAsync), and one whose work has not started
+            // gives up within Core.BoundedUiInvoker.DefaultStartBound, so the background wait
+            // stays finite unless work that has started never ends.
             Task.Run(() =>
             {
                 try

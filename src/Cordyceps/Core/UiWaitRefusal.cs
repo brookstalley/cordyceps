@@ -71,6 +71,26 @@ namespace Cordyceps.Core
                 + "Rhino may be closing; check that it is running before calling again.");
 
         /// <summary>
+        /// Why a trip to the UI thread was refused, as a phrase to put inside a reply about work that
+        /// was done before it: "Rhino did not take the read in time (CAUSE)". Never the refusal's own
+        /// message, which says nothing was done; for a follow-up trip that is false, because the
+        /// call's work ran before it.
+        /// </summary>
+        public static string Cause(DocumentBusyException refusal)
+        {
+            switch (refusal?.Reason)
+            {
+                case UiWaitReason.Solving: return "a Grasshopper solve was holding Rhino's UI thread";
+                case UiWaitReason.OwnWork: return "another Cordyceps operation was running on Rhino's UI thread";
+                case UiWaitReason.Dialog: return "Rhino's UI thread was held with no solve running, probably by a dialog that needs a human";
+                case UiWaitReason.NotRun: return "Rhino did not run the request";
+                case UiWaitReason.Refused: return "Rhino refused the work; it may be closing";
+                case UiWaitReason.LockHeld: return "another operation held the document";
+                default: return "Rhino's UI thread did not take it";
+            }
+        }
+
+        /// <summary>
         /// Whether a read that needs the UI thread answers with the busy reply rather than the
         /// refusal's own message: when the status shows the UI thread held, which is what the readers
         /// ask before they wait, so a read refused at the bound says what one refused at once says.

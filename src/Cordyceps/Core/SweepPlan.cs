@@ -766,32 +766,39 @@ namespace Cordyceps.Core
                 var began = _elapsed();
                 SweepStop blocked = null;
                 SweepSolve solve = null;
-                _host.OnUiThread(() =>
+                try
                 {
-                    var now = _host.Look();
-                    blocked = Blocked(now) ?? SwitchedOff(now, step);
-                    // Asked again, because this call may have waited for its turn behind other work.
-                    if (blocked == null && !TimeForAStep) blocked = OutOfTimeStop(waited: true);
-                    if (blocked != null) return;
-                    _touched = true;
-                    _solved = false;
-                    _host.Watch.Own(() =>
+                    _host.OnUiThread(() =>
                     {
-                        try
+                        var now = _host.Look();
+                        blocked = Blocked(now) ?? SwitchedOff(now, step);
+                        // Asked again, because this call may have waited for its turn behind other work.
+                        if (blocked == null && !TimeForAStep) blocked = OutOfTimeStop(waited: true);
+                        if (blocked != null) return;
+                        _touched = true;
+                        _solved = false;
+                        _host.Watch.Own(() =>
                         {
-                            _held = step.Change.Apply(() => { });
-                        }
-                        catch
-                        {
-                            _held = NodeRead.Try(() => _host.Control.Read(), _ => null);
-                            throw;
-                        }
-                        // Every step solves, even one that asks for the value already held, so that no
-                        // row reports results left by some earlier solve.
-                        _host.Expire();
+                            try
+                            {
+                                _held = step.Change.Apply(() => { });
+                            }
+                            catch
+                            {
+                                _held = NodeRead.Try(() => _host.Control.Read(), _ => null);
+                                throw;
+                            }
+                            // Every step solves, even one that asks for the value already held, so that no
+                            // row reports results left by some earlier solve.
+                            _host.Expire();
+                        });
+                        solve = _host.Solve();
                     });
-                    solve = _host.Solve();
-                });
+                }
+                catch (DocumentBusyException busy)
+                {
+                    return StepNotTaken(step, busy);
+                }
                 if (blocked != null) return blocked;
 
                 var row = new SweepRow(step, _held);
@@ -808,13 +815,20 @@ namespace Cordyceps.Core
                     return SolveStop(row);
 
                 SweepView view = null;
-                _host.OnUiThread(() =>
+                try
                 {
-                    view = _host.Look();
-                    blocked = Blocked(view);
-                    if (blocked == null && !SolvedNothing(row, view))
-                        row.Read = _host.Read();
-                });
+                    _host.OnUiThread(() =>
+                    {
+                        view = _host.Look();
+                        blocked = Blocked(view);
+                        if (blocked == null && !SolvedNothing(row, view))
+                            row.Read = _host.Read();
+                    });
+                }
+                catch (DocumentBusyException busy)
+                {
+                    return ReadNotTaken(row, busy);
+                }
                 if (SolvedNothing(row, view))
                 {
                     row.Solve = blocked == null ? new SolveOutcome(SolveState.SolverDisabled, row.Solve.ElapsedMs, documentEnabled: false) : null;
@@ -923,6 +937,22 @@ namespace Cordyceps.Core
         {
             var name = SolvePolicy.Name(row.Solve.State);
             return new SweepStop(name, $"the solve for '{row.Step.Requested}' did not complete ({name}); its solve.remedy says what to do.");
+        }
+
+        // A trip to the UI thread refused (DocumentBusyException) ends the sweep as busy, in words of
+        // its own: the refusal's message says nothing was done, which is false once a value was set.
+        private SweepStop StepNotTaken(SweepStep step, DocumentBusyException busy) =>
+            new SweepStop(SweepStop.Busy,
+                $"Rhino did not take the step for '{step.Requested}' in time ({UiWaitRefusal.Cause(busy)}), so that value was not set. "
+                + "Call again with the values in notRun when gh_inspect(action='connection') shows Rhino free.");
+
+        private SweepStop ReadNotTaken(SweepRow row, DocumentBusyException busy)
+        {
+            var cause = UiWaitRefusal.Cause(busy);
+            row.Unread = $"The results were not read: Rhino did not take the read in time ({cause}). The value was set and its solve ran.";
+            return new SweepStop(SweepStop.Busy,
+                $"Rhino did not take the read after '{row.Step.Requested}' in time ({cause}). "
+                + "Call again with the values in notRun, and that one, when gh_inspect(action='connection') shows Rhino free.");
         }
 
         /// <param name="waited">The time went while the sweep waited for its turn on Rhino's UI thread.</param>

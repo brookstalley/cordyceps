@@ -44,8 +44,9 @@ namespace Cordyceps.Core
     /// <summary>What one waited-for solve came to, as a reply reports it.</summary>
     public sealed class SolveOutcome
     {
-        public SolveOutcome(SolveState state, long? elapsedMs = null, long? solveMs = null, int? errors = null, int? warnings = null, bool documentEnabled = true, int unreadable = 0)
+        public SolveOutcome(SolveState state, long? elapsedMs = null, long? solveMs = null, int? errors = null, int? warnings = null, bool documentEnabled = true, int unreadable = 0, string unread = null)
         {
+            Unread = unread;
             State = state;
             ElapsedMs = elapsedMs;
             SolveMs = solveMs;
@@ -75,12 +76,21 @@ namespace Cordyceps.Core
         /// <summary>The document's own solver switch, for the locked-solver remedy.</summary>
         public bool DocumentEnabled { get; }
 
+        /// <summary>
+        /// Why the counts are missing when the solve ended but they could not be read; null otherwise.
+        /// </summary>
+        public string Unread { get; }
+
         /// <summary>This outcome with the runtime-message counts added.</summary>
         public SolveOutcome WithCounts(int? errors, int? warnings, int unreadable = 0)
-            => new SolveOutcome(State, ElapsedMs, SolveMs, errors, warnings, DocumentEnabled, unreadable);
+            => new SolveOutcome(State, ElapsedMs, SolveMs, errors, warnings, DocumentEnabled, unreadable, Unread);
+
+        /// <summary>This outcome, saying why its counts are missing.</summary>
+        public SolveOutcome WithUnread(string unread)
+            => new SolveOutcome(State, ElapsedMs, SolveMs, Errors, Warnings, DocumentEnabled, Unreadable, unread);
 
         /// <summary>The reply's <c>solve</c> object.</summary>
-        public JObject ToField() => SolvePolicy.SolveField(State, ElapsedMs, Errors, Warnings, DocumentEnabled, SolveMs, Unreadable);
+        public JObject ToField() => SolvePolicy.SolveField(State, ElapsedMs, Errors, Warnings, DocumentEnabled, SolveMs, Unreadable, Unread);
     }
 
     /// <summary>
@@ -184,6 +194,37 @@ namespace Cordyceps.Core
         public static bool ReadsMessages(SolveState state)
             => state == SolveState.Completed || state == SolveState.Aborted;
 
+        /// <summary>
+        /// Count what an ended solve left behind with <paramref name="count"/>, the one more UI call
+        /// a waiting action makes after its solve. The solve ran whatever that call does, so a
+        /// refusal of it (<see cref="DocumentBusyException"/>: the UI thread did not take it in time)
+        /// must not become the reply, whose message says nothing was done, and an agent would then
+        /// solve again. The reply keeps the solve's state and says in <c>solve.unread</c> that the
+        /// counts are missing and why. What else <paramref name="count"/> throws is not this
+        /// decision's, and goes on.
+        /// </summary>
+        /// <param name="outcome">The solve as the wait found it.</param>
+        /// <param name="count">The counting call; returns the outcome with counts, or as it was when there is nothing to count.</param>
+        public static SolveOutcome CountAfter(SolveOutcome outcome, Func<SolveOutcome> count)
+        {
+            if (outcome == null) throw new ArgumentNullException(nameof(outcome));
+            if (count == null) throw new ArgumentNullException(nameof(count));
+            try
+            {
+                return count();
+            }
+            catch (DocumentBusyException busy)
+            {
+                return outcome.WithUnread(CountsNotRead(outcome.State, busy));
+            }
+        }
+
+        /// <summary>The <c>solve.unread</c> of a solve whose counts the UI thread did not let Cordyceps read.</summary>
+        public static string CountsNotRead(SolveState state, DocumentBusyException refusal)
+            => $"The errors and warnings were not counted: Rhino did not take that read in time ({UiWaitRefusal.Cause(refusal)}). "
+             + $"The solve itself ended ({Name(state)}), so counting is no reason to run it again: "
+             + "read them with gh_inspect(action='status') once gh_inspect(action='connection') shows solving is false.";
+
         /// <summary>The wire name of <paramref name="state"/>.</summary>
         public static string Name(SolveState state)
         {
@@ -250,7 +291,7 @@ namespace Cordyceps.Core
         /// reply carries only what is known. <c>unreadable</c> appears only when it is not zero, as in
         /// <c>status</c>: that many objects are in neither count because they threw.
         /// </summary>
-        public static JObject SolveField(SolveState state, long? elapsedMs = null, int? errors = null, int? warnings = null, bool documentEnabled = true, long? solveMs = null, int unreadable = 0)
+        public static JObject SolveField(SolveState state, long? elapsedMs = null, int? errors = null, int? warnings = null, bool documentEnabled = true, long? solveMs = null, int unreadable = 0, string unread = null)
         {
             var solve = new JObject { ["state"] = Name(state) };
             if (elapsedMs.HasValue) solve["elapsedMs"] = elapsedMs.Value;
@@ -258,6 +299,7 @@ namespace Cordyceps.Core
             if (errors.HasValue) solve["errors"] = errors.Value;
             if (warnings.HasValue) solve["warnings"] = warnings.Value;
             if (unreadable > 0) solve["unreadable"] = unreadable;
+            if (unread != null) solve["unread"] = unread;
             var remedy = Remedy(state, documentEnabled);
             if (remedy != null) solve["remedy"] = remedy;
             return solve;
