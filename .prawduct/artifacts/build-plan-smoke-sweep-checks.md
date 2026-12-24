@@ -42,6 +42,32 @@ at the end (Chunk 02 is `cumulative-final`).
   044, 045, 046), then scripts and readers (029, 031, 037), then sweep (039, 040), then the Rhino side
   (032, 035, 042), then the rest. If the work has to stop early, what is done is whole.
 
+## Live run on the merged build (2026-12-24, Chunk 02)
+
+Build `1.5.0+build20261224195122`, from `develop` with PRs #229, #246 and #247, macOS, Rhino 8.38.
+
+- **The whole automatic run, in the harness's own empty model:** 108 checks passed, 2 failed, 1 was
+  undetermined, 2 are probes that only observe, 11 need a person. Nothing was left behind and the run did
+  not stop early. Its per-entry results are under each entry of `.prawduct/operator-verification.md`.
+- **The two failures are the marked product differences**, both filed: `run-script-trap` (VRF-029 step 4,
+  #243) and `positions` (VRF-046 step 6, #244). They fail until the product is fixed, and say so.
+- **The undetermined one is `rhino-undo`** (VRF-010): `_Undo` sent through a scripted command did not take
+  back `set_layer`. It was undetermined the same way before this work, and is filed (#217).
+- **No entry has every step passed by the run alone:** each of VRF-027 to VRF-050 keeps at least one step for
+  a person, and `scripts/smoke/vrf_map.py` gives the reason for each.
+- **Two checks failed once each in earlier whole runs, and why:** `slider-bound-rounds` read a slider before
+  the solution its script had scheduled had ended (the harness's race; it and `slider-rounding` now wait for
+  that solution, and it passed three times alone and in both later runs); `sweep-controls` met a 33 s stall
+  of Rhino's UI thread, passed in the other whole runs and four times alone.
+- **The stalls are the machine's, not the plugin's.** Three stack samples of Rhino taken while its heartbeat
+  was stale show the main thread in AppKit and Rhino's own drawing (a text field update on a timer, a Core
+  Animation commit, the viewport's Metal lighting set), with the machine's load average between 40 and 700
+  on 10 cores from other projects' builds. Cordyceps said so each time: "no solution is running, and
+  Cordyceps is not doing anything". A whole run started on a starved machine stopped itself at
+  `sweep-over-budget` with "Rhino seems to have a dialog open", which is the false inference #237 tracks.
+- **A first pair of whole runs skipped the 25 Rhino-side checks** because the coordinator opened a model the
+  harness does not count as empty; the run reported above used the harness's own.
+
 ## Status
 
 - [ ] Chunk 01: automatic checks for the sweep's queue entries, each seen passing in a real Grasshopper
