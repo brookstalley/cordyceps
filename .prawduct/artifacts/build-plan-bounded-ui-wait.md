@@ -37,7 +37,7 @@ end (Chunk 02 is `cumulative-final`).
     thread without a bound. On macOS `RhinoApp.InvokeOnUiThread` itself waits
     (`.prawduct/artifacts/api-notes-rhinocommon.md`).
   - The liveness probe keeps answering from cached state and never marshals.
-- **Inferences** (the coordinator's, for the owner at the boundary):
+- **Inferences** (the coordinator's, put to the owner at the boundary). Confirmed by the owner on 2026-12-24 (`.prawduct/owner-rulings.md`, "decisions confirmed").
   1. *One bound for every call, 30 seconds, unless the delegate finds a reason for another number.* It
      must be well over the 5 s after which the heartbeat counts as stale and under the 60 s many MCP
      clients give a tool call. A call that used to wait out a two-minute solve and succeed is now refused
@@ -50,7 +50,7 @@ end (Chunk 02 is `cumulative-final`).
      completion signal of our own with the bound, and decide "started or cancelled" with one atomic
      exchange so a late callback finds itself cancelled and does nothing. That would also stop using
      `RhinoApp.InvokeAndWait`, whose done flag is static and shared with every other plugin.
-- **Decided mid-build** (the coordinator's and the delegate's, for the owner at the boundary):
+- **Decided mid-build** (the coordinator's and the delegate's, put to the owner at the boundary). Confirmed by the owner on 2026-12-24 (`.prawduct/owner-rulings.md`, "decisions confirmed"). The owner did not veto the norm amendment below: "yes to all".
   - [DECISION: the ratified bounded-waits norm in `nonfunctional-requirements.md` § Direction is amended: a call waits at most 30 s, the wait for another call's document work included, for Rhino to start its work, where it said a call waiting for another call's work fails after 120 s | the norm's why is that one stuck operation wedged every later request; the old sentence bounded only the wait for the lock, and the wait for the UI thread itself, where #185 wedges, had no bound, so the amendment extends the norm to the place its why was unmet. 30 s is over the 5 s at which the heartbeat is stale, so a refusal can name its cause, and under the 60 s many MCP clients allow a tool call, so the agent hears the refusal and not its client's timeout. One budget, because two would add up past that | user can veto/override]
   - The refusal carries no `code`. `api-contract.md` says codes for a busy host are undecided; the status block beside the error (`solving`, `solving_since`, `status`) is what a client branches on.
   - A tool that did its work and then needs a second trip to the UI thread does not answer "nothing was done" when that trip is refused. `recompute`, `solver`, `revert` and a batch with `timeout` answer `success: true` with the solve's state and `solve.unread` in place of the counts; a sweep stops as busy and keeps its rows. `success` stays true because the solve did end; a top-level `warning` was the alternative.
